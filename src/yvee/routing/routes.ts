@@ -66,7 +66,14 @@ function compilePath(path: string, base: string) {
   const segments = normalized.slice(1).split("/");
   const pattern = segments.map((segment) => {
     if (!segment.startsWith(":")) {
-      return segment.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const escaped = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const encoded = encodeURIComponent(segment);
+      // `URL.pathname` percent-encodes Unicode while route declarations are
+      // naturally written as Unicode. Accept both forms so direct path
+      // matching and URL-derived matching share the same route grammar.
+      return encoded === segment
+        ? escaped(segment)
+        : `(?:${escaped(segment)}|${escaped(encoded)})`;
     }
 
     const name = segment.slice(1);

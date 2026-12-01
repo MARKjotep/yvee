@@ -2,7 +2,7 @@ import { Yvee, Page, State } from '../../src';
 import { DOM, dom, frag } from '../../src/dom/render/node.dom';
 import { JsxProbe, KeyedList } from './jsx-runtime';
 
-export const metrics = { clicks: 0, live: 0, globalEvents: 0, pages: 0, pageEvents: 0, lateReadyReturned: 0 };
+export const metrics = { clicks: 0, live: 0, globalEvents: 0, pages: 0, pageEvents: 0, lateReadyReturned: 0, delayedLoaderDisposed: 0, delayedLoaderReturned: 0 };
 export const counter = State(0);
 export const hostile = '<img src=x onerror="globalThis.injected=true"></script>';
 export const reactiveText = State('initial');
@@ -24,7 +24,7 @@ function makeLargeItems(count: number, changedIndex = -1) {
   );
 }
 
-export function createApp(id = 'fixture', history = true) {
+export function createApp(id = 'fixture', history = true, client = '/client.js') {
   class FixturePage extends Page {
     override async fetch() {
       if (typeof window !== 'undefined') {
@@ -33,7 +33,9 @@ export function createApp(id = 'fixture', history = true) {
         this.resources.listen(window, 'page-resource', () => { metrics.pageEvents++; });
       }
       if (typeof window !== 'undefined' && this.params.name === 'slow') {
+        this.resources.defer(() => { metrics.delayedLoaderDisposed++; });
         await fetch('/gate');
+        metrics.delayedLoaderReturned++;
       }
       return {};
     }
@@ -44,6 +46,7 @@ export function createApp(id = 'fixture', history = true) {
       return {
         title: `Route ${name}`, description: name, css: `/style/${name}.css`,
         style: '.spacer { height: 2000px }',
+        ...(name === 'base' ? { base: [{ href: id === 'secondary' ? '/secondary-base/' : '/primary-base/' }] } : {}),
         ...(name === 'security' ? {
           script: [{ body: 'globalThis.trustedRuns = (globalThis.trustedRuns || 0) + 1;' }],
           elements: [new DOM('meta', { name: 'reactive', content: reactiveText }, []), new DOM('style', {}, [':root { --fixture-trusted: yes; }'])],
@@ -87,7 +90,7 @@ export function createApp(id = 'fixture', history = true) {
       </section>;
     }
   }
-  const app = new Yvee({ id, history });
+  const app = new Yvee({ id, history, client });
   app.route('/:name')(FixturePage);
   app.route('/')(FixturePage);
   return app;

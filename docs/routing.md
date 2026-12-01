@@ -128,6 +128,11 @@ An anonymous visit to `/account?tab=billing#invoices` redirects to
 and hash are kept, and the framework resolves the parameter in the guard runner,
 so both client navigation and server rendering follow the annotated target.
 
+Guard redirects are followed as app navigations; Yvee does not enforce a
+same-origin or base-path destination policy. Validate destinations derived from
+request data or `returnTo` in your application before navigating. A `returnTo`
+value is untrusted input, and `readReturnTo()` only decodes it.
+
 Read the value back in the login view and fall back when it is absent:
 
 ```ts

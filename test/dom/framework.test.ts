@@ -118,6 +118,53 @@ describe("framework basics", () => {
     expect(ref.state.clone).toBe(element);
   });
 
+  it("clears a Ref only when its own rendered element is reset", async () => {
+    const ref = new Ref<Element>();
+    const rendered = await renderDom(dom("button", { ref }, []), new Idm("ref-owner"));
+    connectRenderedElements([rendered.id!]);
+
+    await Wizard.RPS(rendered.oz);
+    const owned = mountedElements.get(rendered.id!) as unknown as Element;
+    expect(ref.element).toBe(owned);
+
+    const replacement = new TestElement("replacement-ref") as unknown as Element;
+    ref.element = replacement;
+    Wizard.reset([rendered.id!]);
+    expect(ref.element).toBe(replacement);
+  });
+
+  it("clears a Ref when its assigned element is reset", async () => {
+    const ref = new Ref<Element>();
+    const rendered = await renderDom(dom("button", { ref }, []), new Idm("ref-clear-owner"));
+    connectRenderedElements([rendered.id!]);
+    try {
+      await Wizard.RPS(rendered.oz);
+      expect(ref.element).toBe(mountedElements.get(rendered.id!) as unknown as Element);
+
+      Wizard.reset([rendered.id!]);
+      expect(ref.element).toBeUndefined();
+    } finally { Wizard.reset([rendered.id!]); }
+  });
+
+  it("keeps another OZ root's global listeners when one owner resets", async () => {
+    let primary = 0;
+    let secondary = 0;
+    const first = await renderDom(dom("div", { on: { resize() { primary++; } } }, []), new Idm("first-root"));
+    const second = await renderDom(dom("div", { on: { resize() { secondary++; } } }, []), new Idm("second-root"));
+    connectRenderedElements([first.id!, second.id!]);
+
+    await first.oz.stage();
+    await second.oz.stage();
+    testWindow.dispatchEvent(new Event("resize"));
+    expect([primary, secondary]).toEqual([1, 1]);
+
+    second.oz.reset([second.id!]);
+    testWindow.dispatchEvent(new Event("resize"));
+    expect([primary, secondary]).toEqual([2, 1]);
+
+    first.oz.reset([first.id!]);
+  });
+
   it("emits an updated event from RefState", () => {
     const state = new RefState(0);
     let detail = -1;

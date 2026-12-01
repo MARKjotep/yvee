@@ -29,9 +29,6 @@ const listener = (E: Elements, type: string, fn: (...arg: any) => void) => {
   };
 };
 
-const _WLS: Record<string, (() => void) | undefined> = {};
-const _DLS: Record<string, (() => void) | undefined> = {};
-
 export class OZ {
   private readonly tokens = new Map<string, object>();
   private events: Mapper<string, Mapper<string, (...arg: any) => any>> =
@@ -40,6 +37,8 @@ export class OZ {
     new Mapper();
   private windowEvents: Mapper<string, windowEvents> = new Mapper();
   private documentEvents: Mapper<string, documentEvents> = new Mapper();
+  private readonly windowListenerStops = new Map<string, () => void>();
+  private readonly documentListenerStops = new Map<string, () => void>();
   private resetST: Mapper<string, (() => void)[]> = new Mapper();
   private resetEV: Mapper<string, (() => void)[]> = new Mapper();
   get keys() {
@@ -242,14 +241,10 @@ export class OZ {
     };
     this.windowEvents.forEach((st, evnt) => {
       if (st.size) {
-        if (!_WLS[evnt]) {
-          _WLS[evnt] = WinListener(evnt, st);
-        }
-      } else {
-        if (_WLS[evnt]) {
-          _WLS[evnt]();
-          delete _WLS[evnt];
-        }
+        if (!this.windowListenerStops.has(evnt)) this.windowListenerStops.set(evnt, WinListener(evnt, st));
+      } else if (this.windowListenerStops.has(evnt)) {
+        this.windowListenerStops.get(evnt)!();
+        this.windowListenerStops.delete(evnt);
       }
     });
 
@@ -298,14 +293,10 @@ export class OZ {
     };
     this.documentEvents.forEach((st, evnt) => {
       if (st.size) {
-        if (!_DLS[evnt]) {
-          _DLS[evnt] = DocListener(evnt, st);
-        }
-      } else {
-        if (_DLS[evnt]) {
-          _DLS[evnt]();
-          delete _DLS[evnt];
-        }
+        if (!this.documentListenerStops.has(evnt)) this.documentListenerStops.set(evnt, DocListener(evnt, st));
+      } else if (this.documentListenerStops.has(evnt)) {
+        this.documentListenerStops.get(evnt)!();
+        this.documentListenerStops.delete(evnt);
       }
     });
 

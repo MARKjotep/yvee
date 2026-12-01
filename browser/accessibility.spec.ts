@@ -15,5 +15,10 @@ test("route content has accessible names, landmarks and contrast, and keyboard f
   await page.keyboard.press("Enter");
   await expect(page.locator("h1")).toHaveText("accessible-next");
   await expect(page.locator("h1")).toBeFocused();
+  const status = page.locator("[data-yvee-route-status]");
+  await expect(status).toHaveAttribute("role", "status");
+  await expect(status).toHaveAttribute("aria-live", "polite");
+  await expect(status).toHaveAttribute("aria-atomic", "true");
+  await expect(status).toContainText("Route accessible-next");
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 });

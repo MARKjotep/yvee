@@ -42,7 +42,13 @@ serialization. Nested objects must retain their references to compare equal.
 Special objects such as dates and maps compare by identity.
 
 `StateOptions` also accepts an `onError` callback, event-listener options and a
-`signal`. `IStateful<T>` is the read/write interface (`value`, `clone`,
+`signal`. Set `feedbackLimit` to a finite positive integer to diagnose runaway
+updates for this state. It caps subscriber notifications during one active
+update drain; after reaching the limit, further notifications for this drain
+are suppressed and a `StateFeedbackError` is reported through `onError` and
+`flush()`. Assignments still update the value. Once pending work settles, a
+later independent update starts a fresh count. The default is unlimited, so
+existing scheduling is unchanged. `IStateful<T>` is the read/write interface (`value`, `clone`,
 `flush`). `Stateful<T>` is the concrete event-target implementation.
 
 ### Migration note

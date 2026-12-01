@@ -72,6 +72,24 @@ describe('rendering trust boundaries', () => {
     expect(() => serializePayload(cyclic)).toThrow();
   });
 
+  it('keeps hostile object keys as inert JSON without changing prototypes', () => {
+    const value = JSON.parse('{"__proto__":{"polluted":true},"constructor":{"prototype":{"polluted":true}}}') as Record<string, unknown>;
+    const snapshot = structuredClone(value);
+    const encoded = serializePayload(snapshot);
+    const decoded = JSON.parse(encoded) as Record<string, unknown>;
+    expect(Object.getPrototypeOf(decoded)).toBe(Object.prototype);
+    expect(Object.hasOwn(decoded, '__proto__')).toBe(true);
+    expect((decoded.__proto__ as { polluted: boolean }).polluted).toBe(true);
+    expect(({} as { polluted?: boolean }).polluted).toBeUndefined();
+  });
+
+  it('marks the owning app on SSR JSON without changing its payload', async () => {
+    const app = new Yvee({ id: 'private-root' });
+    app.route('/')(Page);
+    const html = await app.server()({ url: '/', data: { user: 'alice' } });
+    expect(html).toContain('<script type="application/json" id="ssr" data-yvee-owner="private-root">{"user":"alice"}</script>');
+  });
+
   it('propagates response nonces through configured and nested TSX scripts/styles', async () => {
     const elements = [await dom('script', {}, 'globalThis.ok = true'), await dom('style', {}, 'body { color: red }')];
     const html = await renderHead({ script: [{ body: '1', nonce: 'wrong' }], js: '/app.js', style: 'p {}', elements }, 'request-nonce');

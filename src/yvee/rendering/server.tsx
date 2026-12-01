@@ -196,14 +196,14 @@ async function renderDocument(
   return [
     "<!doctype html>",
     '<html lang="en">',
-    `<head>${headHTML}${renderBootstrap(data, nonce, fallback)}</head>`,
+    `<head>${headHTML}${renderBootstrap(data, nonce, fallback, id)}</head>`,
     `<body id="${escapeAttribute(id)}"${status >= 400 ? ` data-error="${Number(status)}"` : ""}>${body}</body>`,
     "</html>",
   ].join("");
 }
 
-function renderBootstrap(data: unknown, nonce: string | undefined, fallback?: unknown) {
-  const options = { id: "ssr", ...(nonce === undefined ? {} : { nonce }) };
+function renderBootstrap(data: unknown, nonce: string | undefined, fallback: unknown, owner: string) {
+  const options = { id: "ssr", owner, ...(nonce === undefined ? {} : { nonce }) };
   try {
     return renderJSONScript(data, options);
   } catch (error) {

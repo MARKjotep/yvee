@@ -53,6 +53,6 @@ export function serializePayload(value: unknown): string {
   return json.replace(/[<>&\u2028\u2029]/g, char => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`);
 }
 
-export function renderJSONScript(value: unknown, options: { id: string; nonce?: string }): string {
-  return `<script type="application/json" id="${escapeHTML(options.id)}"${options.nonce === undefined ? '' : ` nonce="${escapeHTML(options.nonce)}"`}>${serializePayload(value)}</script>`;
+export function renderJSONScript(value: unknown, options: { id: string; nonce?: string; owner?: string }): string {
+  return `<script type="application/json" id="${escapeHTML(options.id)}"${options.nonce === undefined ? '' : ` nonce="${escapeHTML(options.nonce)}"`}${options.owner === undefined ? '' : ` data-yvee-owner="${escapeHTML(options.owner)}"`}>${serializePayload(value)}</script>`;
 }

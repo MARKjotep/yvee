@@ -77,8 +77,8 @@ export interface JSONRequestOptions<T> extends RequestInit {
   csrf?: boolean | CsrfOptions;
 }
 
-/** Minted tokens are cached for the lifetime of the module (one document). */
-const mintedTokens = new Map<string, Promise<string>>();
+/** Browser minting is cached per transport and endpoint for this document. */
+const mintedTokens = new WeakMap<typeof globalThis.fetch, Map<string, Promise<string>>>();
 
 function csrfPlan(csrf: boolean | CsrfOptions | undefined): CsrfPlan | undefined {
   if (!csrf) return undefined;
@@ -97,8 +97,16 @@ function metaCsrfToken(): string | undefined {
 }
 
 async function mintCsrfToken(endpoint: string, transport: typeof globalThis.fetch, signal?: AbortSignal | null): Promise<string> {
-  const cached = mintedTokens.get(endpoint);
-  if (cached) return cached;
+  // A server module may handle many unrelated requests. Never retain a token
+  // there: endpoint-only state would let one request reuse another's token.
+  const cache = typeof document === "undefined"
+    ? undefined
+    : mintedTokens.get(transport) ?? new Map<string, Promise<string>>();
+  if (cache) {
+    const cached = cache.get(endpoint);
+    if (cached) return cached;
+    mintedTokens.set(transport, cache);
+  }
   const init: RequestInit = { method: "GET", headers: { accept: "application/json" } };
   if (signal) init.signal = signal;
   const pending = (async () => {
@@ -120,10 +128,10 @@ async function mintCsrfToken(endpoint: string, transport: typeof globalThis.fetc
     if (!token) throw new TypeError(`CSRF token endpoint ${endpoint} returned no token.`);
     return token;
   })().catch((error) => {
-    mintedTokens.delete(endpoint);
+    cache?.delete(endpoint);
     throw error;
   });
-  mintedTokens.set(endpoint, pending);
+  cache?.set(endpoint, pending);
   return pending;
 }
 

@@ -3,6 +3,10 @@ import { Yvee, Page, State, Stateful, Scope, StateHook } from '../../src';
 import { dom } from '../../src/dom/render/node.dom';
 import { Wizard } from '../../src/dom/render/oz.dom';
 import { snapshotData } from '../../src/yvee/rendering/request';
+import { loadPage } from '../../src/yvee/client/load-page';
+import { RouteBook } from '../../src/yvee/routing/routes';
+import { toURL } from '../../src/yvee/routing/path';
+import { finishHydrationPass, startHydrationPass } from '../../src/yvee/pages/page';
 
 function barrier(count: number) {
   let release!: () => void;
@@ -106,6 +110,75 @@ describe('SSR request isolation', () => {
   });
 });
 
+it('keeps overlapping roots on their own hydration pass when an error page is constructed later', async () => {
+  const previousDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: {} });
+
+  let releaseA!: () => void;
+  let releaseB!: () => void;
+  let enteredA!: () => void;
+  let enteredB!: () => void;
+  const gateA = new Promise<void>(resolve => { releaseA = resolve; });
+  const gateB = new Promise<void>(resolve => { releaseB = resolve; });
+  const atA = new Promise<void>(resolve => { enteredA = resolve; });
+  const atB = new Promise<void>(resolve => { enteredB = resolve; });
+  let errorData: Record<string, unknown> | undefined;
+  let errorAgain: Record<string, unknown> | undefined;
+  let rootBData: Record<string, unknown> | undefined;
+  let rootBAgain: Record<string, unknown> | undefined;
+  const appA = {};
+  const appB = {};
+  const passA = startHydrationPass(appA);
+  let passB: ReturnType<typeof startHydrationPass> | undefined;
+
+  class BrokenPage extends Page<{ owner: string }> {
+    override async body() { enteredA(); await gateA; throw new Error('page body failed'); }
+  }
+  class ErrorView extends Page<{ owner: string }> {
+    override body() { errorData = this.ssrData(); errorAgain = this.ssrData(); return 'error'; }
+  }
+  class WaitingPage extends Page<{ owner: string }> {
+    override async body() { enteredB(); await gateB; rootBData = this.ssrData(); rootBAgain = this.ssrData(); return 'root B'; }
+  }
+
+  const routesA = new RouteBook(); routesA.add('/', BrokenPage);
+  const routesB = new RouteBook(); routesB.add('/', WaitingPage);
+  const start = (app: object, routes: RouteBook, data: { owner: string }, errors = new Map()) =>
+    loadPage({ app, routes, globalGuards: [], errors, url: toURL('/'), data, signal: new AbortController().signal });
+  let resultA: Awaited<ReturnType<typeof start>> | undefined;
+  let resultB: Awaited<ReturnType<typeof start>> | undefined;
+  const jobA = start(appA, routesA, { owner: 'A' }, new Map([[500, ErrorView]])).then(value => { resultA = value; });
+  let jobB: Promise<void> | undefined;
+
+  try {
+    await atA;
+    passB = startHydrationPass(appB);
+    jobB = start(appB, routesB, { owner: 'B' }).then(value => { resultB = value; });
+    await atB;
+
+    releaseA();
+    await jobA;
+    finishHydrationPass(passA);
+    releaseB();
+    await jobB;
+
+    expect(errorData).toEqual({ owner: 'A' });
+    expect(errorAgain).toBeUndefined();
+    expect(rootBData).toEqual({ owner: 'B' });
+    expect(rootBAgain).toBeUndefined();
+  } finally {
+    releaseA();
+    releaseB();
+    await Promise.allSettled([jobA, ...(jobB ? [jobB] : [])]);
+    if (resultA?.kind === 'ready') resultA.dispose?.();
+    if (resultB?.kind === 'ready') resultB.dispose?.();
+    finishHydrationPass(passA);
+    if (passB) finishHydrationPass(passB);
+    if (previousDocument) Object.defineProperty(globalThis, 'document', previousDocument);
+    else Reflect.deleteProperty(globalThis, 'document');
+  }
+});
+
 it('keeps stateful body IDs per seed and SSR head IDs stable without retaining browser bindings', async () => {
   class ReactivePage extends Page {
     label = State('same');
@@ -162,7 +235,7 @@ it('falls back to request data when a factory payload is not JSON serializable',
     dataFactory: () => ({ service: () => 'server-only' }),
   });
   const html = await render({ url: '/', data: { name: 'alice' } });
-  const json = /<script type="application\/json" id="ssr">([\s\S]*?)<\/script>/.exec(html)?.[1];
+  const json = /<script type="application\/json" id="ssr"[^>]*>([\s\S]*?)<\/script>/.exec(html)?.[1];
   expect(JSON.parse(json ?? 'null')).toEqual({ name: 'alice' });
   expect(html).not.toContain('server-only');
 });

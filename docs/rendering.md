@@ -169,18 +169,22 @@ export default app.render({ id: "app-root" });
 In a browser the same value behaves as a mount promise. In a server it can be
 called with a `ServerRequest`.
 
-The render result also exposes `.app`, the `Yvee` instance that produced it, so a
-built entry can introspect paths and routes without importing application source:
+The render result also exposes `.app`, the `Yvee` instance that produced it. An
+entry can import its configured app under a distinct local name and re-export the
+instance from the built renderer, so downstream tooling can inspect routes
+without importing the application module:
 
 ```ts
-const renderer = app.render();
+import { app as application } from "./app";
+
+const renderer = application.render();
 export default renderer;
 export const app = renderer.app;
 ```
 
 `renderer.app.listPaths()` and `renderer.app.listRoutes()` return the same
 registrations the server renders. The default export stays the callable
-renderer.
+renderer, and the named `app` export is the instance associated with it.
 
 The browser renderer can reuse matching server markup; pass `hydrate: false` to
 `app.render` to replace the mount element contents.
@@ -212,6 +216,17 @@ replaces.
 
 `ServerOptions` supports `id`, `class`, `data` and a per-request `dataFactory`.
 `ServerRenderer<T>` is the callable renderer with `withStatus()`.
+The inert `#ssr` JSON script keeps the supplied payload shape and carries a
+`data-yvee-owner` marker matching the rendered root ID. The browser reads it
+only for that owner; older documents without the marker remain readable by
+their body root. Treat every serialized value as public browser data, including
+values returned from `dataFactory` or used as its fallback.
+
+Hydration adopts matching server nodes. If the first client render does not
+match, Yvee replaces the mounted root with the client output. User edits made
+before readiness to nodes that are absent from that output are discarded; put
+interactive controls in the client-rendered tree when their pre-ready values
+must survive.
 
 ### Saving route HTML
 
@@ -263,6 +278,11 @@ string, or nothing. `HeadDefaults` accumulates app-level defaults; `app.head()`
 adds values inherited by page head values. `applyHead(config, owner, options)`
 mounts owned head nodes in a browser and returns a cleanup with stylesheet
 readiness, deferred activation and cancellation.
+
+When multiple mounted owners specify a `base`, the most recently activated
+owner's base is placed first because browsers resolve URLs against the first
+`<base>` element. Disposing that owner removes only its own base and restores
+the previous owner's base as the effective one.
 
 Relative asset values from Bun's file loader are resolved automatically. A head
 `link` `href`, `css`, `js` or `script` `src` starting with `./` or `../` is

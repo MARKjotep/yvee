@@ -2,6 +2,10 @@
 
 All notable changes to `yvee` are recorded here.
 
+The proposed 1.0 release notes are still under review; see the
+[unapproved 1.0 draft](docs/release-notes-1.0-draft.md). This changelog does
+not announce a 1.0 release.
+
 ## Unreleased
 
 ### Changed
@@ -9,8 +13,19 @@ All notable changes to `yvee` are recorded here.
 - The build toolchain now uses the published `@xyrah/oven` ^0.0.3 dev
   dependency instead of the previous linked local build (0.0.1). Oven remains a
   dev-only dependency; no runtime dependency was added.
-- `dist/` rebuilt with the published toolchain: the output is byte-identical to
-  0.1.7, so no runtime or declaration types changed.
+- State updates can opt into a positive-integer `feedbackLimit`; exceeding it
+  reports the exported `StateFeedbackError` and suppresses notifications until
+  the update drain is quiescent. The default remains unlimited.
+- Server-rendered bootstrap data now carries an app owner and is consumed only
+  by the matching app. Initial hydration is scoped to its app, including when
+  multiple roots or delayed error pages overlap. Browser CSRF token caching is
+  scoped to its fetch transport; server requests do not share a module cache.
+- DOM cleanup is scoped per rendered root: resetting one root preserves other
+  roots' global listeners, and a released element ref clears only the element
+  it assigned. Head base elements can be owned by nested apps and restored on
+  disposal. Static Unicode routes match both literal and URL-encoded paths.
+- `dist/` was rebuilt with the published toolchain and includes these runtime
+  and declaration changes; it is not byte-identical to 0.1.7.
 - Dev dependency `@axe-core/playwright` bumped from ^4.14.0 to ^4.14.1.
 
 ## 0.1.7 — 2026-11-25

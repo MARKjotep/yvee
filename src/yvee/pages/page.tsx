@@ -69,15 +69,23 @@ export interface HydrationPass {
 }
 
 let activeHydration: HydrationPass | undefined;
+const hydrationByOwner = new WeakMap<object, HydrationPass>();
+const hydrationOwner = new WeakMap<HydrationPass, object>();
+const hydrationByPage = new WeakMap<object, HydrationPass>();
 
 /**
  * Open the hydration window for an initial browser render.
  * `Yvee.render()` calls this before the first page is constructed.
  * @internal
  */
-export function startHydrationPass(): HydrationPass {
+export function startHydrationPass(owner?: object): HydrationPass {
   const pass: HydrationPass = { consumed: false, closed: false };
-  activeHydration = pass;
+  if (owner) {
+    hydrationByOwner.set(owner, pass);
+    hydrationOwner.set(pass, owner);
+  } else {
+    activeHydration = pass;
+  }
   return pass;
 }
 
@@ -89,6 +97,15 @@ export function startHydrationPass(): HydrationPass {
 export function finishHydrationPass(pass: HydrationPass) {
   pass.closed = true;
   if (activeHydration === pass) activeHydration = undefined;
+  const owner = hydrationOwner.get(pass);
+  if (owner && hydrationByOwner.get(owner) === pass) hydrationByOwner.delete(owner);
+}
+
+/** Bind a page created by the initial load to its app's hydration pass. @internal */
+export function bindHydrationPass(page: object, owner: unknown) {
+  if ((typeof owner !== "object" || owner === null) && typeof owner !== "function") return;
+  const pass = hydrationByOwner.get(owner as object);
+  if (pass && !pass.closed) hydrationByPage.set(page, pass);
 }
 
 function captureHydrationPass(): HydrationPass | undefined {
@@ -216,7 +233,7 @@ export class Page<TData extends Record<string, unknown> = Record<string, unknown
    */
   ssrData<T extends Record<string, unknown> = TData>(): T | undefined {
     if (typeof document === "undefined") return this.data as unknown as T;
-    const pass = this.#hydration;
+    const pass = hydrationByPage.get(this) ?? this.#hydration;
     if (!pass || pass.closed || pass.consumed) return undefined;
     pass.consumed = true;
     return this.data as unknown as T;

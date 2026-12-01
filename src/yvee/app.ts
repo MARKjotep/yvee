@@ -223,12 +223,12 @@ export class Yvee<
     const inBrowser = typeof document !== "undefined";
     this.data =
       options.data ??
-      (inBrowser ? readBootstrapData<T>() : undefined) ??
+      (inBrowser ? readBootstrapData<T>(options.id ?? this.id) : undefined) ??
       ({} as T);
     // Pages constructed during this browser render are the hydration pass;
     // the window closes when the initial mount settles so later navigations
     // and re-renders cannot re-serve the server payload.
-    const hydration = inBrowser ? startHydrationPass() : undefined;
+    const hydration = inBrowser ? startHydrationPass(this) : undefined;
     const renderer = this.server({
       ...(options.id ? { id: options.id } : {}),
       ...(options.class ? { class: options.class } : {}),
@@ -244,8 +244,9 @@ export class Yvee<
               : { hydrate: options.hydrate }),
             ...(options.nonce === undefined ? {} : { nonce: options.nonce }),
           })
-          .then(() => {
+          .then((stop) => {
             document.body.dataset.yveeReady = "true";
+            return stop;
           })
       : Promise.resolve(() => {});
     if (hydration) {
@@ -304,17 +305,24 @@ export class Yvee<
   }
 }
 
-function readBootstrapData<T extends Record<string, unknown>>(): T | undefined {
+function readBootstrapData<T extends Record<string, unknown>>(owner: string): T | undefined {
   const script = document.getElementById("ssr");
   if (!script?.textContent) return undefined;
+  // New documents mark the app that owns this payload. Legacy documents have
+  // no marker, so only their body root may consume the fixed `ssr` script.
+  const declaredOwner = script.getAttribute?.("data-yvee-owner") ?? null;
+  const legacyBodyOwner = document.body?.id;
+  if (declaredOwner !== null ? declaredOwner !== owner : legacyBodyOwner !== owner) return undefined;
   try {
     const value: unknown = JSON.parse(script.textContent);
     if (typeof value === "object" && value !== null && !Array.isArray(value)) {
       return value as T;
     }
     throw new TypeError("Yvee SSR payload must be a JSON object.");
-  } catch (error) {
-    console.error("Could not read Yvee SSR payload", error);
+  } catch {
+    // Parser exceptions may include source excerpts; never copy bootstrap data
+    // into diagnostics where it could expose private values.
+    console.error("Could not read Yvee SSR payload.");
     return undefined;
   }
 }

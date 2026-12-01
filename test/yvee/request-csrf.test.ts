@@ -147,6 +147,45 @@ describe("requestJSON csrf", () => {
     expect(new Headers(calls[2]?.init?.headers).get("x-csrf-token")).toBe("minted");
   });
 
+  it("does not share cached browser tokens across injected transports", async () => {
+    installDocument();
+    const first = recorder(({ input }) =>
+      String(input) === "/mint-owner-isolation" ? json({ token: "first-owner" }) : json({ ok: true }));
+    const second = recorder(({ input }) =>
+      String(input) === "/mint-owner-isolation" ? json({ token: "second-owner" }) : json({ ok: true }));
+
+    await requestJSON("/first-owner", { method: "POST", body: "{}", validate: isObject, csrf: { endpoint: "/mint-owner-isolation" }, fetch: first.transport });
+    await requestJSON("/second-owner", { method: "POST", body: "{}", validate: isObject, csrf: { endpoint: "/mint-owner-isolation" }, fetch: second.transport });
+
+    expect(new Headers(first.calls.at(-1)?.init?.headers).get("x-csrf-token")).toBe("first-owner");
+    expect(new Headers(second.calls.at(-1)?.init?.headers).get("x-csrf-token")).toBe("second-owner");
+  });
+
+  it("mints independently for overlapping server requests", async () => {
+    Reflect.deleteProperty(globalThis, "document");
+    let token = 0;
+    const { calls, transport } = recorder(({ input }) =>
+      String(input) === "https://example.test/csrf-owner-isolation"
+        ? json({ token: `request-${++token}` })
+        : json({ ok: true }));
+    const options = {
+      method: "POST",
+      body: "{}",
+      validate: isObject,
+      csrf: { endpoint: "https://example.test/csrf-owner-isolation" },
+      fetch: transport,
+    } as const;
+
+    await Promise.all([
+      requestJSON("/first-request", options),
+      requestJSON("/second-request", options),
+    ]);
+
+    const sent = calls.filter((call) => String(call.input).startsWith("/"));
+    expect(calls.filter((call) => String(call.input) === "https://example.test/csrf-owner-isolation")).toHaveLength(2);
+    expect(new Headers(sent[0]?.init?.headers).get("x-csrf-token")).not.toBe(new Headers(sent[1]?.init?.headers).get("x-csrf-token"));
+  });
+
   it("accepts `token` from the mint response and defaults the endpoint to /csrf", async () => {
     installDocument();
     const { calls, transport } = recorder(({ input }) =>

@@ -215,6 +215,13 @@ interface StateOptions<T> extends AddEventListenerOptions {
     equals?: Equality<T> | false;
     /** Errors are also retained until flush() observes them. */
     onError?: (error: unknown) => void;
+    /** Maximum subscriber notifications in one active update drain. Omitted means unlimited. */
+    feedbackLimit?: number;
+}
+/** Reported when a state's opt-in feedback limit suppresses further notifications. */
+declare class StateFeedbackError extends Error {
+    readonly feedbackLimit: number;
+    constructor(feedbackLimit: number);
 }
 
 type statefulValue<T extends any[]> = {
@@ -234,6 +241,9 @@ declare class Stateful<T> extends EventTarget {
     private controller;
     private readonly pending;
     private readonly failures;
+    private feedbackNotifications;
+    private feedbackSuppressed;
+    private emitting;
     private readonly emit;
     private end?;
     constructor(value: T, options?: StateOptions<T>);
@@ -245,6 +255,7 @@ declare class Stateful<T> extends EventTarget {
     private report;
     private update;
     listen(): () => void;
+    private resetFeedbackIfQuiescent;
     private stopListeningWhenUnused;
     call<Q>(callback: (this: Elements, arg: T, update: StateUpdate) => Q, entry: string): (id: string) => Promise<() => void>;
     hook(callback: (update: StateUpdate) => unknown): (id: string) => Promise<() => void>;
@@ -1185,6 +1196,8 @@ declare class OZ {
     private states;
     private windowEvents;
     private documentEvents;
+    private readonly windowListenerStops;
+    private readonly documentListenerStops;
     private resetST;
     private resetEV;
     get keys(): string[];
@@ -2066,7 +2079,8 @@ declare function serializePayload(value: unknown): string;
 declare function renderJSONScript(value: unknown, options: {
     id: string;
     nonce?: string;
+    owner?: string;
 }): string;
 
-export { $, ATTR, BrowserStore, Column, DOM, DbRepository, Derived, DisposalScope, Elem, EventStream, FailurePage, Field, Fragment, HTTPError, HeadDefaults, IDNotConnected, IndexedDatabase, JSX, MissingPage, Page, QState, RecState, RecStateful, Ref, RefState, RouteBook, Schema, Scope, SetState, SetStateful, SocketController, SocketHub, State, StateEffect, StateHook, StateLoaded, Stateful, Stored, StoredValue, Toggled, VersionedValue, Yvee, allGuards, applyHead, attr_value, batch, buildReturnTo, createGuard, defaultViewFor, dom, error, eventStream, eventStreams, frag, getElementById, hook, interpolate, isClient, jsx, jsxDEV, jsxs, loaded, local, normalizePath, page, paramsGuard, readCookie, readReturnTo, regionLevel, regionLevelIds, regionTree, renderContent, renderDom, renderJSONScript, requestForm, requestJSON, requireGuard, route, serializePayload, session, setContentRenderer, shallowEqual, socketRoute, t, toURL, use, useRef, whenGuard };
+export { $, ATTR, BrowserStore, Column, DOM, DbRepository, Derived, DisposalScope, Elem, EventStream, FailurePage, Field, Fragment, HTTPError, HeadDefaults, IDNotConnected, IndexedDatabase, JSX, MissingPage, Page, QState, RecState, RecStateful, Ref, RefState, RouteBook, Schema, Scope, SetState, SetStateful, SocketController, SocketHub, State, StateEffect, StateFeedbackError, StateHook, StateLoaded, Stateful, Stored, StoredValue, Toggled, VersionedValue, Yvee, allGuards, applyHead, attr_value, batch, buildReturnTo, createGuard, defaultViewFor, dom, error, eventStream, eventStreams, frag, getElementById, hook, interpolate, isClient, jsx, jsxDEV, jsxs, loaded, local, normalizePath, page, paramsGuard, readCookie, readReturnTo, regionLevel, regionLevelIds, regionTree, renderContent, renderDom, renderJSONScript, requestForm, requestJSON, requireGuard, route, serializePayload, session, setContentRenderer, shallowEqual, socketRoute, t, toURL, use, useRef, whenGuard };
 export type { $_, CSSStyle, Cleanup, ColumnType, Constructor, ContentRenderer, ContextGuard, CsrfOptions, DOMAttr, DOMComponent, DOMComponentProps, DOMContext, DOMEvents, DOMNode, DOMRenderable, DOMValue, DVal, DerivedOptions, DerivedValue, Disposable, EAttr, ElementAttributes, Elements, Equality, EventMap, FieldScopeSet, FormRequestOptions, FormResult, Guard, GuardApp, GuardContext, GuardContextInput, GuardFactory, GuardFallback, GuardPredicate, GuardRedirect, GuardRejection, GuardResult, HeadConfig, HeadResult, IRecStateful, ISetStateful, IStateful, JSONRequestOptions, JsonMessageOptions, Layout, MessageFailure, MountOptions, OpenOptions, PageFetchContext, RegionCache, RegionChromeContext, RegionChromeLoader, RegionChromeModule, RegionEnterContext, RegionGuard, RegionGuardContext, RegionLeaveContext, RegionLevel, RegionLevelMetadata, RegionLevelOptions, RegionLoader, RegionModule, RenderResult, RenderedContent, RenderedDOM, RequestRetry, RouteEntry, SVGAttributes, ScopeDecorator, ScopeProxy, ScopeSet, ServerDataContext, ServerOptions, ServerRenderer, ServerRequest, ServerStatusResult, SocketConnectionState, SocketLoadOptions, StateHookOptions, StateOptions, StateUpdate, StorageChange, StorageSchema, StorageWatchOptions, StreamHandlers, StreamOptions, TagNames, Transport, YveeOptions, YveeURL, _$, aAttr, areaAttr, audioAttr, baseAttr, blockquoteAttr, buttonAttr, c_events, canvasAttr, colAttr, colgroupAttr, contenteditableAttr, dataAttr, delAttr, detailsAttr, dialogAttr, embedAttr, errorStatus, fieldsetAttr, formAttr, iframeAttr, imgAttr, inputAttr, insAttr, labelAttr, liAttr, linkAttr, mapAttr, menuAttr, metaAttr, meterAttr, objectAttr, olAttr, optgroupAttr, optionAttr, outputAttr, paramAttr, progressAttr, qAttr, renderedDom, scriptAttr, selectAttr, sourceAttr, statefulValue, styleAttr, successStatus, svgAttr, svgEAttr, svgETextAttr, tdAttr, textareaAttr, thAttr, timeAttr, trackAttr, videoAttr };

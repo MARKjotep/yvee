@@ -206,8 +206,10 @@ requestJSON("/api/items", {
 
 `csrf: true` reads the `csrf_token` cookie, then the content of a
 `meta[name="csrf-token"]` tag, then mints a token from `GET /csrf` (accepting
-`csrfToken` or `token` in the JSON response). Minted tokens are cached for the
-page lifetime. The token is sent in the `x-csrf-token` header and, when the
+`csrfToken` or `token` in the JSON response). In a browser, minted tokens are
+cached for the document by endpoint and injected fetch transport. On the server,
+each call mints independently so concurrent requests cannot reuse another
+request's token. The token is sent in the `x-csrf-token` header and, when the
 request has a JSON body, in the `csrfToken` field. A field already present in
 the caller's body is never overwritten. Bodyless requests only receive the
 header.

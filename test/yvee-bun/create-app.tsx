@@ -20,12 +20,17 @@ export function createDemoApp() {
 
   app.onError = (error) => {
     console.error("Yvee page transition failed", error);
-    window.dispatchEvent(new CustomEvent("yvee:notice", {
-      detail: {
-        tone: error instanceof Error && error.name === "RegionLeaveDenied" ? "warning" : "error",
-        message: error instanceof Error ? error.message : String(error),
-      },
-    }));
+    window.dispatchEvent(
+      new CustomEvent("yvee:notice", {
+        detail: {
+          tone:
+            error instanceof Error && error.name === "RegionLeaveDenied"
+              ? "warning"
+              : "error",
+          message: error instanceof Error ? error.message : String(error),
+        },
+      }),
+    );
   };
 
   app.register(

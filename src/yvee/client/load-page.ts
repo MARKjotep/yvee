@@ -5,7 +5,7 @@ import {
   type HeadConfig,
   type HeadResult,
 } from "../rendering/head";
-import { FailurePage, MissingPage, type Page } from "../pages/page";
+import { bindHydrationPass, FailurePage, MissingPage, type Page } from "../pages/page";
 import type { YveeURL } from "../routing/path";
 import { RouteBook, type Constructor } from "../routing/routes";
 import { clearRegionCache, regionCache, regionHead, regionModule, resolveRegionId } from "./regions";
@@ -54,6 +54,7 @@ export async function loadPage<TData extends Record<string, unknown>, TApp>({
   const status = error ?? (Controller ? undefined : 404);
   const ErrorPage = errors.get(status ?? 404) ?? (status === 404 ? MissingPage : FailurePage);
   const page = (status === undefined && Controller ? new Controller() : new ErrorPage()) as Page<TData>;
+  bindHydrationPass(page, app);
   if (status !== undefined) page.status = status;
 
   assignRoute(page, url, match?.params, data);
@@ -253,6 +254,7 @@ async function renderFailure<TData extends Record<string, unknown>, TApp>({
   if (original.constructor === ErrorPage) throw failure;
 
   const page = new ErrorPage() as Page<TData>;
+  bindHydrationPass(page, app);
   assignRoute(page, url, original.params, data);
   page.error = failure;
   page.status = status;

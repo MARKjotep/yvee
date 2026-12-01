@@ -47,7 +47,7 @@ export function applyHead(
     titleManaged = true;
   }
 
-  const append = (tag: string, attrs: Record<string, unknown>) => {
+  const append = (tag: string, attrs: Record<string, unknown>, before?: Node | null) => {
     // External scripts execute when inserted. Keep an existing script instead
     // of replacing it during hydration or a route transition.
     if (tag === "script" && typeof attrs.src === "string") {
@@ -70,7 +70,7 @@ export function applyHead(
     if ((tag === "script" || tag === "style") && options.nonce !== undefined) node.setAttribute("nonce", options.nonce);
     node.dataset.yv = owner;
     if (tag === "script" && attrs.body) node.textContent = inlineContent("script", attrs.body);
-    document.head.append(node);
+    document.head.insertBefore(node, before ?? null);
     nodes.push(node);
     if (
       tag === "link" &&
@@ -86,8 +86,12 @@ export function applyHead(
 
     const base = config.base?.at(-1);
     if (base) {
-      document.head.querySelectorAll("base").forEach(node => node.remove());
-      append("base", base);
+      document.head.querySelectorAll("base").forEach(node => {
+        if (node.getAttribute("data-yv") === owner) node.remove();
+      });
+      // The first base element controls URL resolution. Put the newest active
+      // owner first; cleanup then reveals the previous owner's base again.
+      append("base", base, document.head.querySelector("base"));
     }
     if (config.description) {
       append("meta", { name: "description", content: config.description });
@@ -186,8 +190,13 @@ export function removeHeadElements(owner: string) {
   document.head.querySelectorAll("[data-yv]").forEach((node) => {
     if (node.getAttribute("data-yv") !== owner) return;
     // Removing an external script does not undo its effects, and reinserting it
-    // would execute it again. Leave loaded scripts in place across routes.
-    if (node instanceof HTMLScriptElement && node.hasAttribute("src")) return;
+    // would execute it again. Leave loaded scripts in place, but release the
+    // old head owner's marker so later cleanup cannot mistake it for a live
+    // binding and a subsequent mount can establish its own ownership.
+    if (node instanceof HTMLScriptElement && node.hasAttribute("src")) {
+      node.removeAttribute("data-yv");
+      return;
+    }
     node.remove();
   });
 }

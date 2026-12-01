@@ -163,7 +163,9 @@ export class YveeClient {
         return stop;
       }
       // Remove SSR head nodes before activating this mount's route-owned head.
-      removeHeadElements("root");
+      // The server's root head belongs to the document mount. A nested app
+      // must leave it alone while installing its own route-owned head.
+      if (this.element === document.body) removeHeadElements("root");
       await initialHead.activate();
       this.view.releasePending(initialHead);
 

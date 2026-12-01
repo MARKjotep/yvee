@@ -41,6 +41,7 @@
     "test": "bun test",
     "test:browser": "playwright test",
     "test:types": "tsc --noEmit -p tsconfig.consumer.json",
+    "test:docs": "bun run scripts/check-doc-examples.ts",
     "demo": "bun run test/yvee-bun/server.ts",
     "build": "bun builder.ts",
     "prepublishOnly": "bun test && bun run build"
@@ -55,7 +56,7 @@
   "homepage": "https://github.com/MARKjotep/yvee#readme",
   "dependencies": {},
   "devDependencies": {
-    "@xyrah/u": "link:@xyrah/u",
+    "@xyrah/u": "^0.0.2",
     "@xyrah/oven": "^0.0.3",
     "@axe-core/playwright": "^4.14.1",
     "@playwright/test": "^1.65.1",

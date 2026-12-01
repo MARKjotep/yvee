@@ -154,6 +154,7 @@ describe("page.ssrData during browser hydration", () => {
 
   it("opens the hydration window for the initial app.render() in a browser", async () => {
     installDocument({ user: "ada" });
+    document.body.id = "app";
     HydrateDataPage.seen = [];
     HydrateDataPage.instance = undefined;
 

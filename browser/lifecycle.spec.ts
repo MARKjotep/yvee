@@ -145,6 +145,19 @@ test('disposing a secondary app preserves the primary bindings', async ({ page }
   expect(await page.evaluate(() => window.fixture.metrics.live)).toBe(1);
 });
 
+test('a newer app base takes precedence and disposal restores the previous owner', async ({ page }) => {
+  await ready(page, '/base');
+  await expect(page.locator('base').first()).toHaveAttribute('href', '/primary-base/');
+  await page.evaluate(async () => {
+    const second = await window.fixture.secondary();
+    Object.assign(window, { stopBaseApp: second.stop });
+  });
+  await expect(page.locator('base').first()).toHaveAttribute('href', '/secondary-base/');
+  await page.evaluate(() => (window as unknown as { stopBaseApp(): void }).stopBaseApp());
+  await expect(page.locator('base')).toHaveCount(1);
+  await expect(page.locator('base').first()).toHaveAttribute('href', '/primary-base/');
+});
+
 test('nested apps own their links and secondary apps leave history to the primary', async ({ page }) => {
   await ready(page);
   await page.evaluate(async () => {

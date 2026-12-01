@@ -1,11 +1,11 @@
 import { test, expect } from '@playwright/test';
 
 test('Bun sample navigates through its persistent navigation links', async ({ page }) => {
-  const baseURL = test.info().project.use.baseURL as string;
+  const baseURL = 'http://127.0.0.1:3852';
   const errors: string[] = [];
   page.on('pageerror', e => errors.push(e.message));
   page.on('console', e => { if (e.type() === 'error') errors.push(e.text()); });
-  await page.goto('/');
+  await page.goto(baseURL);
   await expect(page.locator('body')).toHaveAttribute('data-yvee-ready', 'true');
   await expect(page.locator('head script[src="/client/index.js"]')).toHaveCount(1);
   await page.evaluate(() => Object.assign(window, { sampleSession: 'preserved' }));

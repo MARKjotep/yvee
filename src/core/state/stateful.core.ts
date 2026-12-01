@@ -20,6 +20,16 @@ export interface StateOptions<T> extends AddEventListenerOptions {
   equals?: Equality<T> | false;
   /** Errors are also retained until flush() observes them. */
   onError?: (error: unknown) => void;
+  /** Maximum subscriber notifications in one active update drain. Omitted means unlimited. */
+  feedbackLimit?: number;
+}
+
+/** Reported when a state's opt-in feedback limit suppresses further notifications. */
+export class StateFeedbackError extends Error {
+  constructor(readonly feedbackLimit: number) {
+    super(`State feedback exceeded the configured limit of ${feedbackLimit} notifications.`);
+    this.name = "StateFeedbackError";
+  }
 }
 
 export { StateHook, StateEffect, StateLoaded, loaded, hook };
@@ -44,10 +54,29 @@ export class Stateful<T> extends EventTarget {
   private controller = new AbortController();
   private readonly pending = new Set<Promise<void>>();
   private readonly failures: unknown[] = [];
+  private feedbackNotifications = 0;
+  private feedbackSuppressed = false;
+  private emitting = 0;
   private readonly emit = () => {
     this.controller.abort();
     this.controller = new AbortController();
-    this.dispatchEvent(new CustomEvent("updated", { detail: this._value }));
+    const feedbackLimit = this.options.feedbackLimit;
+    if (feedbackLimit !== undefined) {
+      if (this.feedbackSuppressed) return;
+      if (this.feedbackNotifications >= feedbackLimit) {
+        this.feedbackSuppressed = true;
+        this.report(new StateFeedbackError(feedbackLimit));
+        return;
+      }
+      this.feedbackNotifications++;
+    }
+    this.emitting++;
+    try {
+      this.dispatchEvent(new CustomEvent("updated", { detail: this._value }));
+    } finally {
+      this.emitting--;
+      this.resetFeedbackIfQuiescent();
+    }
   };
   private end?: (() => void) | undefined;
 
@@ -56,6 +85,9 @@ export class Stateful<T> extends EventTarget {
     private options: StateOptions<T> = {},
   ) {
     super();
+    if (options.feedbackLimit !== undefined && (!Number.isInteger(options.feedbackLimit) || options.feedbackLimit <= 0)) {
+      throw new RangeError("State feedbackLimit must be a finite positive integer.");
+    }
     this._value = value;
   }
   get value() {
@@ -137,7 +169,9 @@ export class Stateful<T> extends EventTarget {
           if (update.isCurrent()) this.report(error);
         });
         const job = Promise.race([work, aborted]).finally(() => {
-          stopAbort(); this.pending.delete(job); this.stopListeningWhenUnused();
+          stopAbort(); this.pending.delete(job);
+          this.resetFeedbackIfQuiescent();
+          this.stopListeningWhenUnused();
         });
         this.pending.add(job);
       };
@@ -154,6 +188,12 @@ export class Stateful<T> extends EventTarget {
       };
     }
     return this.end!;
+  }
+  private resetFeedbackIfQuiescent() {
+    if (this.options.feedbackLimit !== undefined && !this.emitting && !this.pending.size) {
+      this.feedbackNotifications = 0;
+      this.feedbackSuppressed = false;
+    }
   }
   private stopListeningWhenUnused() {
     if (!this.states.size && !this.hooks.size && !this.loads.size) this.end?.();

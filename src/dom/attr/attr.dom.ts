@@ -84,6 +84,11 @@ export class ATTR {
           catt.events.obj({
             element() {
               v.element = this;
+              return () => {
+                // A later mount may have claimed this ref in the meantime.
+                // Releasing this element must not clear that newer owner.
+                if (v.element === this) v.element = undefined;
+              };
             },
           });
         }
