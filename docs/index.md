@@ -40,10 +40,10 @@ complete exported surface and [getting started](getting-started.md) for setup.
 
 ## Project policies
 
-- [Candidate support policy](support-policy.md) — tested targets and the limits
-  of current compatibility evidence; draft pending maintainer approval.
-- [Security reporting policy](../SECURITY.md) — draft vulnerability disclosure
-  guidance pending maintainer approval.
+- [Support policy](support-policy.md) — tested targets and approved 1.0 package
+  compatibility boundaries; no broad untested-environment guarantee.
+- [Security reporting policy](../SECURITY.md) — approved private vulnerability
+  reporting guidance with no response-time commitment.
 - [Yvee 1.0 release notes](release-notes-1.0-draft.md) — unapproved candidate
   notes and verified local evidence.
 

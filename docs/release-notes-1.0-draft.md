@@ -22,8 +22,9 @@ candidate evidence and do not announce a release.
   ownership, and Unicode route matching have additional isolation and
   regression coverage in the current candidate.
 - `QState` and `eventStream` are deprecated but remain available. The current
-  API documentation describes their alternatives and behavior. No removal
-  date or semver deprecation policy has been approved.
+  API documentation describes their alternatives and behavior. They remain
+  available through 1.0; no removal dates or general semver deprecation
+  schedule are set.
 - The `$` DOM query/wrapper utility remains in Yvee's root exports. The
   proposed `@yvee/x` extraction is deferred; it has not shipped and no
   migration command or compatibility shim is available.
@@ -46,7 +47,7 @@ customer application.
 
 ## Local verification evidence
 
-The root's latest recorded local run passed 305 Bun tests with 1,625
+The latest recorded local run passed 313 Bun tests with 1,640
 assertions, source and consumer TypeScript checks, the asset build check, the
 package build, packed npm and Bun consumer checks, and all 162 configured
 Playwright tests across Chromium 159.0.8154.6, Firefox 159.0, and WebKit 27.2.
@@ -56,13 +57,15 @@ budgets. The [packed-consumer checker](../scripts/check-packed-consumer.ts)
 exercises tarball installation and runtime/type contracts, and the
 [asset-build checker](../scripts/check-asset-build.ts) inspects emitted output.
 The [CI workflow](../.github/workflows/ci.yml) pins Node 24.22.1 and Bun
-1.4.5 and installs Playwright 1.65.1. Hosted CI has not supplied a passing
-run. These are observed test environments, not a broad compatibility
+1.4.5 and installs Playwright 1.65.1. Hosted run
+[46588628545](https://github.com/MARKjotep/yvee/actions/runs/46588628545)
+passed candidate commit `ad0a562`; the policy-document updates are not part of
+that run. These are observed test environments, not a broad compatibility
 guarantee.
 
-See the [draft candidate support policy](support-policy.md) for its concise
-summary of tested targets and explicit unverified environments. That policy
-is also a candidate draft pending owner approval.
+See the [approved support policy](support-policy.md) for tested targets and
+explicitly unverified environments. It does not make a broad compatibility
+promise beyond current evidence.
 
 ## Upgrade and rollback
 
@@ -75,5 +78,6 @@ already happened.
 
 ## Release decision
 
-This draft requires owner review and approval. It does not authorize
-publication, set a removal date for deprecated APIs, or define a semver policy.
+This release-notes draft still requires release review and approval. It does
+not authorize publication or define a general semver policy beyond the
+approved 1.0 compatibility scope.

@@ -115,8 +115,8 @@ migrated.
    do not replace these application-specific checks.
 6. Record failures and the tested environment before considering adoption.
    The tested candidate matrix is summarized in the [draft release notes](release-notes-1.0-draft.md)
-   and the [candidate support policy](support-policy.md); that policy is a
-   draft and does not promise compatibility beyond the checks it names.
+   and the [approved support policy](support-policy.md); that policy does not
+   promise compatibility beyond the checks it names.
 
 ### Rollback rehearsal
 

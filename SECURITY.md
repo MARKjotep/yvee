@@ -1,7 +1,7 @@
-# Security policy — draft
+# Security policy
 
-**Status:** Candidate policy for maintainer review. This document is not an
-approved security response commitment.
+**Status:** Approved policy. This document gives private reporting guidance;
+it does not promise a response time or remediation deadline.
 
 ## Reporting a suspected vulnerability
 
@@ -20,6 +20,6 @@ personal data, or unrelated private information. A minimal proof of concept is
 helpful when it can be shared safely.
 
 No response time, remediation deadline, bounty, or security certification is
-promised by this draft. The maintainer has not yet approved a coordinated
-disclosure or support process. For current compatibility evidence and its
-limits, see the [candidate support policy](docs/support-policy.md).
+promised. This policy does not establish a coordinated disclosure timeline.
+For tested compatibility targets and their limits, see the
+[support policy](docs/support-policy.md).
