@@ -1,7 +1,7 @@
 # Getting started
 
 Yvee is a TypeScript UI framework in a single, dependency-free package
-(`yvee@0.1.7`). It combines:
+(`yvee@0.2.0`, planned; not yet published). It combines:
 
 - reactive state, derived values and lifecycle hooks;
 - a TSX renderer for HTML and SVG;

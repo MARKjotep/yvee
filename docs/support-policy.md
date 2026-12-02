@@ -1,5 +1,10 @@
 # Support policy
 
+**Current release target:** `0.2.0` is not published. The evidence below is
+primarily from the `0.1.7` package and repository fixtures; do not interpret it
+as a complete 0.2.0 release-candidate or hosted support matrix. The 1.0
+compatibility section is retained as future planning material.
+
 **Status:** Approved policy. This records tested targets and current
 compatibility boundaries; it does not guarantee compatibility with untested
 environments or establish a long-term maintenance commitment.

@@ -50,12 +50,16 @@ complete exported surface and [getting started](getting-started.md) for setup.
 
 - [Testing and subsystem coverage](testing.md) — run the unit, browser and
   type suites; interpret line/function metrics beside critical invariants.
-- [Support policy](support-policy.md) — tested targets and approved 1.0 package
-  compatibility boundaries; no broad untested-environment guarantee.
+- [Support policy](support-policy.md) — evidence-based targets from the 0.1.7
+  package and 1.0 planning; no 0.2.0 support matrix is claimed yet.
 - [Security reporting policy](../SECURITY.md) — approved private vulnerability
   reporting guidance with no response-time commitment.
-- [Yvee 1.0 release notes](release-notes-1.0-draft.md) — unapproved candidate
-  notes and verified local evidence.
+- [Yvee 0.2.0 release notes](release-notes-0.2.0-draft.md) — current candidate,
+  draft and not published.
+- [Yvee 0.2.0 release process](release-process-0.2.0.md) — manual candidate
+  review and owner approval gates.
+- [Archived Yvee 1.0 release notes](release-notes-1.0-draft.md) — retained for
+  future planning; not the active release target.
 
 ## Reference and examples
 

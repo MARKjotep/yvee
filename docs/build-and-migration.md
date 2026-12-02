@@ -151,6 +151,19 @@ dedicated connection. `Stored` and lowercase `renderedDom` remain available,
 with preferred alternatives described in [scopes](scopes.md) and
 [rendering](rendering.md).
 
+An offline rehearsal compared current source with repository commit
+`0cbd796a1440a3501f5cc15b2b5b30551046c2c5`, whose manifest identifies version
+`0.1.7`. In that source-snapshot comparison, the root runtime surface grew from
+87 to 99 exports, with no removed names. Added names are `ServerOutputLimitError`,
+`StateFeedbackError`, `clearScopedElement`, `encodeKeyedListKey`,
+`getKeyedListDescriptor`, `isKeyedList`, `keyed`, `registerScopedElement`,
+`renderDomWithBudget`, `reserveScopedElement`, `unregisterScopedElement`, and
+`validateKeyedListKeys`. The tested state update, representative rendered HTML,
+route registration and JSX runtime probes matched. This is evidence about the
+repository source snapshot and its tracked `dist`; the npm registry tarball
+could not be fetched, so exact published-package equivalence and other migration
+paths remain unverified. See the [rehearsal report](../.ai/reports/T587.md).
+
 ## `$` helper and deferred extraction
 
 The current `$` export is a browser DOM query/wrapper utility, not an alias for
@@ -168,10 +181,10 @@ future proposal will first measure the package boundary and migration cost,
 then define compatibility and rollback before considering removal or shims.
 No `@yvee/x` package or migration command is available in this release.
 
-## 1.0 candidate upgrade rehearsal
+## 0.2.0 candidate upgrade rehearsal
 
-There is no published or approved 1.0 package to install yet. These steps are
-a rehearsal for an application maintainer to run against a locally built
+There is no published `0.2.0` package to install yet. These steps are a
+rehearsal for an application maintainer to run against a locally built
 candidate; they are not evidence that a customer application has already been
 migrated.
 
@@ -184,9 +197,9 @@ migrated.
    from this checkout (`bun run build`, then `npm pack --ignore-scripts`).
    Install that local tarball in the rehearsal application and commit the
    resulting manifest and lockfile changes there. Do not use a registry
-   version as a substitute: 1.0 is not published. The checkout still produces
-   a package marked `0.1.7`, so this rehearses its code and package contents,
-   not a future 1.0 version/install workflow.
+   version as a substitute: 0.2.0 is not published. The checkout produces a
+   package marked `0.2.0`, so this rehearses its current code and package
+   contents, not an already published registry artifact.
 3. Review imports and compiler settings. The `yvee` root and automatic JSX
    subpaths are the package boundary. For automatic TSX, verify
    `jsx: "react-jsx"` and `jsxImportSource: "yvee"`; classic `dom`/`frag`
@@ -203,7 +216,7 @@ migrated.
    aggregation step is required. The local package and framework gates below
    do not replace these application-specific checks.
 6. Record failures and the tested environment before considering adoption.
-   The tested candidate matrix is summarized in the [draft release notes](release-notes-1.0-draft.md)
+   The tested candidate matrix is summarized in the [0.2.0 release-notes draft](release-notes-0.2.0-draft.md)
    and the [approved support policy](support-policy.md); that policy does not
    promise compatibility beyond the checks it names.
 
@@ -221,4 +234,4 @@ checks. This procedure has not yet been exercised against an existing
 application, so rehearse it in a disposable environment before relying on it.
 
 For the candidate scope and evidence, see the
-[unapproved 1.0 release-notes draft](release-notes-1.0-draft.md).
+[0.2.0 release-notes draft](release-notes-0.2.0-draft.md).

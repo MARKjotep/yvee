@@ -1,3 +1,9 @@
+# Archived: Yvee 1.0 release-process draft
+
+**Archived December 2, 2026.** The active release process is
+[release-process-0.2.0.md](release-process-0.2.0.md); this file remains as
+future 1.0 planning material and is not the current release gate.
+
 # Yvee 1.0 release process draft
 
 **Status: Draft for owner review.** This file is an internal preparation
@@ -64,12 +70,12 @@ Rehearse it in a disposable environment before relying on it.
 
 ## Deprecation and compatibility gate
 
-Do not remove or change a public API as part of a release until the owner
-approves the versioning and deprecation policy, affected imports are listed,
-replacement behavior is documented, and migration tests cover the supported
-consumer paths. The formal policy and 1.0 surface freeze remain pending the
-Y14-04 owner decision. Existing compatibility aliases remain in place under
-the current candidate; this draft assigns no removal date or semver guarantee.
+Do not remove or change a public API as part of a future 1.0 release until the
+owner-approved ADR-19 policy, freeze inventory, affected imports, replacement
+behavior and migration evidence are reviewed together. The policy and tier
+scope are approved; the final 1.0 freeze record remains open. This future 1.0
+gate does not apply to the active 0.2.0 release. Existing compatibility aliases
+remain in place; this archived draft assigns no 0.2.0 stability promise.
 
 ## Current readiness gaps
 

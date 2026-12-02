@@ -3,7 +3,7 @@
 Yvee is a TypeScript UI framework with reactive state, a TSX renderer, browser
 element helpers, client-side routing and guards, server-side rendering, and
 browser storage and network helpers. It ships as one dependency-free package,
-`yvee@0.1.7`.
+`yvee@0.2.0` (planned; not yet published).
 
 ## Install
 

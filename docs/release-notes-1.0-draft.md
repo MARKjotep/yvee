@@ -1,8 +1,15 @@
+# Archived: Yvee 1.0 release-notes draft
+
+**Archived December 2, 2026.** The active candidate is `0.2.0`; see the
+[0.2.0 release-notes draft](release-notes-0.2.0-draft.md). This file is
+preserved for future 1.0 planning and is not an active release gate.
+
 # Yvee 1.0 release notes — draft, not approved
 
-**Status:** Review draft only. Yvee 1.0 has not been approved or published.
-The package version remains `0.1.7`. These notes summarize the current local
-candidate evidence and do not announce a release.
+**Status:** Archived review draft only. Yvee 1.0 has not been approved or
+published. This draft was prepared while the package version was `0.1.7`; the
+active local candidate is now `0.2.0`. These notes do not describe or announce
+the current release candidate.
 
 ## Candidate highlights
 

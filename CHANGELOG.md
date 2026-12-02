@@ -2,15 +2,17 @@
 
 All notable changes to `yvee` are recorded here.
 
-The proposed 1.0 release notes are still under review; see the
-[unapproved 1.0 draft](docs/release-notes-1.0-draft.md). This changelog does
-not announce a 1.0 release.
+The current package candidate is `0.2.0`; it has not been published. See the
+[0.2.0 release-notes draft](docs/release-notes-0.2.0-draft.md) and
+[0.2.0 release process](docs/release-process-0.2.0.md). The former 1.0 release
+notes are retained as future planning material; this changelog does not
+announce a publication.
 
-## Unreleased
+## 0.2.0 — Draft; not published
 
 ### Changed
 
-- The build toolchain now uses the published `@xyrah/oven` ^0.0.3 dev
+- The build toolchain now uses the published `@xyrah/oven` ^0.0.5 dev
   dependency instead of the previous linked local build (0.0.1). Oven remains a
   dev-only dependency; no runtime dependency was added.
 - State updates can opt into a positive-integer `feedbackLimit`; exceeding it

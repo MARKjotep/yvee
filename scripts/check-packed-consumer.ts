@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { cp, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import ts from "typescript";
 
 const root = resolve(import.meta.dir, "..");
@@ -65,6 +66,116 @@ function resolveArtifact(all: Set<string>, relative: string, kind: "runtime" | "
     ? [relative, `${relative}.js`, `${relative}.mjs`, `${relative}.cjs`, `${relative}.css`, `${relative}.json`, `${relative}.png`, `${relative}.svg`, `${relative}.woff`, `${relative}.woff2`, `${relative}.wasm`, join(relative, "index.js")]
     : [/\.(?:mjs|js|cjs)$/.test(relative) ? declarationPeer : undefined, relative.endsWith(".d.ts") || relative.endsWith(".d.mts") || relative.endsWith(".d.cts") ? relative : undefined, `${relative}.d.ts`, `${relative}.d.mts`, `${relative}.d.cts`, join(relative, "index.d.ts")].filter((candidate): candidate is string => candidate !== undefined);
   return candidates.find(candidate => all.has(candidate));
+}
+
+type ExportNames = { runtime: string[]; declarations: string[] };
+
+function sameNames(actual: Iterable<string>, expected: Iterable<string>): boolean {
+  const actualNames = [...new Set(actual)].sort();
+  const expectedNames = [...new Set(expected)].sort();
+  return JSON.stringify(actualNames) === JSON.stringify(expectedNames);
+}
+
+function assertExportNames(label: string, actual: Iterable<string>, expected: Iterable<string>): void {
+  const actualNames = [...new Set(actual)].sort();
+  const expectedNames = [...new Set(expected)].sort();
+  if (!sameNames(actualNames, expectedNames)) {
+    const actualSet = new Set(actualNames);
+    const expectedSet = new Set(expectedNames);
+    const missing = expectedNames.filter(name => !actualSet.has(name));
+    const extra = actualNames.filter(name => !expectedSet.has(name));
+    throw new Error(`${label} export mismatch; missing: ${missing.join(", ") || "(none)"}; extra: ${extra.join(", ") || "(none)"}`);
+  }
+}
+
+function checkExportComparisonNegatives(): void {
+  for (const [actual, expected, message] of [
+    [["kept"], ["kept", "missing"], "missing"],
+    [["kept", "unexpected"], ["kept"], "extra"],
+  ] as const) {
+    let rejected = false;
+    try { assertExportNames("fixture", actual, expected); }
+    catch (error) {
+      rejected = error instanceof Error && error.message.includes(`${message}:`);
+    }
+    if (!rejected) throw new Error(`Export comparison accepted an injected ${message} name`);
+  }
+  console.log("Export comparison negative checks passed: injected missing and extra names are rejected.");
+}
+
+function compilerExportNames(program: ts.Program, file: string): ExportNames {
+  const source = program.getSourceFile(file);
+  if (!source) throw new Error(`TypeScript program did not load export entry ${file}`);
+  const moduleSymbol = program.getTypeChecker().getSymbolAtLocation(source);
+  if (!moduleSymbol) throw new Error(`TypeScript could not resolve module exports for ${file}`);
+  const checker = program.getTypeChecker();
+  const symbols = checker.getExportsOfModule(moduleSymbol);
+  return {
+    runtime: symbols.filter(symbol => {
+      const target = (symbol.flags & ts.SymbolFlags.Alias) !== 0 ? checker.getAliasedSymbol(symbol) : symbol;
+      return (target.flags & ts.SymbolFlags.Value) !== 0;
+    }).map(symbol => symbol.getName()),
+    declarations: symbols.map(symbol => symbol.getName()),
+  };
+}
+
+async function emittedDeclarationNames(dist: string, relative: string): Promise<string[]> {
+  const entry = join(dist, relative);
+  const program = ts.createProgram([entry], {
+    target: ts.ScriptTarget.ES2022,
+    module: ts.ModuleKind.NodeNext,
+    moduleResolution: ts.ModuleResolutionKind.NodeNext,
+    strict: true,
+    skipLibCheck: true,
+    types: [],
+  });
+  const source = program.getSourceFile(entry);
+  if (!source) throw new Error(`TypeScript could not load emitted declaration entry ${relative}`);
+  const moduleSymbol = program.getTypeChecker().getSymbolAtLocation(source);
+  if (!moduleSymbol) throw new Error(`TypeScript could not resolve emitted declaration exports for ${relative}`);
+  return program.getTypeChecker().getExportsOfModule(moduleSymbol).map(symbol => symbol.getName());
+}
+
+async function checkPackedExports(
+  manifest: { exports: Record<string, { default: string; types: string }> },
+  dist: string,
+  sourceProgram: ts.Program,
+): Promise<void> {
+  const entries: Record<string, string> = {
+    ".": "src/index.ts",
+    "./browser": "src/browser.ts",
+    "./server": "src/server.ts",
+    "./jsx-runtime": "src/yvee/jsx-runtime.ts",
+    "./jsx-dev-runtime": "src/yvee/jsx-runtime.ts",
+  };
+  const expectedSubpaths = Object.keys(entries).sort();
+  const actualSubpaths = Object.keys(manifest.exports).sort();
+  assertExportNames("package export map", actualSubpaths, expectedSubpaths);
+
+  const sourceExports = new Map<string, ExportNames>();
+  for (const [subpath, sourcePath] of Object.entries(entries)) {
+    sourceExports.set(subpath, compilerExportNames(sourceProgram, resolve(root, sourcePath)));
+  }
+
+  for (const [subpath, entry] of Object.entries(manifest.exports)) {
+    const source = sourceExports.get(subpath)!;
+    const runtimePath = entry.default.slice("./dist/".length);
+    const typesPath = entry.types.slice("./dist/".length);
+    // A package subpath may intentionally reuse another subpath's declaration
+    // target (both JSX aliases currently point at the root declaration file).
+    // Validate the declaration artifact against the source entry represented
+    // by that exact target, while runtime names follow the subpath's runtime.
+    const declarationOwner = Object.entries(manifest.exports).find(([, mapped]) => mapped.types === entry.types)?.[0];
+    if (!declarationOwner) throw new Error(`No package source mapping found for declaration target ${entry.types}`);
+    const declarationSource = sourceExports.get(declarationOwner)!;
+    const runtimeModule = await import(`${pathToFileURL(join(dist, runtimePath)).href}?export-check=${encodeURIComponent(subpath)}`) as Record<string, unknown>;
+    const runtimeNames = Object.keys(runtimeModule);
+    assertExportNames(`${subpath} packed runtime (${entry.default})`, runtimeNames, source.runtime);
+
+    const declarationNames = await emittedDeclarationNames(dist, typesPath);
+    assertExportNames(`${subpath} packed declarations (${entry.types}, source ${declarationOwner})`, declarationNames, declarationSource.declarations);
+    console.log(`${subpath}: ${runtimeNames.length} runtime and ${declarationNames.length} declaration exports match source.`);
+  }
 }
 
 async function reachableDistFiles(dist: string, roots: string[], kind: "runtime" | "declaration"): Promise<Set<string>> {
@@ -172,6 +283,7 @@ function checkSourceMapAuditNegatives(): void {
 
 checkGraphNegatives();
 checkSourceMapAuditNegatives();
+checkExportComparisonNegatives();
 
 try {
   await Promise.all([mkdir(build), mkdir(packDir), mkdir(npmConsumer), mkdir(bunConsumer), mkdir(npmCache), mkdir(bunCache)]);
@@ -222,6 +334,15 @@ try {
     if (!target || !target.startsWith("./dist/")) throw new Error(`Invalid export target ${target}`);
     try { await readFile(join(build, target)); } catch { throw new Error(`Missing export target ${target}`); }
   }
+  const sourceConfigPath = join(root, "tsconfig.source.json");
+  const sourceConfig = ts.readConfigFile(sourceConfigPath, ts.sys.readFile);
+  if (sourceConfig.error) throw new Error(`Could not read ${sourceConfigPath}: ${ts.flattenDiagnosticMessageText(sourceConfig.error.messageText, "\n")}`);
+  const parsedSourceConfig = ts.parseJsonConfigFileContent(sourceConfig.config, ts.sys, root, undefined, sourceConfigPath);
+  if (parsedSourceConfig.errors.length) {
+    throw new Error(`Could not parse ${sourceConfigPath}: ${parsedSourceConfig.errors.map(error => ts.flattenDiagnosticMessageText(error.messageText, "\n")).join("; ")}`);
+  }
+  const sourceProgram = ts.createProgram(parsedSourceConfig.fileNames, parsedSourceConfig.options);
+  await checkPackedExports(manifest, join(build, "dist"), sourceProgram);
   const runtimeRoots = exports.map(([, entry]) => entry.default.slice("./dist/".length));
   const declarationRoots = exports.map(([, entry]) => entry.types.slice("./dist/".length));
   const runtimeReachable = await reachableDistFiles(join(build, "dist"), runtimeRoots, "runtime");
