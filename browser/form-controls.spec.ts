@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
 
 async function mountYveeInteraction(page: import("@playwright/test").Page) {
   await page.goto("/");
@@ -8,6 +9,17 @@ async function mountYveeInteraction(page: import("@playwright/test").Page) {
 
 test("Yvee-rendered form controls keep native validation, successful-control and reset behavior", async ({ page }) => {
   await mountYveeInteraction(page);
+  const accessibility = await new AxeBuilder({ page }).include("#yvee-form-controls").analyze();
+  expect(
+    accessibility.violations.map(({ id, impact, help, nodes }) => ({
+      id,
+      impact,
+      help,
+      locations: nodes.map(({ target }) => target),
+    })),
+    "axe violations in the native form-controls fixture",
+  ).toEqual([]);
+
   const required = page.getByLabel("Required title", { exact: true });
   const checked = page.getByLabel("Checked tag", { exact: true });
   const unchecked = page.getByLabel("Unchecked tag", { exact: true });

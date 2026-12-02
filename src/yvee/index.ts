@@ -68,3 +68,15 @@ export type { ContextGuard, GuardPredicate, GuardFallback, GuardRejection } from
 
 export { serializePayload, renderJSONScript } from "../dom/render/trust.dom";
 export { ServerOutputLimitError } from "../dom/render/output-budget.dom";
+/** @experimental Component error boundary; catch scope is async construction and promises returned by render. */
+export { ErrorBoundary } from "./rendering/error-boundary";
+/** @experimental Props for the experimental ErrorBoundary component. */
+export type { ErrorBoundaryProps } from "./rendering/error-boundary";
+/** @experimental Explicitly preload one configured region module and bounded static stylesheet hints. */
+export { preloadRegion } from "./client/regions";
+/** @experimental Options for explicit region preloading (default 8 styles, hard maximum 16). */
+export type { PreloadRegionOptions } from "./client/regions";
+/** @experimental Define a route once for registration and compile-time checked URL building. */
+export { defineRoute } from "./routing/routes";
+/** @experimental Names captured by whole `:name` route segments. */
+export type { RouteParamNames, RouteParams, DefinedRoute } from "./routing/routes";

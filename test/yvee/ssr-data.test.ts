@@ -2,12 +2,18 @@ import { afterEach, describe, expect, it } from "bun:test";
 import { Page, route, Yvee } from "../../src/yvee";
 import { readBootstrapData } from "../../src/yvee/app/browser";
 import {
+  bindHydrationPass,
   finishHydrationPass,
   startHydrationPass,
+  type PageFetchContext,
   type HydrationPass,
 } from "../../src/yvee/pages/page";
 
 type Payload = { user: string };
+
+const isPayload = (value: unknown): value is Payload =>
+  typeof value === "object" && value !== null && "user" in value
+  && typeof value.user === "string";
 
 const previousDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
 const previousLocation = Object.getOwnPropertyDescriptor(globalThis, "location");
@@ -36,6 +42,18 @@ class HydrateDataPage extends Page<Payload> {
     HydrateDataPage.seen.push(this.ssrData<Payload>());
     HydrateDataPage.seen.push(this.ssrData<Payload>());
     return `data:${this.data.user}`;
+  }
+}
+
+class FetchWithHydrationReusePage extends Page<Payload> {
+  static requests = 0;
+
+  override fetch(_context: PageFetchContext<Payload>) {
+    if (typeof document !== "undefined" && isPayload(this.ssrData<Payload>())) {
+      return {};
+    }
+    FetchWithHydrationReusePage.requests++;
+    return { user: "fetched" };
   }
 }
 
@@ -250,5 +268,42 @@ describe("page.ssrData during browser hydration", () => {
     await renderer.catch(() => {});
 
     expect(app.data).toEqual({});
+  });
+
+  it("lets a validated seed skip the initial client fetch, then fetches on navigation", async () => {
+    installDocument({ user: "ada" });
+    const owner = {};
+    pass = startHydrationPass(owner);
+    FetchWithHydrationReusePage.requests = 0;
+    const initial = new FetchWithHydrationReusePage();
+    initial.data = { user: "ada" };
+    bindHydrationPass(initial, owner);
+    const context = {
+      url: { path: "/profile", search: "", hash: "", params: new URLSearchParams() },
+      params: {},
+      data: initial.data,
+      signal: new AbortController().signal,
+      resources: initial.resources,
+    };
+
+    const initialPatch = await initial.fetch(context);
+    Object.assign(initial.data, initialPatch);
+    expect(FetchWithHydrationReusePage.requests).toBe(0);
+    expect(initial.data).toEqual({ user: "ada" });
+
+    finishHydrationPass(pass);
+    pass = undefined;
+    const navigated = new FetchWithHydrationReusePage();
+    navigated.data = { user: "grace" };
+    const navigationPatch = await navigated.fetch({ ...context, data: navigated.data });
+    Object.assign(navigated.data, navigationPatch);
+
+    expect(FetchWithHydrationReusePage.requests).toBe(1);
+    expect(navigated.data).toEqual({ user: "fetched" });
+
+    Object.defineProperty(globalThis, "document", { configurable: true, value: undefined });
+    const server = new FetchWithHydrationReusePage();
+    await server.fetch({ ...context, data: server.data, resources: server.resources });
+    expect(FetchWithHydrationReusePage.requests).toBe(2);
   });
 });

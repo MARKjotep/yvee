@@ -1,10 +1,13 @@
 // @docs-example source=docs/routing.md fence=2 part=main
-import { Page, Yvee } from "yvee";
-class HomePage extends Page {}
-class AboutPage extends Page {}
 // @docs-example-body-start
-const app = new Yvee({ base: "/my-project/", history: true });
-app.register(HomePage, AboutPage);
-// @docs-example-body-end
+import { Page, type PageFetchContext } from "yvee";
 
-export {};
+class AccountPage extends Page<{ account?: unknown }> {
+  override async fetch({ signal }: PageFetchContext<{ account?: unknown }>) {
+    const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(8_000)]);
+    const response = await fetch("/api/account", { signal: requestSignal });
+    if (!response.ok) throw new Response(null, { status: response.status });
+    return { account: await response.json() };
+  }
+}
+// @docs-example-body-end

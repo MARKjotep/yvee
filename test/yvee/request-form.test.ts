@@ -31,6 +31,104 @@ describe("requestForm", () => {
     expect(result).toEqual({ ok: false, status: 400, error: "Title is required" });
   });
 
+  it("adds safe diagnostics only when opted in and preserves the default result shape", async () => {
+    const fetch = (async () => new Response("private server body", { status: 422, statusText: "Unprocessable Entity" })) as unknown as typeof globalThis.fetch;
+    const plain = await requestForm("/items?secret=abc", { data: {}, fetch });
+    expect(plain).toEqual({ ok: false, status: 422, error: "HTTP 422 Unprocessable Entity" });
+    const diagnosed = await requestForm("/items?secret=abc", { data: {}, fetch, diagnostics: true });
+    expect(diagnosed).toEqual({
+      ok: false,
+      status: 422,
+      error: "HTTP 422 Unprocessable Entity",
+      diagnostic: { kind: "http", status: 422 },
+    });
+    expect(JSON.stringify(diagnosed.diagnostic)).not.toContain("secret");
+    expect(JSON.stringify(diagnosed.diagnostic)).not.toContain("private");
+  });
+
+  it("classifies form network, parse, validation and cancellation failures", async () => {
+    const network = await requestForm("/items", {
+      data: {}, diagnostics: true,
+      fetch: (async () => { throw new TypeError("private network detail"); }) as unknown as typeof globalThis.fetch,
+    });
+    expect(network.diagnostic).toEqual({ kind: "network" });
+
+    const parse = await requestForm("/items", {
+      data: {}, diagnostics: true,
+      fetch: (async () => new Response("not json", { status: 200 })) as unknown as typeof globalThis.fetch,
+    });
+    expect(parse.diagnostic).toEqual({ kind: "parse" });
+
+    const validation = await requestForm("/items", {
+      data: {}, diagnostics: true,
+      fetch: (async () => json({ id: "wrong" })) as unknown as typeof globalThis.fetch,
+      validate: (value): value is { id: number } => typeof value === "object" && value !== null && typeof (value as { id?: unknown }).id === "number",
+    });
+    expect(validation.diagnostic).toEqual({ kind: "validation" });
+    expect(validation.diagnostic).not.toHaveProperty("status");
+
+    const controller = new AbortController();
+    controller.abort(new Error("caller stopped"));
+    const cancelled = await requestForm("/items", { data: {}, diagnostics: true, signal: controller.signal });
+    expect(cancelled.diagnostic).toEqual({ kind: "cancelled" });
+  });
+
+  it("does not report a CSRF mint failure status as the protected request status", async () => {
+    const previousDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
+    Object.defineProperty(globalThis, "document", {
+      configurable: true,
+      value: { cookie: "", location: { origin: "https://app.test" }, baseURI: "https://app.test/", querySelector: () => null },
+    });
+    let calls = 0;
+    const fetch = (async () => {
+      calls++;
+      return new Response(JSON.stringify({ error: "private mint detail" }), { status: 503 });
+    }) as unknown as typeof globalThis.fetch;
+    try {
+      const result = await requestForm("/items", { data: {}, csrf: true, diagnostics: true, fetch });
+      expect(calls).toBe(1);
+      expect(result.status).toBe(0);
+      expect(result.diagnostic).toEqual({ kind: "http" });
+    } finally {
+      if (previousDocument) Object.defineProperty(globalThis, "document", previousDocument);
+      else Reflect.deleteProperty(globalThis, "document");
+    }
+  });
+
+  it("classifies CSRF mint transport failures as network failures", async () => {
+    const previousDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
+    Object.defineProperty(globalThis, "document", {
+      configurable: true,
+      value: { cookie: "", location: { origin: "https://app.test" }, baseURI: "https://app.test/", querySelector: () => null },
+    });
+    const fetch = (async () => { throw new TypeError("private mint transport detail"); }) as unknown as typeof globalThis.fetch;
+    try {
+      const result = await requestForm("/items", { data: {}, csrf: true, diagnostics: true, fetch });
+      expect(result.status).toBe(0);
+      expect(result.diagnostic).toEqual({ kind: "network" });
+    } finally {
+      if (previousDocument) Object.defineProperty(globalThis, "document", previousDocument);
+      else Reflect.deleteProperty(globalThis, "document");
+    }
+  });
+
+  it("classifies malformed CSRF mint JSON as a parse failure", async () => {
+    const previousDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
+    Object.defineProperty(globalThis, "document", {
+      configurable: true,
+      value: { cookie: "", location: { origin: "https://app.test" }, baseURI: "https://app.test/", querySelector: () => null },
+    });
+    const fetch = (async () => new Response("not json", { status: 200 })) as unknown as typeof globalThis.fetch;
+    try {
+      const result = await requestForm("/items", { data: {}, csrf: true, diagnostics: true, fetch });
+      expect(result.status).toBe(0);
+      expect(result.diagnostic).toEqual({ kind: "parse" });
+    } finally {
+      if (previousDocument) Object.defineProperty(globalThis, "document", previousDocument);
+      else Reflect.deleteProperty(globalThis, "document");
+    }
+  });
+
   it("reports network failures with status 0", async () => {
     const fetch = (async () => { throw new TypeError("connection refused"); }) as unknown as typeof globalThis.fetch;
 
@@ -73,11 +171,12 @@ describe("requestForm", () => {
   it("does not throw when the payload cannot be serialized", async () => {
     const data: Record<string, unknown> = {};
     data.self = data;
-    const result = await requestForm("/items", { data });
+    const result = await requestForm("/items", { data, diagnostics: true });
 
     expect(result.ok).toBe(false);
     expect(result.status).toBe(0);
     expect(typeof result.error).toBe("string");
+    expect(result.diagnostic).toEqual({ kind: "other" });
   });
 
   it("treats a 204 response as a success without data", async () => {

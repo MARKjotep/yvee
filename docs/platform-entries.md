@@ -113,6 +113,65 @@ sets the browser entry URL in the default head, and `index` adds the configured
 asset to that head. `ServerYvee` does not mount browser code. A consuming server
 framework decides how to send the returned HTML and status in its response.
 
+### Bun HTTP adapter
+
+For a Bun server, serve the built asset directory as a static route and use the
+server renderer as the fallback for page URLs. Forward the request URL and
+signal, and preserve the renderer's status:
+
+```tsx
+import { Page, ServerYvee, route } from "yvee/server";
+
+@route("/")
+class HomePage extends Page {
+  override body() {
+    return <main><h1>Home</h1></main>;
+  }
+}
+
+const app = new ServerYvee({
+  id: "app-root",
+  client: "/assets/client.js",
+  index: "/assets/app.css",
+}).register(HomePage);
+const render = app.server();
+
+Bun.serve({
+  port: 3000,
+  routes: { "/assets/*": { dir: "./dist/assets" } },
+  async fetch(request) {
+    if (request.method !== "GET") {
+      return new Response("Method not allowed", { status: 405 });
+    }
+    const { html, status } = await render.withStatus({
+      url: request.url,
+      signal: request.signal,
+    });
+    return new Response(html, {
+      status,
+      headers: { "content-type": "text/html; charset=utf-8" },
+    });
+  },
+});
+```
+
+Build and deploy the referenced files under `./dist/assets`; keep private
+server files outside the directory route. If the app uses request-owned data,
+verify its session in the host and pass only the intended render data to
+`withStatus()`. Yvee follows guard redirects while rendering HTML; it does not
+turn them into HTTP redirect responses, so the host must implement a required
+HTTP redirect policy itself. The [saved route HTML](rendering.md#saving-route-html)
+recipe is the static-export alternative. A static host still chooses whether
+an unmatched deep link receives a generated file, the app entry, or an HTTP
+404; see [browser route history](routing.md#browser-route-history).
+
+This uses Bun's built-in [HTTP and directory routes](https://bun.sh/docs/runtime/http/routing)
+and adds no Yvee runtime dependency. The repository's runnable
+[Bun SSR fixture](../test/yvee-bun/server.ts) exercises the same status and
+signal boundary in the configured browser suite. Other server runtimes can
+adapt the standard `Request` and `Response` boundary, but are not covered by
+this recipe.
+
 ### Server runtime boundary and checked toolchains
 
 For server imports and request rendering, use `yvee/server`. Its entry exposes
@@ -121,7 +180,7 @@ consumer checks imported the package's root, browser, server and JSX entries as
 ES modules without browser globals under Node 24.22.3 and Bun 1.4.5; the Bun
 runtime check also rendered JSX through `ServerYvee.renderHTML()`. These are
 the checked runtime versions, not a compatibility range. See the
-[T069 packed-entry report](../.ai/reports/T069.md).
+T069 packed-entry report.
 
 Framework entry import safety does not make application code automatically
 safe to execute on a server. Page methods, route guards and other user callbacks
@@ -136,7 +195,7 @@ is browser-free; choose the server entry for server applications.
 The maintainer build uses Oven around Bun's builder. Packed bundle comparisons
 were produced with Bun 1.4.5 for npm-installed and Bun-installed tarballs; the
 reports do not establish results for another bundler, consumer build setup, or
-runtime/toolchain version. The [T073 bundle report](../.ai/reports/T073.md)
+runtime/toolchain version. The T073 bundle report
 records the measured graphs and their limits. Its byte counts describe those
 route fixtures and are not size guarantees.
 

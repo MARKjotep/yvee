@@ -1,8 +1,10 @@
-// @docs-example source=docs/assets.md fence=2 part=main
+// @docs-example source=docs/assets.md fence=3 part=main
 // @docs-example-body-start
-function cacheControlFor(pathname: string, immutableAssetPaths: ReadonlySet<string>): string {
-  return immutableAssetPaths.has(pathname)
-    ? "public, max-age=31536000, immutable"
-    : "no-cache"; // In particular, mutable HTML and route documents revalidate.
-}
+import { copyFile } from "node:fs/promises";
+import { join } from "node:path";
+
+await copyFile(
+  join(process.cwd(), "src/greenhouse.svg"),
+  join(process.cwd(), "dist/client/greenhouse.svg"),
+);
 // @docs-example-body-end

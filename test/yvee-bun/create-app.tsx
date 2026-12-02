@@ -1,7 +1,7 @@
 import { chatPopup, ChatSocket } from "./chat/popup";
 import { NotFoundPage } from "./routes/not-found";
 import { Yvee } from "../../src/yvee";
-import { client } from "./client-config";
+import { basePath, client, underBase } from "./client-config";
 import { FeaturesRoute } from "./routes/features";
 import { AsyncDOMRoute } from "./routes/async-dom";
 import { DashboardRoute } from "./routes/dashboard";
@@ -15,9 +15,10 @@ export function createDemoApp() {
     history: true,
     id: "root",
     client,
+    base: basePath,
   });
 
-  app.head({ css: "/styles/shared.css" });
+  app.head({ css: underBase("/styles/shared.css") });
 
   app.onError = (error) => {
     console.error("Yvee page transition failed", error);

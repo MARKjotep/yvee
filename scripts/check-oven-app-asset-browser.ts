@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { extname, join, relative, resolve, sep } from "node:path";
 import { chromium, firefox, webkit } from "@playwright/test";
@@ -58,6 +58,10 @@ try {
     build: { publicPath: "/app/", format: "esm" },
   }).build();
 
+  // Oven leaves the CSS url() intact; the app preserves this fixture URL by
+  // copying the source asset beside the emitted root stylesheet.
+  await copyFile(join(source, "greenhouse.svg"), join(output, "greenhouse.svg"));
+
   const files: OutputFile[] = await Promise.all((await listFiles(output)).map(async path => ({
     name: relative(output, path).split(sep).join("/"),
     bytes: await readFile(path),
@@ -69,7 +73,7 @@ try {
   if (!stylesheet) throw new Error("Oven emitted no CSS asset");
 
   const immutableAssetUrls = new Set(files
-    .filter(file => file.name.endsWith(".png") || file.name.endsWith(".svg") || file.name.endsWith(".woff2"))
+    .filter(file => file.name !== "greenhouse.svg" && (file.name.endsWith(".png") || file.name.endsWith(".svg") || file.name.endsWith(".woff2")))
     .map(file => `/app/${file.name}`));
   const server = Bun.serve({
     hostname: "127.0.0.1",
@@ -164,9 +168,9 @@ try {
         if (observed.cssStatus !== 200 || !observed.cssType?.startsWith("text/css")) throw new Error(`${name}: CSS response/MIME failed: ${JSON.stringify(observed)}`);
         if (observed.cssAsset.status === 200) {
           if (!observed.cssAsset.decoded || observed.cssAsset.contentType !== "image/svg+xml") throw new Error(`${name}: CSS file asset response did not decode as SVG: ${JSON.stringify(observed.cssAsset)}`);
-          if (observed.cssAsset.cacheControl !== "public, max-age=31536000, immutable") throw new Error(`${name}: CSS-referenced hashed asset cache policy mismatch`);
+          if (observed.cssAsset.cacheControl !== "no-cache") throw new Error(`${name}: copied unhashed CSS asset must be revalidated: ${JSON.stringify(observed.cssAsset)}`);
         } else {
-          console.log(`${name}: Oven emitted file-backed CSS URL ${observed.cssAsset.src} with status ${observed.cssAsset.status}; CSS asset rewriting remains unsupported in this fixture.`);
+          throw new Error(`${name}: app-owned copy did not preserve CSS URL ${observed.cssAsset.src}: ${observed.cssAsset.status}`);
         }
         if (observed.mutableHtml.cacheControl !== "no-cache" || observed.mutableImage.cacheControl !== "no-cache") throw new Error(`${name}: unknown mutable paths were not revalidated: ${JSON.stringify(observed)}`);
         for (const image of observed.images) {
@@ -176,7 +180,7 @@ try {
           if (image.cacheControl !== "public, max-age=31536000, immutable") throw new Error(`${name}: hashed asset cache policy mismatch: ${image.cacheControl}`);
         }
         if (observed.font.status !== "loaded" || observed.font.contentType !== "font/woff2" || observed.font.cacheControl !== "public, max-age=31536000, immutable") throw new Error(`${name}: WOFF2 did not load with expected MIME/cache headers: ${JSON.stringify(observed.font)}`);
-        console.log(`${name} ${browser.version()}: PNG/SVG decoded, Roboto WOFF2 loaded, CSS served, hashed asset cache headers and HTML revalidation passed.`);
+        console.log(`${name} ${browser.version()}: imported PNG/SVG decoded, copied CSS SVG decoded with revalidation, Roboto WOFF2 loaded, hashed asset cache headers and HTML revalidation passed.`);
       } finally {
         await browser.close();
       }

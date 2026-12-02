@@ -1,0 +1,1 @@
+{"name":"framework-comparison-preact","private":true,"type":"module","scripts":{"verify":"bun verify.ts"}}

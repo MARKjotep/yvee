@@ -1,5 +1,18 @@
 /** Client asset directory or explicit entry file URL; directories use index.js. */
-export const client = "/client";
+function normalizeBasePath(value: string | undefined): string {
+  if (!value || value === "/") return "/";
+  const segments = value.split("/").filter(Boolean);
+  if (!segments.length || segments.some(segment => segment === "." || segment === "..")) {
+    throw new Error(`Invalid YVEE_BUN_BASE_PATH: ${value}`);
+  }
+  return `/${segments.join("/")}`;
+}
+
+export const basePath = normalizeBasePath(process.env.YVEE_BUN_BASE_PATH);
+export const underBase = (path: string): string =>
+  basePath === "/" ? path : `${basePath}${path.startsWith("/") ? path : `/${path}`}`;
+
+export const client = underBase("/client");
 
 const normalizedClient = client.startsWith("/") ? client : `/${client}`;
 

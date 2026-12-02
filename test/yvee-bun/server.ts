@@ -1,6 +1,6 @@
 import { chatRoom } from "./chat/server";
 import { chatPath } from "./chat/room";
-import { clientDirectory, clientName } from "./client-config";
+import { clientDirectory, clientName, underBase } from "./client-config";
 import { createRequestData, handlePayloadPost } from "./data";
 import type AppEntry from "./index";
 import { mkdtemp } from "node:fs/promises";
@@ -9,6 +9,7 @@ import { join } from "node:path";
 
 const port = Number(Bun.env.YVEE_BUN_PORT ?? 3847);
 const productionBuild = Bun.env.YVEE_BUN_PRODUCTION === "1";
+const basePath = Bun.env.YVEE_BUN_BASE_PATH ?? "/";
 const buildDirectory = productionBuild
   ? await mkdtemp(join(tmpdir(), "yvee-t350-production-"))
   : `${import.meta.dir}/client`;
@@ -21,6 +22,7 @@ const clientBuild = await Bun.build({
   format: "esm",
   splitting: true,
   minify: productionBuild,
+  define: { "process.env.YVEE_BUN_BASE_PATH": JSON.stringify(basePath) },
   naming: { entry: `${clientName}.js`, chunk: "[name]-[hash].js" },
 });
 if (!clientBuild.success)
@@ -37,56 +39,56 @@ const clientAssets = new Map(
 
 const staticFiles = new Map([
   [
-    "/styles/shared.css",
+    underBase("/styles/shared.css"),
     {
       file: `${import.meta.dir}/styles/shared.css`,
       type: "text/css; charset=utf-8",
     },
   ],
   [
-    "/styles/home.css",
+    underBase("/styles/home.css"),
     {
       file: `${import.meta.dir}/styles/home.css`,
       type: "text/css; charset=utf-8",
     },
   ],
   [
-    "/styles/features.css",
+    underBase("/styles/features.css"),
     {
       file: `${import.meta.dir}/styles/features.css`,
       type: "text/css; charset=utf-8",
     },
   ],
   [
-    "/styles/studio.css",
+    underBase("/styles/studio.css"),
     {
       file: `${import.meta.dir}/styles/studio.css`,
       type: "text/css; charset=utf-8",
     },
   ],
   [
-    "/styles/metadata.css",
+    underBase("/styles/metadata.css"),
     {
       file: `${import.meta.dir}/styles/metadata.css`,
       type: "text/css; charset=utf-8",
     },
   ],
   [
-    "/styles/dashboard.css",
+    underBase("/styles/dashboard.css"),
     {
       file: `${import.meta.dir}/styles/dashboard.css`,
       type: "text/css; charset=utf-8",
     },
   ],
   [
-    "/styles/tasks.css",
+    underBase("/styles/tasks.css"),
     {
       file: `${import.meta.dir}/styles/tasks.css`,
       type: "text/css; charset=utf-8",
     },
   ],
   [
-    "/assets/greenhouse-hero.png",
+    underBase("/assets/greenhouse-hero.png"),
     {
       file: `${import.meta.dir}/public/assets/greenhouse-hero.png`,
       type: "image/png",
@@ -101,7 +103,7 @@ const server = Bun.serve({
   async fetch(request, server) {
     const url = new URL(request.url);
 
-    if (url.pathname === chatPath) {
+    if (url.pathname === underBase(chatPath)) {
       const origin = request.headers.get("origin");
       if (origin && origin !== url.origin)
         return new Response("Forbidden", { status: 403 });
@@ -110,7 +112,7 @@ const server = Bun.serve({
       return new Response("WebSocket upgrade required", { status: 426 });
     }
 
-    if (url.pathname === "/api/ssr-payload") {
+    if (url.pathname === underBase("/api/ssr-payload")) {
       return handlePayloadPost(request);
     }
 

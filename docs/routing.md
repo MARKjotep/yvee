@@ -77,6 +77,42 @@ so changing a region can keep the page shell mounted while the view changes.
 The [API reference](api-reference.md#app-page-and-routing) lists the `Page`
 region settings.
 
+### Async route loading and readiness
+
+Guards decide whether to enter a route before `Page.fetch` runs. The fetch
+callback receives the target URL, decoded string params, page data, a
+page-lifetime `AbortSignal`, and its disposal resources. It settles before the
+new body/head is committed. Yvee stages route stylesheets and waits for them
+before swapping the page head; a newer navigation cancels the older route work
+and prevents stale content from committing. Redirects re-enter the normal
+route/guard flow. A thrown `Response` with status 400 or higher selects that
+error page; other failures select the 500 page. See [error pages](#error-pages).
+
+`app.loading` reports browser startup and route navigation for the whole app.
+For per-route loading UI or retained data, keep state in the application. Yvee
+does not set a default timeout: if a fetch never settles and there is no newer
+navigation, loading can remain pending. An application that needs a deadline
+can combine the route signal with its own timeout and pass the result to its
+transport:
+
+```ts
+import { Page, type PageFetchContext } from "yvee";
+
+class AccountPage extends Page<{ account?: unknown }> {
+  override async fetch({ signal }: PageFetchContext<{ account?: unknown }>) {
+    const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(8_000)]);
+    const response = await fetch("/api/account", { signal: requestSignal });
+    if (!response.ok) throw new Response(null, { status: response.status });
+    return { account: await response.json() };
+  }
+}
+```
+
+Timeouts and cancellation are cooperative: custom transports must honor their
+signal. Choose a deadline suitable for the application and runtime; Yvee does
+not impose one or guarantee that unrelated asynchronous callbacks stop when
+aborted.
+
 ## Base paths
 
 Pass a `base` to scope every route under a deploy prefix:
@@ -433,6 +469,31 @@ return <ul>{labels.map((label) => <li>{label}</li>)}</ul>;
 
 Updating one state in this list retains its `<li>` nodes. Updating a single state
 that contains the whole rendered list replaces that bound region's children.
+
+## Experimental typed route definitions
+
+`defineRoute(path)` reuses an existing route path for registration and URL
+building. It normalizes the path with the same rules as `RouteBook` and checks
+the current `:name` segment grammar when called:
+
+```ts
+import { defineRoute, Page, Yvee } from "yvee";
+
+const accountRoute = defineRoute("/accounts/:account_id");
+class AccountPage extends Page {}
+
+const app = new Yvee();
+app.route(accountRoute.path)(AccountPage);
+const accountUrl = accountRoute.to({ account_id: 42 });
+```
+
+`defineRoute`, `RouteParamNames`, `RouteParams` and `DefinedRoute` are
+**experimental** and outside the stable API inventory. The builder checks required parameter names
+and accepts `string | number` values at compile time, then URL-encodes them
+using `interpolate`'s behavior. Route parameters remain strings at runtime;
+the builder does not check that a route is registered or validate page data
+schemas. Append query strings and fragments in the caller, for example
+`accountRoute.to({ account_id: 42 }) + "?tab=details#activity"`.
 
 ## Related
 

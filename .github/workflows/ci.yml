@@ -69,6 +69,9 @@ jobs:
       - name: Check packed npm and Bun consumers
         run: bun run scripts/check-packed-consumer.ts
 
+      - name: Check reproducible package build
+        run: bun run scripts/check-reproducible-pack.ts
+
       - name: Install Playwright browsers and system dependencies
         run: bunx playwright install --with-deps chromium firefox webkit
 

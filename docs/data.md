@@ -30,7 +30,10 @@ server-managed secure cookie may be an option for session credentials; cookie
 authentication and its settings belong to your application and server, not
 Yvee. Your application must also partition data by account or tenant and clear
 the appropriate entries when users switch accounts or log out. Yvee does not
-provide account isolation or automatic storage cleanup.
+provide account isolation or automatic storage cleanup. The small
+[account-scoped storage example](../examples/account-storage.ts) namespaces a
+known key set and clears that set on account change; a namespace is organization,
+not an access-control or confidentiality boundary.
 
 ```ts
 import { local, session } from "yvee";
@@ -294,9 +297,18 @@ tests and application adapters.
   During Fetch or CSRF token minting, cancellation also depends on the
   transport honoring the forwarded signal.
 
-Yvee does not impose a request timeout or define a structured error or
-cancellation diagnostic taxonomy. Supply and manage an `AbortSignal` in the
-application when cancellation is needed; classify or present failures there.
+Yvee does not impose a request timeout. Supply and manage an `AbortSignal` in
+the application when cancellation is needed. For a bounded request, pass
+`AbortSignal.timeout(milliseconds)` as `signal`; when `requestJSON` observes
+that signal it throws its `TimeoutError` reason, while a caller abort keeps its
+own `AbortError` or custom reason. Fetch cancellation still depends on the
+transport honoring the signal. `requestForm` maps timeout and deliberate abort
+to its normal failure result (`status: 0` when no response arrived), so use
+`requestJSON` or inspect the error name when the distinction matters.
+The timeout measures active time and may pause while a page is suspended or in
+the back-forward cache; use an application-managed timer when a wall-clock
+deadline is required. See the
+[AbortSignal timeout reference](https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/timeout_static).
 
 `requestForm` catches these failures and resolves to `{ ok: false, status,
 error }`: HTTP failures use the response status and `HTTPError.message`; other
@@ -307,10 +319,21 @@ is not a separate result variant. A successful 204/205 resolves to
 `data`, subject to the optional validator. Its `ok` flag is the only success
 discriminator.
 
+For opt-in failure telemetry, `requestJSON` accepts an experimental
+`onDiagnostic` callback and `requestForm` accepts experimental
+`diagnostics: true`. They report only `{ kind, status? }`, where `kind` is
+`network`, `http`, `parse`, `validation`, `timeout`, `cancelled` or `other`, and
+`status` appears only for an HTTP failure. CSRF token mint failures do not
+report the mint response status as the protected request status. These safe
+diagnostics omit URLs, headers, bodies, exception messages and causes; a
+throwing callback is ignored. With diagnostics omitted, the thrown error and
+form result shape are unchanged.
+
 `HTTPError` and `requestForm` intentionally preserve raw server or transport
 details for compatibility. Treat `HTTPError.message`, `.body`, `.response`, and
 `requestForm.error` as caller-owned potentially sensitive data. Redact them
-before external reporting or before displaying them in a user interface.
+before external reporting or before displaying them in a user interface. Safe
+diagnostics do not replace these raw errors or make forwarding them safe.
 Application transition `onError` callbacks likewise receive the original error
 and URL. Yvee's default transition console message uses a fixed label; redact
 callback values before forwarding them to external reporting or logs.
@@ -322,15 +345,42 @@ results](../test/yvee/request-form.test.ts). See the
 catching and propagation behavior.
 
 Retries default to zero. Up to five additional attempts are allowed for bodyless
-GET/HEAD/OPTIONS requests, with a fixed, abortable delay. Network `TypeError`s
-and 408/429/500/502/503/504 responses may retry; parsing and validation never
-retry. Retry responses are cancelled before waiting. Other methods reject a
-retry policy before sending. There is no automatic retry-after policy or token
-handling outside the CSRF option below.
+GET/HEAD/OPTIONS requests, with a fixed, abortable delay by default. Network
+`TypeError`s and 408/429/500/502/503/504 responses may retry; parsing and
+validation never retry. Retry responses are cancelled before waiting. Other
+methods reject a retry policy before sending. There is no automatic retry-after
+policy or token handling outside the CSRF option below.
 
 `JSONRequestOptions<T>` extends `RequestInit` with the required `validate`,
 optional `retry`, optional `fetch` and optional `csrf`. `RequestRetry` has
-`attempts` (0–5) and an optional `delayMs`.
+`attempts` (0–5) and an optional `delayMs`. The `backoff: "exponential"` mode
+is experimental: it uses `delayMs` as the base, doubles the delay per retry,
+and caps it at `maxDelayMs` (default 30,000 ms). Full jitter is enabled by
+default, choosing each wait uniformly from zero to the capped delay; set
+`jitter: false` for deterministic exponential waits. The cap must be finite and
+nonnegative, and a zero cap disables waiting. These experimental options do not
+change the fixed-delay default or add retries for mutation requests.
+
+### Request caching and optimistic mutations
+
+Each `requestJSON` call runs the supplied request; Yvee does not deduplicate
+requests or provide query keys, freshness, invalidation or a request-cache
+retention policy. `RegionCache` only retains page-local region values when a
+route opts into `keepAlive`; it is not a network response cache. `BrowserStore`
+and IndexedDB are explicit persistence APIs, not request caches.
+
+Yvee also does not apply optimistic mutations. An application that needs them
+owns the snapshot, rollback and reconciliation policy: reconcile successful
+mutations with the authoritative response, and prevent an older failed
+mutation from rolling back a newer change. Scope cached or optimistic data by
+the relevant user/account in the application. Add a shared query or mutation
+layer only for a concrete use case that establishes its key, freshness,
+invalidation, retention and concurrency requirements; these concerns are not
+part of the base request helpers.
+
+There is no built-in pagination or infinite-list helper. Applications define
+their cursor/page contract, retention, cancellation and validation around
+`requestJSON`; the framework does not deduplicate arbitrary application fetches.
 
 ### CSRF tokens
 
@@ -565,6 +615,36 @@ credentials for the same shared URL throw. Use the owner's `close()`, rather tha
 closing its public shared `.stream` directly. The convenience `eventStream` is
 deprecated in favor of `eventStreams` for dedicated connections; its historic
 credentials default remains `true`. Dedicated `eventStreams` defaults to `false`.
+
+## Apply browser preferences after hydration
+
+Keep the first client render consistent with the server: initialize reactive
+state from request/URL data or an explicit server bootstrap value. After the
+initial `app.render()` completes, read browser-only preferences and apply them
+to that state. This lets hydration adopt the same markup before a browser
+preference changes the view. Validate persisted data; a generic reconciliation
+policy remains application-owned.
+
+```ts
+import { local, State, Yvee } from "yvee";
+
+interface Preferences {
+  theme: "light" | "dark";
+}
+
+const isPreferences = (value: unknown): value is Preferences =>
+  typeof value === "object" && value !== null && "theme" in value
+  && (value.theme === "light" || value.theme === "dark");
+
+const preferences = State<Preferences>({ theme: "light" });
+const app = new Yvee({ id: "preferences" });
+// Bind `preferences` into the app's initial view with the server-side default.
+
+// Run on a page with a matching <main id="preferences"> after server markup is present.
+await app.render();
+const saved = local.get("preferences", isPreferences).value;
+if (saved !== undefined) preferences.value = saved;
+```
 
 ## Related
 

@@ -10,6 +10,13 @@ announce a publication.
 
 ## 0.2.0 — Draft; not published
 
+### Compatibility
+
+- Starting with 0.2.0, the 257 documented package exports are stable. Future
+  0.x releases must remain backward-compatible; intentional breaking changes
+  and stable API removals are reserved for 1.0.0 or a later major release.
+  See the [versioning and migration policy](docs/build-and-migration.md#compatibility-and-migration).
+
 ### Changed
 
 - The build toolchain now uses the published `@xyrah/oven` ^0.0.5 dev
@@ -29,6 +36,20 @@ announce a publication.
 - `dist/` was rebuilt with the published toolchain and includes these runtime
   and declaration changes; it is not byte-identical to 0.1.7.
 - Dev dependency `@axe-core/playwright` bumped from ^4.14.0 to ^4.14.1.
+
+### Experimental additions
+
+- Added an experimental `ErrorBoundary` for rejected asynchronous component
+  construction and promise-valued component contexts.
+- Added experimental `defineRoute()` typed path builders and explicit
+  `preloadRegion()` for bounded region-module and stylesheet preloading.
+- Added opt-in experimental exponential retry backoff for eligible bodyless
+  safe requests, plus redacted diagnostics in JSON and form request helpers.
+  Defaults remain unchanged.
+
+These additions are outside the initial 257-name stable API inventory and are
+marked experimental in the API reference. Their contracts may change before
+1.0.0.
 
 ## 0.1.7 — 2026-11-25
 

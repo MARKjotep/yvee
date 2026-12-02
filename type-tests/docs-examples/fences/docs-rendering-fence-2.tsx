@@ -1,21 +1,24 @@
 // @docs-example source=docs/rendering.md fence=2 part=main
 // @docs-example-body-start
-import type { DOMContext } from "yvee";
+import { ErrorBoundary } from "yvee";
 
-function Card(props: { title: string }, ...children: DOMContext[]) {
-  return (
-    <section>
-      <h2>{props.title}</h2>
-      {children}
-    </section>
-  );
+function Profile() {
+  return <p>Profile</p>;
 }
 
-const card = (
-  <Card title="Hello">
-    <p>Body</p>
-  </Card>
-);
+function ProfilePanel() {
+  return (
+    <ErrorBoundary
+      render={() => <Profile />}
+      fallback={(error, reset) => (
+        <section role="alert">
+          <p>Could not load profile: {String(error)}</p>
+          <button on={{ click: () => { void reset(); } }}>Retry</button>
+        </section>
+      )}
+    />
+  );
+}
 // @docs-example-body-end
 
 export {};

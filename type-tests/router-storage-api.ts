@@ -1,7 +1,8 @@
 import {
   Yvee, Page, RouteBook, Schema, t, IndexedDatabase, local, session,
   requestJSON,
-  type RouteEntry, type PageFetchContext, type Guard, type RegionGuard,
+  defineRoute,
+  type RouteEntry, type RouteParamNames, type RouteParams, type PageFetchContext, type Guard, type RegionGuard,
   type StorageSchema,
 } from "yvee";
 
@@ -37,6 +38,27 @@ app.route("/accounts/:id")(AccountPage);
 const listedRoutes: RouteEntry[] = app.listRoutes();
 const routeBook = new RouteBook<AccountPage>();
 const registered: RouteEntry<AccountPage> = routeBook.add("/accounts/:id", AccountPage);
+const accountRoute = defineRoute("/accounts/:account_id");
+const accountHref: string = accountRoute.to({ account_id: 42 });
+const exactParamName: RouteParamNames<"/teams/:team/users/:user_id"> = "user_id";
+const routeParams: RouteParams<"/accounts/:account_id"> = { account_id: "42" };
+const homeRoute = defineRoute("/");
+const homeHref: string = homeRoute.to();
+// @ts-expect-error A route builder requires every named parameter.
+accountRoute.to({});
+// @ts-expect-error Route parameters accept strings and numbers only.
+accountRoute.to({ account_id: true });
+// @ts-expect-error Route builders reject extra parameter names on object literals.
+accountRoute.to({ account_id: "42", account: "extra" });
+// @ts-expect-error A route with no parameters does not accept arbitrary values.
+homeRoute.to({ id: "42" });
+// @ts-expect-error RouteParams contains only path parameter names.
+const extraRouteParam: RouteParams<"/accounts/:account_id"> = { account_id: "42", account: "extra" };
+void accountHref;
+void exactParamName;
+void routeParams;
+void homeHref;
+void extraRouteParam;
 const found = routeBook.find("/accounts/42");
 if (found) {
   const controller: AccountPage = new found.entry.controller();

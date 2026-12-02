@@ -1,4 +1,4 @@
-// @docs-example source=docs/assets.md fence=1 part=main
+// @docs-example source=docs/assets.md fence=2 part=main
 // @docs-example-body-start
 import { Oven } from "@xyrah/oven";
 

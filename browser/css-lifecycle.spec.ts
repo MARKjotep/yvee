@@ -70,6 +70,9 @@ test('waits for layered route CSS while retaining app CSS through repeated navig
   await expect.poll(() => heading.evaluate(node => getComputedStyle(node).color)).toBe('rgb(0, 128, 0)');
   await expect(page.locator('link[data-asset-evidence="app-global"]')).toHaveCount(1);
   await expect(page.locator('link[href="/style/a.css"]')).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() =>
+    (window as CSSProbeWindow).cssLifecycleSamples?.some(sample => sample.text === 'b') ?? false,
+  )).toBe(true);
 
   await page.evaluate(() => {
     void (window as unknown as { fixture: { app: { history: { navigate(path: string): Promise<unknown> } } } }).fixture.app.history.navigate('/a');

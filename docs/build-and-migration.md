@@ -135,10 +135,27 @@ CDN, or cache invalidation behavior is implied.
 
 ## Compatibility and migration
 
-The public package export map is the supported package boundary. Source file
-paths, internal maps and build internals can change independently. Existing
-classic JSX remains available with `dom` and `frag`; automatic JSX is the
-recommended setup for new TSX. Components receive `(props, ...children)`:
+Starting with `0.2.0`, the package `exports` map and the 257 named exports in
+the owner-approved API inventory are
+stable. Their documented signatures, types and behavior form the supported
+public contract. This is a stricter-than-usual pre-1.0 promise: a patch release
+fixes defects without intentionally changing documented behavior; a minor
+release adds backward-compatible APIs or behavior and may deprecate APIs; do
+not ship intentional breaking changes in a 0.x release. Reserve incompatible
+changes and API removals for `1.0.0` or a later major release. Keep a deprecated
+API through at least one subsequent minor release. Security or correctness
+emergencies may require an earlier behavior change and must include impact and
+migration guidance in release notes.
+
+The initial stability inventory covers 257 unique names across the package
+export map. Later additions such as `ErrorBoundary`, `ErrorBoundaryProps`,
+`preloadRegion`, and `PreloadRegionOptions` must be visibly marked experimental
+or approved for inclusion as stable in the API reference. The typed-routing
+exports `defineRoute`, `RouteParamNames`, `RouteParams` and `DefinedRoute` are
+also experimental and outside the initial inventory. Source file paths, internal maps and build internals are not
+public package paths and can change independently.
+Existing classic JSX remains available with `dom` and `frag`; automatic JSX is
+the recommended setup for new TSX. Components receive `(props, ...children)`:
 children do not appear on `props`. `key` remains an attribute and does not
 promise keyed node reconciliation. A changed state-rendered child replaces its
 bound subtree; use per-item state bindings when local DOM identity matters.
@@ -151,18 +168,27 @@ dedicated connection. `Stored` and lowercase `renderedDom` remain available,
 with preferred alternatives described in [scopes](scopes.md) and
 [rendering](rendering.md).
 
-An offline rehearsal compared current source with repository commit
-`0cbd796a1440a3501f5cc15b2b5b30551046c2c5`, whose manifest identifies version
-`0.1.7`. In that source-snapshot comparison, the root runtime surface grew from
-87 to 99 exports, with no removed names. Added names are `ServerOutputLimitError`,
+The migration baseline is the published npm tarball for `yvee@0.1.7` (58,405 bytes;
+SHA-256 `81d568027c6186933ae1f6b5de32f1445b9de631417f8316bdd232a02d091a64`;
+npm SHA-512 integrity `sha512-+LKo0BfShndSJGl34E9DteqI0dGHgGmVAxJ8GOC9MlRs1YLs6RXN0EYqiVN3thg7QxtxeQbarVF2UDGY1yhG0g==`).
+The isolated T606 comparison found that the root runtime surface grew from 87
+to 99 exports, with no removed names at the time of that rehearsal. The listed
+12 additions below are the stable migration additions. Later v0.2.0 work added
+three root runtime names (`ErrorBoundary`, `defineRoute` and `preloadRegion`)
+that are experimental and outside the stable inventory; the current packed
+source exposes 102 root runtime names. See the
+[experimental API list](api-reference.md#public-api-compatibility-and-deprecations).
+Added stable names are `ServerOutputLimitError`,
 `StateFeedbackError`, `clearScopedElement`, `encodeKeyedListKey`,
 `getKeyedListDescriptor`, `isKeyedList`, `keyed`, `registerScopedElement`,
 `renderDomWithBudget`, `reserveScopedElement`, `unregisterScopedElement`, and
-`validateKeyedListKeys`. The tested state update, representative rendered HTML,
-route registration and JSX runtime probes matched. This is evidence about the
-repository source snapshot and its tracked `dist`; the npm registry tarball
-could not be fetched, so exact published-package equivalence and other migration
-paths remain unverified. See the [rehearsal report](../.ai/reports/T587.md).
+`validateKeyedListKeys`. The old `yvee` root and `yvee/jsx-runtime` imports resolve;
+the current build also exposes importable `yvee/browser` and `yvee/server`
+subpaths, which are absent from 0.1.7. The tested same-reference and equal-shaped
+state updates, representative rendered HTML, and route registration with base
+`/console` matched. This is a bounded runtime rehearsal, not a guarantee for
+every consumer or API. See the published-tarball report
+and the earlier source-snapshot rehearsal.
 
 ## `$` helper and deferred extraction
 

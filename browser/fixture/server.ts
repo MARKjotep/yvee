@@ -18,6 +18,12 @@ if (!interactionBuild.success) throw new AggregateError(interactionBuild.logs, '
 const interactionOutput = interactionBuild.outputs.find(output => output.type.startsWith('text/javascript'));
 if (!interactionOutput) throw new Error('Yvee interaction fixture produced no JavaScript output');
 const interactionClient = await interactionOutput.text();
+const regionPreloadBuild = await Bun.build({
+  entrypoints: [`${import.meta.dir}/region-preload-client.ts`],
+  target: 'browser', format: 'esm', write: false,
+} as Bun.BuildConfig & { write: false });
+if (!regionPreloadBuild.success) throw new AggregateError(regionPreloadBuild.logs, 'Region preload fixture build failed');
+const regionPreloadClient = await regionPreloadBuild.outputs[0]!.text();
 const assetBuild = await Bun.build({
   entrypoints: [`${import.meta.dir}/assets/route-a.ts`, `${import.meta.dir}/assets/route-b.ts`],
   target: 'browser', format: 'esm', splitting: true, sourcemap: 'external', write: false,
@@ -48,6 +54,11 @@ Bun.serve({ hostname: '127.0.0.1', port: Number(process.env.YVEE_FIXTURE_PORT ??
   if (url.pathname === '/sanitized-html/client.js') return new Response(sanitizedHTMLClient, { headers: { 'content-type': 'text/javascript' } });
   if (url.pathname === '/sanitized-html') {
     return new Response('<!doctype html><html><head><meta charset="utf-8"><title>Sanitized HTML fixture</title></head><body><main id="fixture"><div id="host"></div></main><script type="module" src="/sanitized-html/client.js"></script></body></html>', { headers: { 'content-type': 'text/html' } });
+  }
+  if (url.pathname === '/region-preload/client.js') return new Response(regionPreloadClient, { headers: { 'content-type': 'text/javascript' } });
+  if (url.pathname === '/region-preload.css') return new Response('#preload-proof { color: rgb(1, 2, 3); }', { headers: { 'content-type': 'text/css' } });
+  if (url.pathname === '/region-preload') {
+    return new Response('<!doctype html><html><head><meta charset="utf-8"><title>Region preload fixture</title></head><body><p id="preload-proof">Stylesheet preload proof</p><script type="module" src="/region-preload/client.js"></script></body></html>', { headers: { 'content-type': 'text/html' } });
   }
   if (url.pathname === '/portal/client.js') return new Response(client, { headers: { 'content-type': 'text/javascript' } });
   if (url.pathname.startsWith('/portal/style/')) return new Response('body { margin: 8px }', { headers: { 'content-type': 'text/css' } });

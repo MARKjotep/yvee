@@ -6,15 +6,45 @@ are compile-time contracts unless a runtime validator is explicitly described.
 Public signatures are authoritative; internal source paths are not stable
 subpath imports.
 
-**0.2.0 compatibility:** This reference describes current package exports and
-behavior. Yvee is pre-1.0; the 0.2.0 release does not promise that APIs will
-remain compatible across future 0.x versions. `QState` and `eventStream` have
-deprecation guidance, but no removal is part of this release. The former 1.0
-stability proposal is not an active 0.2.0 compatibility promise.
+**0.2.0 compatibility:** The 257 names in the initial v0.2.0 API inventory
+are stable from this release, including their documented signatures, types and
+behavior. Later experimental additions remain explicitly labeled and do not
+receive that stability promise. This is a stricter-than-usual
+compatibility promise for a pre-1.0 package: future 0.x releases must not make
+intentional breaking changes. New APIs require owner inclusion in the stable
+inventory or a visible `experimental` label. `QState` and `eventStream` remain
+available and deprecated; removals require a major release under the
+[versioning and deprecation policy](build-and-migration.md#compatibility-and-migration).
 
 For usage guidance see [Getting started](getting-started.md), [State](state.md),
 [Scopes](scopes.md), [Routing](routing.md), [Rendering](rendering.md) and
 [Data](data.md).
+
+## Extension points and ownership
+
+The stable extension points are the documented package APIs in this reference
+and the v0.2.0 compatibility inventory above. Use `Page.fetch`, `body` and
+`head`, route registration and guards to supply application behavior; use the
+browser/server entries to choose where an app runs. Fetch and guard callbacks
+receive abort signals, but cancellation is cooperative: application transports
+must honor the signal. Request helpers accept a custom fetch implementation
+when an application needs to compose transport behavior.
+
+For rendering, use TSX/`DOM`, documented attributes and events, custom element
+types, or the public element helpers. `setContentRenderer()` is a module-level
+override used by the `$` helpers, not an app-scoped plugin slot; its returned
+cleanup function clears only the renderer it installed. Treat this shared
+configuration as one owner per package instance and avoid competing installations.
+The renderer's internal scheduler, binding tables and ownership maps are not
+extension contracts.
+
+Yvee does not currently provide a generic plugin registry, framework/bundler
+plugin, static deployment adapter, or stable development instrumentation hook.
+Use the documented browser/server facades, application fetch callbacks and
+ordinary build-tool configuration instead. Later additions such as
+`defineRoute`, `preloadRegion`, `ErrorBoundary`, retry backoff and request
+diagnostics remain explicitly experimental unless the owner adds them to the
+stable inventory.
 
 ## App, page and routing
 
@@ -37,6 +67,8 @@ For usage guidance see [Getting started](getting-started.md), [State](state.md),
 | `Constructor<T>` | Constructor type used by route registration APIs. |
 | `Transport` | Route kind: `page` or `socket`. |
 | `interpolate(pattern, params)` | Fills named route segments from supplied parameter values. |
+| `defineRoute(path)` | **Experimental.** Normalizes and validates one existing route pattern, then exposes its literal `path` and a typed `.to(params)` URL builder. |
+| `RouteParamNames<Path>` / `RouteParams<Path>` / `DefinedRoute<Path>` | **Experimental.** Extract whole-segment `:name` parameters and describe the route builder. |
 | `toURL(value)` | Parses a string or URL into Yvee's normalized path, search, hash and query parameters. |
 | `normalizePath(path)` | Normalizes leading, repeated and trailing slashes in a route path. |
 | `YveeURL` | Parsed URL shape containing normalized `path`, `search`, `hash`, and `URLSearchParams`. |
@@ -54,6 +86,8 @@ For usage guidance see [Getting started](getting-started.md), [State](state.md),
 | `RegionCache` | Per-page region cache interface with `get()` and `set(value)`; values are retained under the page's documented keep-alive behavior. |
 | `RegionModule` | Lazy region module with a `default({ page, cache })` renderer and optional head contribution. |
 | `RegionLoader` | Async loader that resolves a `RegionModule`. |
+| `preloadRegion(page, id, options?)` | **Experimental.** Explicitly preloads one region module and up to eight static stylesheet URLs by default (hard cap 16); does not render or change navigation state. Abort stops waiting and future stylesheet hints, not a native module download. |
+| `PreloadRegionOptions` | **Experimental.** Optional `AbortSignal` and bounded `maxStyles` setting for `preloadRegion`. |
 | `RegionLeaveContext<TData>` | Page region-leave hook context containing source/target ids, target URL, params, data and page-lifetime signal. |
 | `RegionEnterContext` | Page region-enter hook context containing the settled region id. |
 | `regionLevel(options)` | Marks a level configuration with lazy shared chrome and child views for `regionTree`. |
@@ -69,6 +103,13 @@ For usage guidance see [Getting started](getting-started.md), [State](state.md),
 
 `RouteMatch` exists in `src/yvee/routing/routes.ts` but is not exported from the
 package root; treat it as internal.
+
+`defineRoute`, `RouteParamNames`, `RouteParams` and `DefinedRoute` are
+experimental additions outside the stable inventory. The builder checks
+parameter names and required values at compile time and URL-encodes `string | number`
+values; matching still produces string params at runtime. It does not verify
+route registration or page data schemas, and callers append query strings and
+hashes themselves.
 
 ## Guards
 
@@ -186,13 +227,13 @@ internal helper and is not a supported package export.
 | `t` | Column builders: text, safe integer, finite number, boolean, timestamp, structured-clone JSON and generated serial key. |
 | `DbRepository<T>` | Async store operations: insert/put/find/findAll/index query/count/update/delete/clear. Each operation uses its own transaction; read results are typed as `T` without revalidation. |
 | `requestJSON<T>(input, options)` | Fetches and parses JSON, checks HTTP status, validates through a caller type predicate, forwards cancellation and supports bounded safe-method retries. |
-| `JSONRequestOptions<T>` | Fetch options plus required validator and optional retry policy/custom fetch implementation. |
-| `RequestRetry` | Additional-attempt count and fixed retry delay for eligible idempotent methods. |
+| `JSONRequestOptions<T>` | Fetch options plus required validator, optional retry policy/custom fetch implementation, and an experimental `onDiagnostic` callback for redacted failure details. |
+| `RequestRetry` | Additional-attempt count, fixed delay, and optional experimental exponential backoff for eligible safe methods. |
 | `HTTPError` | Error carrying the non-success `Response` from `requestJSON`. |
 | `CsrfOptions` | Request CSRF configuration for token header/body field, minting endpoint and allowed origins. |
 | `requestForm<T>(url, options)` | Submits a JSON or `FormData` body and resolves to a success/error result without throwing. Optional `validate` checks parsed success JSON; without it `T` is a caller assertion. |
-| `FormRequestOptions<T>` | Request body/data, optional type guard, CSRF, fetch override and standard request options. |
-| `FormResult<T>` | Non-throwing form result with status, optional typed success data and optional error text. |
+| `FormRequestOptions<T>` | Request body/data, optional type guard, CSRF, fetch override, standard request options and experimental `diagnostics: true` opt-in. |
+| `FormResult<T>` | Non-throwing form result with status, optional typed success data and optional error text. Its experimental `diagnostic` field appears only for opted-in failures. |
 | `SocketHub` | App-owned WebSocket route loader, reconnect policy, unload and close-all manager. |
 | `SocketController` | Base route controller with lifecycle callbacks, JSON sending and typed/validated message handling. |
 | `SocketConnectionState` | Connection state type exposed by `SocketController.state`: `connecting`, `open` or `closed`. |
@@ -205,6 +246,18 @@ internal helper and is not a supported package export.
 | `EventStream` | Explicit shared EventSource owner; closing an owner releases only its callbacks and the last owner closes the shared connection. |
 | `eventStream(...)` | Deprecated shared-stream convenience alias; prefer `eventStreams` for dedicated connections. |
 | `EventMap` | Record of named EventSource handlers used by `EventStream`. |
+
+`RequestRetry` uses a fixed, abortable `delayMs` by default (100 ms when
+omitted). Its experimental `backoff: "exponential"` mode grows from that base,
+caps waits at `maxDelayMs` (30,000 ms by default), and applies full jitter by
+default; `jitter: false` selects deterministic delays. These fields and this
+backoff behavior are experimental; retries remain limited to bodyless GET,
+HEAD and OPTIONS requests.
+
+The experimental `JSONRequestOptions.onDiagnostic` callback and
+`FormRequestOptions.diagnostics` opt-in report only a failure category and, for
+HTTP failures, the status. They omit URLs, headers, bodies, raw messages and
+causes; existing thrown errors and default `FormResult` shapes are unchanged.
 
 See the [IndexedDB guide](../src/core/indexeddb/README.md) for schema examples
 and data lifetime guidance. IndexedDB remains browser-managed persistent storage;
@@ -253,6 +306,7 @@ from `yvee/browser` and `yvee/server` are described in the root tables above.
 | `DOMValue<T>` | Static or reactive DOM attribute value type. |
 | `DOMRenderable` / `DOMContext` | Values and promise-capable contexts accepted as DOM children. |
 | `DOMComponent<Props>` / `DOMComponentProps<Props>` | Typed function component and its attributes/custom props. |
+| `ErrorBoundary` / `ErrorBoundaryProps` | **Experimental.** Component boundary for rejected async construction and promise-valued contexts returned by its lazy `render` callback; route error pages and SSR status remain separate. |
 | `DVal<T>` | Reactive or direct DOM value contract used by attributes and children. |
 | `renderDom(value, idm?)` | Converts a DOM tree into markup plus deferred browser binding instructions. |
 | `RenderedDOM` / `renderedDom` | Markup, binding instructions and optional root ID returned from rendering. Lowercase alias is retained for compatibility. |
@@ -331,7 +385,9 @@ should use `Yvee.render` and the public helpers above.
 `getKeyedListDescriptor`, `encodeKeyedListKey`, `validateKeyedListKeys` and the
 scoped element registry functions above are currently root exports used by
 lower-level rendering or DOM integration. Their presence here describes their
-current signatures and behavior; it does not assign a stability tier.
+current signatures and behavior. These names are included in the owner-approved
+v0.2.0 stable inventory even though most application code should use the higher-
+level helpers above.
 
 ## Public API compatibility and deprecations
 
@@ -352,9 +408,15 @@ Storage's staged and immediate operations have distinct behavior and both remain
 supported. Low-level exports are retained for compatibility; new application
 code should use the documented entry points and avoid depending on private maps.
 
-No 0.2.0 release gate freezes these APIs. The documented deprecated aliases
-remain available in this candidate; future removal or compatibility policy
-requires a separate owner decision.
+The owner-approved v0.2.0 stability policy covers the 257 names in the initial
+package export inventory. `ErrorBoundary`, `ErrorBoundaryProps`,
+`preloadRegion`, `PreloadRegionOptions`, `defineRoute`, `RouteParamNames`,
+`RouteParams`, and `DefinedRoute` are later experimental additions.
+The opt-in `RequestRetry` backoff fields and safe
+request diagnostics are experimental and add no export name. Other new exports require owner-
+approved stable inclusion or a visible `experimental` label; intentional
+breaking changes and removals are reserved for 1.0.0 or a later major release.
+See the [versioning and deprecation policy](build-and-migration.md#compatibility-and-migration).
 
 `app.head()` accepts the same head result as `Page.head()`: a DOM node, a style
 string, or a `HeadConfig` record. Use DOM nodes for shared markup and reactive

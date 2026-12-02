@@ -46,6 +46,12 @@ export interface RequestRetry {
   /** Additional attempts, from 0 to 5. Only GET, HEAD and OPTIONS may retry. */
   attempts: number;
   delayMs?: number;
+  /** @experimental Use bounded exponential backoff with full jitter by default. */
+  backoff?: "exponential";
+  /** @experimental Maximum exponential delay in milliseconds; defaults to 30,000. */
+  maxDelayMs?: number;
+  /** @experimental Disable full jitter for deterministic exponential delays. */
+  jitter?: boolean;
 }
 
 export interface CsrfOptions {
@@ -78,6 +84,8 @@ export interface JSONRequestOptions<T> extends RequestInit {
   validate: (value: unknown) => value is T;
   retry?: RequestRetry;
   fetch?: typeof globalThis.fetch;
+  /** @experimental Receives redacted request failure details; callback errors are ignored. */
+  onDiagnostic?: (diagnostic: { kind: "network" | "http" | "parse" | "validation" | "timeout" | "cancelled" | "other"; status?: number }) => void;
   /**
    * Attaches a CSRF token to the request header and, for a JSON body, a body
    * field. `true` uses the `x-csrf-token` header, the `csrfToken` field, the
@@ -195,7 +203,7 @@ function checkCsrfResponse(response: Response, allowed: Set<string>): void {
   }
 }
 
-async function mintCsrfToken(endpoint: string, cacheKey: string, allowed: Set<string>, transport: typeof globalThis.fetch, signal?: AbortSignal | null): Promise<string> {
+async function mintCsrfToken(endpoint: string, cacheKey: string, allowed: Set<string>, transport: typeof globalThis.fetch, signal?: AbortSignal | null, onNetworkFailure?: () => void, onHttpFailure?: () => void, onParseFailure?: () => void): Promise<string> {
   // A server module may handle many unrelated requests. Never retain a token
   // there: endpoint-only state would let one request reuse another's token.
   const cache = typeof document === "undefined"
@@ -209,13 +217,25 @@ async function mintCsrfToken(endpoint: string, cacheKey: string, allowed: Set<st
   const init: RequestInit = { method: "GET", headers: { accept: "application/json" }, redirect: "manual" };
   if (signal) init.signal = signal;
   const pending = (async () => {
-    const response = await transport(endpoint, init);
+    let response: Response;
+    try {
+      response = await transport(endpoint, init);
+    } catch (error) {
+      if (signal?.aborted) throw signal.reason;
+      onNetworkFailure?.();
+      throw error;
+    }
     checkCsrfResponse(response, allowed);
-    if (!response.ok) throw await HTTPError.fromResponse(response);
+    if (!response.ok) {
+      onHttpFailure?.();
+      throw await HTTPError.fromResponse(response);
+    }
     let body: unknown;
     try {
       body = await response.json();
     } catch {
+      if (signal?.aborted) throw signal.reason;
+      onParseFailure?.();
       throw new TypeError(`CSRF token endpoint ${endpoint} did not return JSON.`);
     }
     const token = isRecord(body)
@@ -235,17 +255,17 @@ async function mintCsrfToken(endpoint: string, cacheKey: string, allowed: Set<st
   return pending;
 }
 
-async function resolveCsrfToken(plan: CsrfPlan, origins: CsrfOrigins, transport: typeof globalThis.fetch, signal?: AbortSignal | null): Promise<string> {
+async function resolveCsrfToken(plan: CsrfPlan, origins: CsrfOrigins, transport: typeof globalThis.fetch, signal?: AbortSignal | null, onNetworkFailure?: () => void, onHttpFailure?: () => void, onParseFailure?: () => void): Promise<string> {
   const readable = readCookie("csrf_token") ?? metaCsrfToken();
   if (readable) return readable;
   if (origins.mintEndpoint === false || origins.mintCacheKey === false) {
     throw new TypeError("No CSRF token is available; enable minting or provide a csrf_token cookie or meta tag.");
   }
-  return mintCsrfToken(origins.mintEndpoint, origins.mintCacheKey, origins.allowed, transport, signal);
+  return mintCsrfToken(origins.mintEndpoint, origins.mintCacheKey, origins.allowed, transport, signal, onNetworkFailure, onHttpFailure, onParseFailure);
 }
 
-async function withCsrf(init: RequestInit, plan: CsrfPlan, origins: CsrfOrigins, transport: typeof globalThis.fetch, signal?: AbortSignal | null): Promise<RequestInit> {
-  const token = await resolveCsrfToken(plan, origins, transport, signal);
+async function withCsrf(init: RequestInit, plan: CsrfPlan, origins: CsrfOrigins, transport: typeof globalThis.fetch, signal?: AbortSignal | null, onNetworkFailure?: () => void, onHttpFailure?: () => void, onParseFailure?: () => void): Promise<RequestInit> {
+  const token = await resolveCsrfToken(plan, origins, transport, signal, onNetworkFailure, onHttpFailure, onParseFailure);
   const headers = new Headers(init.headers);
   headers.set(plan.header, token);
   let body = init.body;
@@ -281,52 +301,126 @@ function delay(ms: number, signal?: AbortSignal | null) {
 }
 
 /** HTTP/status failures are distinct from JSON parsing and caller validation failures. */
-export async function requestJSON<T>(input: RequestInfo | URL, options: JSONRequestOptions<T>): Promise<T> {
-  const { validate, retry, fetch: transport = globalThis.fetch, csrf, ...rest } = options;
+async function requestJSONImpl<T>(input: RequestInfo | URL, options: JSONRequestOptions<T>, onResponse?: (response: Response) => void): Promise<T> {
+  const { validate, retry, fetch: transport = globalThis.fetch, csrf, onDiagnostic, ...rest } = options;
   let init: RequestInit = rest;
   const signal = init.signal === undefined ? (input instanceof Request ? input.signal : undefined) : init.signal;
+  let failureKind: "network" | "http" | "parse" | "validation" | "timeout" | "cancelled" | "other" = "other";
+  let failureStatus: number | undefined;
+  const reportDiagnostic = (kind: typeof failureKind, status?: number) => {
+    const diagnostic: { kind: typeof kind; status?: number } = { kind };
+    if (status !== undefined) diagnostic.status = status;
+    try { onDiagnostic?.(diagnostic); } catch { /* Diagnostics cannot change request behavior. */ }
+  };
+  const invalidRetry = (message: string): never => {
+    const error = new TypeError(message);
+    reportDiagnostic("other");
+    throw error;
+  };
   const method = (init.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
   const attempts = retry?.attempts ?? 0;
   const delayMs = retry?.delayMs ?? 100;
+  const backoff = retry?.backoff;
+  const maxDelayMs = retry?.maxDelayMs === undefined ? 30_000 : retry.maxDelayMs;
+  const jitter = retry?.jitter === undefined ? true : retry.jitter;
   if (!Number.isInteger(attempts) || attempts < 0 || attempts > 5 || !Number.isFinite(delayMs) || delayMs < 0) {
-    throw new TypeError("Retries require 0–5 additional attempts and a finite nonnegative delay.");
+    invalidRetry("Retries require 0–5 additional attempts and a finite nonnegative delay.");
   }
+  if (backoff !== undefined && backoff !== "exponential") {
+    invalidRetry('Retry backoff must be "exponential" when specified.');
+  }
+  if (backoff === "exponential") {
+    if (!Number.isFinite(maxDelayMs) || maxDelayMs < 0) {
+      invalidRetry("Exponential retry maxDelayMs must be finite and nonnegative.");
+    }
+    if (typeof jitter !== "boolean") {
+      invalidRetry("Exponential retry jitter must be a boolean.");
+    }
+  } else if (retry?.maxDelayMs !== undefined || retry?.jitter !== undefined) {
+    invalidRetry('Retry maxDelayMs and jitter require backoff: "exponential".');
+  }
+  const retryDelay = (retryNumber: number): number => {
+    if (backoff !== "exponential") return delayMs;
+    // Clamp before multiplication can overflow; maxDelayMs is already finite.
+    let bounded = Math.min(delayMs, maxDelayMs);
+    for (let i = 0; i < retryNumber && bounded < maxDelayMs; i++) {
+      bounded = Math.min(maxDelayMs, bounded * 2);
+    }
+    if (delayMs === 0 || maxDelayMs === 0) bounded = 0;
+    return jitter ? Math.random() * bounded : bounded;
+  };
   if (attempts && (!["GET", "HEAD", "OPTIONS"].includes(method) || init.body != null || (input instanceof Request && input.body !== null))) {
-    throw new TypeError("Only bodyless GET, HEAD and OPTIONS requests may retry.");
+    invalidRetry("Only bodyless GET, HEAD and OPTIONS requests may retry.");
   }
-  const plan = csrfPlan(csrf);
-  let origins: CsrfOrigins | undefined;
-  let target = input;
-  if (plan) {
-    origins = csrfOrigins(input, plan);
-    target = input instanceof Request ? input : origins.requestUrl;
-    init = { ...await withCsrf(init, plan, origins, transport, signal), redirect: "manual" };
-  }
-  for (let attempt = 0; ; attempt++) {
-    signal?.throwIfAborted();
-    let response: Response;
-    try {
-      response = await transport(target, init);
-    } catch (error) {
+  try {
+    const plan = csrfPlan(csrf);
+    let origins: CsrfOrigins | undefined;
+    let target = input;
+    if (plan) {
+      origins = csrfOrigins(input, plan);
+      target = input instanceof Request ? input : origins.requestUrl;
+      init = { ...await withCsrf(init, plan, origins, transport, signal, () => { failureKind = "network"; }, () => { failureKind = "http"; }, () => { failureKind = "parse"; }), redirect: "manual" };
+    }
+    for (let attempt = 0; ; attempt++) {
       signal?.throwIfAborted();
-      if (attempt >= attempts || !(error instanceof TypeError)) throw error;
-      await delay(delayMs, signal);
-      continue;
+      let response: Response;
+      try {
+        response = await transport(target, init);
+        onResponse?.(response);
+      } catch (error) {
+        if (signal?.aborted) throw signal.reason;
+        failureKind = "network";
+        if (attempt >= attempts || !(error instanceof TypeError)) throw error;
+        await delay(retryDelay(attempt), signal);
+        continue;
+      }
+      signal?.throwIfAborted();
+      if (origins) checkCsrfResponse(response, origins.allowed);
+      if (!response.ok) {
+        failureKind = "http";
+        failureStatus = response.status;
+        const error = await HTTPError.fromResponse(response);
+        if (attempt >= attempts || ![408, 429, 500, 502, 503, 504].includes(response.status)) throw error;
+        await response.body?.cancel();
+        await delay(retryDelay(attempt), signal);
+        continue;
+      }
+      let value: unknown;
+      try {
+        value = await response.json();
+      } catch (error) {
+        if (signal?.aborted) throw signal.reason;
+        failureKind = "parse";
+        throw error;
+      }
+      signal?.throwIfAborted();
+      if (!validate(value)) {
+        failureKind = "validation";
+        throw new TypeError("Response JSON failed validation.");
+      }
+      return value;
     }
-    signal?.throwIfAborted();
-    if (origins) checkCsrfResponse(response, origins.allowed);
-    if (!response.ok) {
-      const error = await HTTPError.fromResponse(response);
-      if (attempt >= attempts || ![408, 429, 500, 502, 503, 504].includes(response.status)) throw error;
-      await response.body?.cancel();
-      await delay(delayMs, signal);
-      continue;
+  } catch (error) {
+    const reason = signal?.aborted ? signal.reason : error;
+    let timeout = false;
+    if (signal?.aborted) {
+      try {
+        timeout = reason !== null && (typeof reason === "object" || typeof reason === "function")
+          && (reason as { name?: unknown }).name === "TimeoutError";
+      } catch { /* A hostile reason getter cannot affect the original failure. */ }
     }
-    const value: unknown = await response.json();
-    signal?.throwIfAborted();
-    if (!validate(value)) throw new TypeError("Response JSON failed validation.");
-    return value;
+    const kind = signal?.aborted
+      ? (timeout ? "timeout" : "cancelled")
+      : failureKind;
+    // Only a protected request's non-success response has an associated status.
+    reportDiagnostic(kind, kind === "http" ? failureStatus : undefined);
+    throw error;
   }
+}
+
+/** Fetches JSON and optionally reports a redacted diagnostic at failure. */
+export function requestJSON<T>(input: RequestInfo | URL, options: JSONRequestOptions<T>): Promise<T> {
+  return requestJSONImpl(input, options);
 }
 
 export interface FormRequestOptions<T> extends Omit<RequestInit, "body"> {
@@ -339,6 +433,8 @@ export interface FormRequestOptions<T> extends Omit<RequestInit, "body"> {
   /** CSRF options forwarded to `requestJSON`. */
   csrf?: boolean | CsrfOptions;
   fetch?: typeof globalThis.fetch;
+  /** @experimental Adds a redacted failure diagnostic to the result. */
+  diagnostics?: true;
 }
 
 export interface FormResult<T> {
@@ -348,6 +444,8 @@ export interface FormResult<T> {
   data?: T | undefined;
   /** Server error text when available, otherwise the failure message. */
   error?: string | undefined;
+  /** @experimental Present only when `FormRequestOptions.diagnostics` is true and the request fails. */
+  diagnostic?: { kind: "network" | "http" | "parse" | "validation" | "timeout" | "cancelled" | "other"; status?: number };
 }
 
 /**
@@ -356,13 +454,9 @@ export interface FormResult<T> {
  * missing response reports status `0`. A 204/205 success has no `data`.
  */
 export async function requestForm<T = unknown>(url: string | URL, options: FormRequestOptions<T> = {}): Promise<FormResult<T>> {
-  const { data, body, validate, csrf, fetch: transport, method = "POST", headers: givenHeaders, ...init } = options;
+  const { data, body, validate, csrf, diagnostics, fetch: transport, method = "POST", headers: givenHeaders, ...init } = options;
   let response: Response | undefined;
-  const capture = (async (input: RequestInfo | URL, requestInit?: RequestInit) => {
-    const result = await (transport ?? globalThis.fetch)(input, requestInit);
-    response = result;
-    return result;
-  }) as typeof globalThis.fetch;
+  let diagnostic: NonNullable<FormResult<T>["diagnostic"]> | undefined;
   try {
     const headers = new Headers(givenHeaders);
     let payload: BodyInit | null = body ?? null;
@@ -375,20 +469,25 @@ export async function requestForm<T = unknown>(url: string | URL, options: FormR
       method,
       headers,
       body: payload,
-      fetch: capture,
       validate: validate ?? ((candidate: unknown): candidate is T => true),
     };
+    if (transport !== undefined) request.fetch = transport;
     if (csrf !== undefined) request.csrf = csrf;
-    const value = await requestJSON<T>(url, request);
+    if (diagnostics) request.onDiagnostic = (value) => { diagnostic = value; };
+    const value = await requestJSONImpl<T>(url, request, (received) => { response = received; });
     return { ok: true, status: response?.status ?? 0, data: value };
   } catch (error) {
     if (error instanceof HTTPError) {
-      return { ok: false, status: error.response.status, error: error.message };
+      const result: FormResult<T> = { ok: false, status: response?.status ?? 0, error: error.message };
+      if (diagnostics) result.diagnostic = diagnostic ?? { kind: "other" };
+      return result;
     }
     const status = response?.status ?? 0;
     if (response?.ok && (status === 204 || status === 205)) {
       return { ok: true, status, data: undefined };
     }
-    return { ok: false, status, error: error instanceof Error ? error.message : String(error) };
+    const result: FormResult<T> = { ok: false, status, error: error instanceof Error ? error.message : String(error) };
+    if (diagnostics) result.diagnostic = diagnostic ?? { kind: "other" };
+    return result;
   }
 }

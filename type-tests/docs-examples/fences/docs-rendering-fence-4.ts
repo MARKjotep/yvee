@@ -1,10 +1,10 @@
 // @docs-example source=docs/rendering.md fence=4 part=main
 // @docs-example-body-start
-import { Yvee } from "yvee";
-import { app } from "./app";
+import { $ } from "yvee";
 
-const renderPage = app.server({ id: "app-root" });
-const html = await renderPage({ url: "/users/42" });
+const panel = $("#details");
+panel?.add("is-open");
+panel?.attr.set({ "aria-expanded": true });
 // @docs-example-body-end
 
 export {};

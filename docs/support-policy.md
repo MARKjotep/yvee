@@ -1,9 +1,11 @@
 # Support policy
 
-**Current release target:** `0.2.0` is not published. The evidence below is
-primarily from the `0.1.7` package and repository fixtures; do not interpret it
-as a complete 0.2.0 release-candidate or hosted support matrix. The 1.0
-compatibility section is retained as future planning material.
+**Current release target:** `0.2.0` is not published. This page separates the
+published `0.1.7` migration baseline from current dirty-worktree `0.2.0` local
+checks and the prior clean candidate's hosted results. The current local checks
+are not a clean exact-candidate or hosted support matrix. The API stability
+policy below records the owner-approved v0.2.0 contract, not a wider runtime or
+browser support guarantee.
 
 **Status:** Approved policy. This records tested targets and current
 compatibility boundaries; it does not guarantee compatibility with untested
@@ -11,22 +13,24 @@ environments or establish a long-term maintenance commitment.
 
 ## What is currently checked
 
-The matrix below records the latest local Playwright browser builds and the
-CI build/test toolchain separately. Hosted CI targets GitHub Actions `ubuntu-latest`,
-installs lockfile dependencies, runs unit, type, asset, package and packed
-consumer checks, then runs Playwright's configured browser projects. Hosted run
-[46588628545](https://github.com/MARKjotep/yvee/actions/runs/46588628545)
-passed for candidate commit `ad0a5629755691d68a3b563d1135dd121f3d4ec3`;
-that result applies to that commit, and future changes need their own run.
+The matrix below records local Playwright browser builds and the CI build/test
+toolchain separately. Hosted CI targets GitHub Actions `ubuntu-latest`, installs
+lockfile dependencies, runs unit, type, asset, package and packed-consumer
+checks, then runs Playwright's configured browser projects. Hosted run
+[46865751967](https://github.com/MARKjotep/yvee/actions/runs/46865751967)
+passed for the prior candidate commit `5d47e673943bef232b4786858b2e532384eb0f53`;
+that candidate predates the current roadmap work and does not cover the current
+dirty worktree.
 
 | Area | Recorded target | Scope of the evidence |
 | --- | --- | --- |
-| Playwright browser target | Playwright `1.65.1` Chromium `159.0.8154.6` | Automated test target only; CI installs the browser build selected by the lockfile's Playwright version. |
-| Playwright browser target | Playwright `1.65.1` Firefox `159.0` | Automated test target only; CI installs the browser build selected by the lockfile's Playwright version. |
-| Playwright browser target | Playwright `1.65.1` WebKit `27.2` | Automated WebKit test target only; it does not establish installed Safari or iOS support. |
+| Playwright browser target | Playwright `1.65.2` Chromium `159.0.8154.6` | Current local automated test target only; CI installs the browser build selected by its lockfile. |
+| Playwright browser target | Playwright `1.65.2` Firefox `159.0` | Current local automated test target only; CI installs the browser build selected by its lockfile. |
+| Playwright browser target | Playwright `1.65.2` WebKit `27.2` | Current local automated WebKit target only; it does not establish installed Safari or iOS support. |
 | CI build/test runtime | Node.js `24.22.1` on `ubuntu-latest` | CI build and test runtime; the package declares no Node.js engine range. |
 | CI build/test runtime | Bun `1.4.5` | CI build and test runtime; not a declared consumer-runtime requirement. |
 | TypeScript check | TypeScript `5.9.3` | Pinned compiler used for strict consumer and packed-package checks; no public TypeScript compatibility range is declared. |
+| Optional first-party build integration | `@xyrah/oven` `0.0.5` with Bun `1.4.5` | Repository package build and isolated TSX/split-route/CSS/source-map fixtures pass. It is a development dependency, not a runtime requirement. T573 | Other Oven versions, arbitrary consumer build setups, or the optional app recipe's unsupported CSS file-URL rewriting. |
 
 These versions record current evidence, not an ongoing promise to support every
 release of the browsers or tools. See
@@ -41,24 +45,46 @@ consumer bundler, works with Yvee.
 
 | Area | Evidence-backed path | What the evidence establishes | Not established |
 | --- | --- | --- | --- |
-| Repository build | Bun `1.4.5` with the repository's Bun/Oven build (`bun run build`) | The configured project build and its emitted package entries use this toolchain. | Compatibility with other framework build tools or arbitrary bundler configurations. |
-| Package installation and types | `yvee@0.1.7` tarball installed into clean npm and Bun consumers; TypeScript `5.9.3`, NodeNext and Bundler resolution | Packed root, browser/server and JSX paths, positive/negative TSX fixtures, Node runtime identity and Bun SSR were checked. [T343](../.ai/reports/T343.md) | A multi-version npm/Bun/TypeScript matrix or another package version. |
-| Consumer bundling | Bun bundler against the packed `yvee@0.1.7` browser app | The installed browser entry and JSX runtime rendered, updated state and navigated in the packed-app fixture. [T378](../.ai/reports/T378.md) | npm's bundler, Vite, Webpack, esbuild as a consumer tool, or other bundlers. |
-| Platform build graphs | Bun source and packed npm/Bun graph checks | Browser graphs included browser mount and excluded server rendering; server graphs included SSR and excluded browser mount/navigation. [T374](../.ai/reports/T374.md) | Arbitrary bundlers, user CSS pipelines, or a general tree-shaking guarantee. |
-| Browser execution | Chromium `159.0.8154.6`, Firefox `159.0`, and Playwright WebKit `27.2` against the packed-app fixture | Initial route, state update and navigation completed without page errors in the tested fixture. [T378](../.ai/reports/T378.md) | Installed Safari, mobile browsers, WebViews, other browser versions, or certification. |
+| Repository build | Bun `1.4.5` with `@xyrah/oven@0.0.5` (`bun run build`) | Current package build and its emitted package entries use this toolchain. T573 | Compatibility with other framework build tools or arbitrary bundler configurations. |
+| Package installation and types | Published `yvee@0.1.7` migration baseline plus current dirty `yvee@0.2.0` packed npm/Bun consumers; TypeScript `5.9.3` | T606 compares the published prior tarball; T652 installs and checks the current local pack, export parity, and reproducible package build. T606 · T652 | A clean published 0.2.0 artifact, multi-version npm/Bun/TypeScript matrix, or another package version. |
+| Consumer bundling | Bun browser build and packed npm/Bun consumer checks | The current package exports, types, runtime install and production app fixtures pass their scoped checks. T650 · T652 | npm's bundler, Vite, Webpack, esbuild as a consumer tool, or arbitrary consumer builds. |
+| Platform build graphs | Bun source and packed npm/Bun graph checks | Browser graphs included browser mount and excluded server rendering; server graphs included SSR and excluded browser mount/navigation. T374 | Arbitrary bundlers, user CSS pipelines, or a general tree-shaking guarantee. |
+| Browser execution | Chromium `159.0.8154.6`, Firefox `159.0`, and Playwright WebKit `27.2` on the current source worktree | The browser matrix passed 439 tests with 20 explicit skips; current production app smoke passed 6/6 across the three configured engines. T650 · T652 | Clean candidate/hosted browser evidence for current changes, installed Safari, mobile browsers, WebViews, other browser versions, or certification. |
+
+## Optional ecosystem integrations
+
+Yvee works as an independent package: `package.json` has no runtime
+dependencies, and the current dirty `0.2.0` pack passes npm and Bun consumer
+checks. `@xyrah/oven@0.0.5` is the only first-party integration with a tested
+version in this release scope; it is used for the repository build and does not
+become a Yvee runtime dependency. Other app builders remain consumer-owned and
+are not declared supported by a compatibility matrix.
+
+Rossa integration is deferred for `0.2.0` because no schema/package contract
+was approved. No Rossa client, typed route, real-time, or SSR integration is
+claimed. Xessa, Ahrra/WebView, and Herrah integrations have no selected
+package/version or target and are not supported claims for this release. See
+[platform boundaries](platform-entries.md#platforms-outside-the-yvee-1-0-support-scope).
 
 ## Feature evidence map
 
-These rows identify tested package paths and behaviors. They are not stable,
-experimental, or support-tier classifications; the API classification and
-stability policy remain an owner decision tracked under Y14-04.
+These rows identify tested package paths and behaviors; they do not expand the
+API inventory. From v0.2.0, the 257 names in the initial owner-approved package
+export inventory are stable. `ErrorBoundary`, `ErrorBoundaryProps`,
+`preloadRegion`, and `PreloadRegionOptions` are later experimental additions.
+The opt-in `RequestRetry` exponential-backoff
+fields and safe request diagnostic options are experimental and add no export
+name. `defineRoute`, `RouteParamNames`, `RouteParams` and `DefinedRoute` are
+experimental typed-routing additions. Other new exports require owner-approved
+inclusion in the stable inventory or a visible experimental label. See the [API reference](api-reference.md#public-api-compatibility-and-deprecations),
+[versioning and deprecation policy](build-and-migration.md#compatibility-and-migration).
 
 | Package path or behavior | Evidence | Boundary |
 | --- | --- | --- |
-| Root and JSX runtime imports | Packed npm/Bun consumers resolve the package entries and compile automatic/classic JSX fixtures. [T343](../.ai/reports/T343.md) | Evidence applies to the tested `0.1.7` tarball and toolchain. |
-| `yvee/browser` | Packed browser fixture resolves installed exports and exercises initial render, state update and route navigation in three Playwright engines. [T378](../.ai/reports/T378.md) | Does not establish arbitrary consumer bundler or browser-version compatibility. |
-| `yvee/server` and SSR | Packed consumer checks runtime entry identity and SSR; platform graph checks include SSR in server output. [T343](../.ai/reports/T343.md), [T374](../.ai/reports/T374.md) | Does not imply availability of browser globals during server execution. |
-| Platform separation and unused-code removal | Bun source and packed graph checks verify inclusion/exclusion of the browser and server app paths. [T374](../.ai/reports/T374.md) | Findings are limited to the checked Bun graphs and package paths. |
+| Root and JSX runtime imports | Packed npm/Bun consumers resolve the package entries and compile automatic/classic JSX fixtures. T343 | Evidence applies to the tested `0.1.7` tarball and toolchain. |
+| `yvee/browser` | Packed browser fixture resolves installed exports and exercises initial render, state update and route navigation in three Playwright engines. T378 | Does not establish arbitrary consumer bundler or browser-version compatibility. |
+| `yvee/server` and SSR | Packed consumer checks runtime entry identity and SSR; platform graph checks include SSR in server output. T343, T374 | Does not imply availability of browser globals during server execution. |
+| Platform separation and unused-code removal | Bun source and packed graph checks verify inclusion/exclusion of the browser and server app paths. T374 | Findings are limited to the checked Bun graphs and package paths. |
 
 ## Representative application bundle measurements
 
@@ -69,8 +95,8 @@ checkout as `yvee@0.1.7`; these are application-graph measurements, not the
 packed library's own size or a consumer's final deployed bundle. Raw sizes are
 bytes. Gzip uses level 9 over concatenated files within each category; CSS is
 measured directly because the fixture links stylesheets by URL rather than
-importing them into the build graph. [T357](../.ai/reports/T357.md),
-[independent root rerun](../.ai/reports/T364.md).
+importing them into the build graph. T357,
+independent root rerun.
 
 | Output category | Raw bytes | Gzip bytes | Measurement scope |
 | --- | ---: | ---: | --- |
@@ -136,16 +162,20 @@ offline detection or service-worker policy; IndexedDB support alone does not
 promise offline operation. Optional APIs and environment-specific paths should
 be feature-detected or injected by consumers as appropriate.
 
-## 1.0 package and API compatibility
+## 0.2.0 package and API compatibility
 
-For Yvee 1.0, the supported package boundary is the `yvee` root and its
-`yvee/jsx-runtime` and `yvee/jsx-dev-runtime` subpaths. Internal source paths
-are not public API. Existing compatibility aliases, including `QState` and
-`eventStream`, remain available in 1.0; no removal dates are set. No breaking
-API cleanup is planned for the 1.0 release. The `$` helper remains part of
-Yvee's current root export; extraction to `@yvee/x` is deferred and is not part
-of 1.0. This records the approved 1.0 scope and does not set a general semver
-policy or schedule future removals.
+The owner-approved v0.2.0 baseline covers 257 unique names across the package
+export map, including the root, browser, server and JSX runtime entries. These
+names and their documented signatures, types and behavior are stable from
+0.2.0. Later exports such as `ErrorBoundary`, `ErrorBoundaryProps`,
+`preloadRegion`, and `PreloadRegionOptions` are explicitly experimental.
+`defineRoute`, `RouteParamNames`, `RouteParams` and `DefinedRoute` are also
+experimental additions outside the initial inventory.
+`QState` and `eventStream` remain available with deprecation guidance;
+intentional breaking changes and removals are reserved for 1.0.0 or a later
+major release. Internal source paths are not public package subpaths. This
+policy does not establish compatibility with untested environments or a
+maintenance commitment. See the [versioning and deprecation policy](build-and-migration.md#compatibility-and-migration).
 
 ## Reporting issues
 

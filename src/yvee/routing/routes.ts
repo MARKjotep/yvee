@@ -151,3 +151,45 @@ export const interpolate = (
     return encodeURIComponent(String(value ?? ""));
   });
 };
+
+/** @experimental Names captured by whole `:name` path segments. */
+export type RouteParamNames<Path extends string> =
+  Path extends `${infer Segment}/${infer Rest}`
+    ? RouteSegmentParamName<Segment> | RouteParamNames<Rest>
+    : RouteSegmentParamName<Path>;
+
+type RouteSegmentParamName<Segment extends string> =
+  Segment extends `:${infer Name}` ? Name : never;
+
+/** @experimental Required values accepted by a typed route's URL builder. */
+export type RouteParams<Path extends string> = {
+  [Name in RouteParamNames<Path>]: string | number;
+};
+
+type RouteBuilderArgs<Path extends string> =
+  [RouteParamNames<Path>] extends [never]
+    ? [params?: Record<string, never>]
+    : [params: RouteParams<Path>];
+
+/** @experimental A normalized route path with a compile-time checked URL builder. */
+export interface DefinedRoute<Path extends string> {
+  readonly path: string;
+  to(...args: RouteBuilderArgs<Path>): string;
+}
+
+/**
+ * @experimental Define one route path for registration and typed URL building.
+ * Parameter values are encoded with the same behavior as `interpolate`.
+ */
+export function defineRoute<const Path extends string>(path: Path): DefinedRoute<Path> {
+  const compiled = compilePath(path, "/");
+  const names = new Set(compiled.names);
+  const builder = (params: Record<string, unknown> = {}) =>
+    compiled.path.split("/").map((segment) => {
+      if (!segment.startsWith(":")) return segment;
+      const name = segment.slice(1);
+      return names.has(name) ? interpolate(segment, params) : segment;
+    }).join("/");
+
+  return { path: compiled.path, to: builder } as DefinedRoute<Path>;
+}

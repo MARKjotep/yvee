@@ -1,0 +1,2443 @@
+{
+  "schema": "yvee-framework-comparison-webkit-v1",
+  "generatedAt": "2026-12-02T08:07:02.005Z",
+  "environment": {
+    "runtime": "Bun 1.4.5",
+    "browser": "webkit",
+    "browserVersion": "27.2",
+    "os": "darwin 27.3.0",
+    "architecture": "arm64",
+    "cpu": "Apple M1 Pro (8 logical CPUs)",
+    "totalMemoryBytes": 17179869184,
+    "freeMemoryBytesAtStart": 519651328,
+    "headless": true
+  },
+  "buildManifest": {
+    "schema": "yvee-framework-comparison-build-v1",
+    "generatedAt": "2026-12-02T08:03:19.390Z",
+    "build": {
+      "runtime": "Bun 1.4.5",
+      "target": "browser",
+      "minified": true,
+      "sourcemaps": false,
+      "splitting": false,
+      "externalDependencies": false,
+      "nodeEnv": "production"
+    },
+    "frameworks": {
+      "preact": "11.2.0",
+      "react": "19.3.1",
+      "react-dom": "19.3.1",
+      "vue": "3.5.46",
+      "svelte": "5.59.2",
+      "yvee": "0.1.7"
+    },
+    "bundles": [
+      {
+        "name": "vanilla-entry",
+        "file": "vanilla-entry.js",
+        "bytes": 378
+      },
+      {
+        "name": "preact-entry",
+        "file": "preact-entry.js",
+        "bytes": 13358
+      },
+      {
+        "name": "react-entry",
+        "file": "react-entry.js",
+        "bytes": 212300
+      },
+      {
+        "name": "vue-entry",
+        "file": "vue-entry.js",
+        "bytes": 68817
+      },
+      {
+        "name": "yvee-entry",
+        "file": "yvee-entry.js",
+        "bytes": 34826
+      },
+      {
+        "name": "svelte-keyed-entry",
+        "file": "svelte-keyed-entry.js",
+        "bytes": 65101
+      },
+      {
+        "name": "svelte-unkeyed-entry",
+        "file": "svelte-unkeyed-entry.js",
+        "bytes": 65094
+      }
+    ],
+    "identityFixtures": [
+      {
+        "name": "yvee-keyed",
+        "renderer": "actual keyed() descriptor",
+        "identity": "stable row ID",
+        "syntheticPositional": false
+      },
+      {
+        "name": "yvee-synthetic-positional",
+        "renderer": "actual keyed() descriptor",
+        "identity": "current list position",
+        "syntheticPositional": true,
+        "limitation": "Synthetic positional reuse; not a native Yvee unkeyed-list API."
+      }
+    ],
+    "limitations": [
+      "Solid omitted; see src/solid-blocked.md.",
+      "Yvee exposes keyed list rendering through its actual keyed() descriptor. The synthetic positional fixture derives keys from current list positions to model positional reuse; it is not a native Yvee unkeyed-list API."
+    ]
+  },
+  "fixtures": [
+    {
+      "name": "vanilla-unkeyed",
+      "rows": 1000,
+      "warmupRunsPerOperation": 2,
+      "measuredSamples": 7,
+      "timing": {
+        "create": {
+          "api": {
+            "medianMs": 1,
+            "iqrMs": 1,
+            "rawMs": [
+              2,
+              2,
+              2,
+              1,
+              1,
+              1,
+              1
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 18,
+            "iqrMs": 1,
+            "rawMs": [
+              19,
+              18,
+              19,
+              19,
+              18,
+              18,
+              18
+            ]
+          }
+        },
+        "update": {
+          "api": {
+            "medianMs": 214,
+            "iqrMs": 6,
+            "rawMs": [
+              214,
+              210,
+              219,
+              214,
+              207,
+              216,
+              217
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 231,
+            "iqrMs": 6,
+            "rawMs": [
+              231,
+              227,
+              236,
+              231,
+              224,
+              233,
+              233
+            ]
+          }
+        },
+        "select": {
+          "api": {
+            "medianMs": 216,
+            "iqrMs": 7,
+            "rawMs": [
+              216,
+              207,
+              217,
+              215,
+              209,
+              218,
+              216
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 233,
+            "iqrMs": 7,
+            "rawMs": [
+              233,
+              224,
+              235,
+              232,
+              226,
+              234,
+              233
+            ]
+          }
+        },
+        "swap": {
+          "api": {
+            "medianMs": 216,
+            "iqrMs": 7,
+            "rawMs": [
+              216,
+              209,
+              216,
+              206,
+              209,
+              217,
+              218
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 233,
+            "iqrMs": 9,
+            "rawMs": [
+              233,
+              225,
+              234,
+              221,
+              226,
+              234,
+              234
+            ]
+          }
+        },
+        "append": {
+          "api": {
+            "medianMs": 212,
+            "iqrMs": 5,
+            "rawMs": [
+              214,
+              208,
+              209,
+              211,
+              212,
+              216,
+              216
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 229,
+            "iqrMs": 3,
+            "rawMs": [
+              230,
+              224,
+              227,
+              228,
+              229,
+              234,
+              233
+            ]
+          }
+        },
+        "remove": {
+          "api": {
+            "medianMs": 215,
+            "iqrMs": 6,
+            "rawMs": [
+              209,
+              215,
+              220,
+              210,
+              214,
+              217,
+              216
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 232,
+            "iqrMs": 6,
+            "rawMs": [
+              226,
+              232,
+              236,
+              227,
+              232,
+              233,
+              233
+            ]
+          }
+        },
+        "clear": {
+          "api": {
+            "medianMs": 212,
+            "iqrMs": 6,
+            "rawMs": [
+              208,
+              215,
+              212,
+              205,
+              215,
+              214,
+              210
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 213,
+            "iqrMs": 7,
+            "rawMs": [
+              208,
+              215,
+              213,
+              205,
+              215,
+              215,
+              210
+            ]
+          }
+        }
+      },
+      "correctness": {
+        "createUpdate": true,
+        "oneSelectedRow": true,
+        "swapOrder": true,
+        "keyedSwapRetainedNode": false,
+        "appendRemove": true,
+        "clear": true
+      },
+      "methodology": "Each operation is warmed up twice with a 500-row sequence. Each measured sample records synchronous setRows API duration and total elapsed time from before setRows through the next animation frame; assertions check committed DOM. Seven measured samples. The total includes API call plus scheduling/rendering through a frame and is noisy."
+    },
+    {
+      "name": "preact-unkeyed",
+      "rows": 1000,
+      "warmupRunsPerOperation": 2,
+      "measuredSamples": 7,
+      "timing": {
+        "create": {
+          "api": {
+            "medianMs": 0,
+            "iqrMs": 0,
+            "rawMs": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 19,
+            "iqrMs": 0,
+            "rawMs": [
+              21,
+              19,
+              18,
+              19,
+              20,
+              19,
+              19
+            ]
+          }
+        },
+        "update": {
+          "api": {
+            "medianMs": 0,
+            "iqrMs": 0,
+            "rawMs": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 7,
+            "iqrMs": 11,
+            "rawMs": [
+              7,
+              12,
+              1,
+              15,
+              16,
+              1,
+              2
+            ]
+          }
+        },
+        "select": {
+          "api": {
+            "medianMs": 0,
+            "iqrMs": 0,
+            "rawMs": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 16,
+            "iqrMs": 1,
+            "rawMs": [
+              17,
+              17,
+              16,
+              16,
+              15,
+              16,
+              17
+            ]
+          }
+        },
+        "swap": {
+          "api": {
+            "medianMs": 0,
+            "iqrMs": 0,
+            "rawMs": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 17,
+            "iqrMs": 1,
+            "rawMs": [
+              17,
+              17,
+              16,
+              17,
+              17,
+              16,
+              16
+            ]
+          }
+        },
+        "append": {
+          "api": {
+            "medianMs": 0,
+            "iqrMs": 0,
+            "rawMs": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 16,
+            "iqrMs": 0,
+            "rawMs": [
+              16,
+              15,
+              17,
+              16,
+              17,
+              16,
+              16
+            ]
+          }
+        },
+        "remove": {
+          "api": {
+            "medianMs": 0,
+            "iqrMs": 0,
+            "rawMs": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 17,
+            "iqrMs": 0,
+            "rawMs": [
+              17,
+              18,
+              17,
+              17,
+              16,
+              18,
+              17
+            ]
+          }
+        },
+        "clear": {
+          "api": {
+            "medianMs": 0,
+            "iqrMs": 0,
+            "rawMs": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 198,
+            "iqrMs": 1,
+            "rawMs": [
+              201,
+              197,
+              199,
+              198,
+              198,
+              195,
+              198
+            ]
+          }
+        }
+      },
+      "correctness": {
+        "createUpdate": true,
+        "oneSelectedRow": true,
+        "swapOrder": true,
+        "keyedSwapRetainedNode": false,
+        "appendRemove": true,
+        "clear": true
+      },
+      "methodology": "Each operation is warmed up twice with a 500-row sequence. Each measured sample records synchronous setRows API duration and total elapsed time from before setRows through the next animation frame; assertions check committed DOM. Seven measured samples. The total includes API call plus scheduling/rendering through a frame and is noisy."
+    },
+    {
+      "name": "preact-keyed",
+      "rows": 1000,
+      "warmupRunsPerOperation": 2,
+      "measuredSamples": 7,
+      "timing": {
+        "create": {
+          "api": {
+            "medianMs": 0,
+            "iqrMs": 0,
+            "rawMs": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 20,
+            "iqrMs": 0,
+            "rawMs": [
+              21,
+              21,
+              19,
+              20,
+              20,
+              20,
+              20
+            ]
+          }
+        },
+        "update": {
+          "api": {
+            "medianMs": 0,
+            "iqrMs": 0,
+            "rawMs": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 6,
+            "iqrMs": 1,
+            "rawMs": [
+              10,
+              5,
+              15,
+              5,
+              6,
+              6,
+              4
+            ]
+          }
+        },
+        "select": {
+          "api": {
+            "medianMs": 0,
+            "iqrMs": 0,
+            "rawMs": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 17,
+            "iqrMs": 1,
+            "rawMs": [
+              17,
+              16,
+              16,
+              18,
+              17,
+              16,
+              18
+            ]
+          }
+        },
+        "swap": {
+          "api": {
+            "medianMs": 0,
+            "iqrMs": 0,
+            "rawMs": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 17,
+            "iqrMs": 1,
+            "rawMs": [
+              17,
+              17,
+              18,
+              16,
+              17,
+              17,
+              15
+            ]
+          }
+        },
+        "append": {
+          "api": {
+            "medianMs": 0,
+            "iqrMs": 0,
+            "rawMs": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 17,
+            "iqrMs": 1,
+            "rawMs": [
+              16,
+              17,
+              17,
+              16,
+              17,
+              17,
+              17
+            ]
+          }
+        },
+        "remove": {
+          "api": {
+            "medianMs": 0,
+            "iqrMs": 0,
+            "rawMs": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 16,
+            "iqrMs": 1,
+            "rawMs": [
+              17,
+              15,
+              16,
+              17,
+              16,
+              16,
+              17
+            ]
+          }
+        },
+        "clear": {
+          "api": {
+            "medianMs": 0,
+            "iqrMs": 0,
+            "rawMs": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 191,
+            "iqrMs": 1,
+            "rawMs": [
+              191,
+              200,
+              191,
+              190,
+              191,
+              192,
+              195
+            ]
+          }
+        }
+      },
+      "correctness": {
+        "createUpdate": true,
+        "oneSelectedRow": true,
+        "swapOrder": true,
+        "keyedSwapRetainedNode": true,
+        "appendRemove": true,
+        "clear": true
+      },
+      "methodology": "Each operation is warmed up twice with a 500-row sequence. Each measured sample records synchronous setRows API duration and total elapsed time from before setRows through the next animation frame; assertions check committed DOM. Seven measured samples. The total includes API call plus scheduling/rendering through a frame and is noisy."
+    },
+    {
+      "name": "react-unkeyed",
+      "rows": 1000,
+      "warmupRunsPerOperation": 2,
+      "measuredSamples": 7,
+      "timing": {
+        "create": {
+          "api": {
+            "medianMs": 3,
+            "iqrMs": 0,
+            "rawMs": [
+              3,
+              3,
+              3,
+              4,
+              3,
+              3,
+              3
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 22,
+            "iqrMs": 1,
+            "rawMs": [
+              22,
+              23,
+              21,
+              28,
+              21,
+              22,
+              21
+            ]
+          }
+        },
+        "update": {
+          "api": {
+            "medianMs": 0,
+            "iqrMs": 1,
+            "rawMs": [
+              0,
+              0,
+              0,
+              2,
+              0,
+              1,
+              1
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 6,
+            "iqrMs": 4,
+            "rawMs": [
+              7,
+              3,
+              8,
+              6,
+              2,
+              3,
+              7
+            ]
+          }
+        },
+        "select": {
+          "api": {
+            "medianMs": 0,
+            "iqrMs": 0,
+            "rawMs": [
+              0,
+              1,
+              0,
+              0,
+              0,
+              0,
+              1
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 17,
+            "iqrMs": 1,
+            "rawMs": [
+              17,
+              18,
+              16,
+              16,
+              13,
+              18,
+              17
+            ]
+          }
+        },
+        "swap": {
+          "api": {
+            "medianMs": 0,
+            "iqrMs": 0,
+            "rawMs": [
+              0,
+              0,
+              1,
+              1,
+              0,
+              0,
+              0
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 16,
+            "iqrMs": 2,
+            "rawMs": [
+              15,
+              16,
+              17,
+              17,
+              16,
+              15,
+              18
+            ]
+          }
+        },
+        "append": {
+          "api": {
+            "medianMs": 0,
+            "iqrMs": 0,
+            "rawMs": [
+              1,
+              0,
+              0,
+              0,
+              0,
+              1,
+              0
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 17,
+            "iqrMs": 2,
+            "rawMs": [
+              17,
+              17,
+              16,
+              15,
+              18,
+              17,
+              15
+            ]
+          }
+        },
+        "remove": {
+          "api": {
+            "medianMs": 1,
+            "iqrMs": 1,
+            "rawMs": [
+              1,
+              1,
+              0,
+              1,
+              0,
+              0,
+              1
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 17,
+            "iqrMs": 2,
+            "rawMs": [
+              18,
+              16,
+              16,
+              18,
+              17,
+              18,
+              17
+            ]
+          }
+        },
+        "clear": {
+          "api": {
+            "medianMs": 189,
+            "iqrMs": 3,
+            "rawMs": [
+              187,
+              188,
+              213,
+              194,
+              189,
+              186,
+              190
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 190,
+            "iqrMs": 2,
+            "rawMs": [
+              189,
+              189,
+              216,
+              195,
+              190,
+              187,
+              191
+            ]
+          }
+        }
+      },
+      "correctness": {
+        "createUpdate": true,
+        "oneSelectedRow": true,
+        "swapOrder": true,
+        "keyedSwapRetainedNode": false,
+        "appendRemove": true,
+        "clear": true
+      },
+      "methodology": "Each operation is warmed up twice with a 500-row sequence. Each measured sample records synchronous setRows API duration and total elapsed time from before setRows through the next animation frame; assertions check committed DOM. Seven measured samples. The total includes API call plus scheduling/rendering through a frame and is noisy."
+    },
+    {
+      "name": "react-keyed",
+      "rows": 1000,
+      "warmupRunsPerOperation": 2,
+      "measuredSamples": 7,
+      "timing": {
+        "create": {
+          "api": {
+            "medianMs": 2,
+            "iqrMs": 1,
+            "rawMs": [
+              3,
+              2,
+              2,
+              3,
+              3,
+              2,
+              2
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 22,
+            "iqrMs": 1,
+            "rawMs": [
+              22,
+              22,
+              21,
+              22,
+              22,
+              22,
+              20
+            ]
+          }
+        },
+        "update": {
+          "api": {
+            "medianMs": 0,
+            "iqrMs": 0,
+            "rawMs": [
+              1,
+              0,
+              1,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 9,
+            "iqrMs": 4,
+            "rawMs": [
+              15,
+              4,
+              9,
+              9,
+              5,
+              7,
+              10
+            ]
+          }
+        },
+        "select": {
+          "api": {
+            "medianMs": 0,
+            "iqrMs": 0,
+            "rawMs": [
+              0,
+              1,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 17,
+            "iqrMs": 2,
+            "rawMs": [
+              15,
+              17,
+              17,
+              15,
+              17,
+              16,
+              17
+            ]
+          }
+        },
+        "swap": {
+          "api": {
+            "medianMs": 207,
+            "iqrMs": 2,
+            "rawMs": [
+              207,
+              210,
+              209,
+              206,
+              207,
+              205,
+              202
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 226,
+            "iqrMs": 3,
+            "rawMs": [
+              225,
+              229,
+              228,
+              226,
+              226,
+              223,
+              219
+            ]
+          }
+        },
+        "append": {
+          "api": {
+            "medianMs": 1,
+            "iqrMs": 1,
+            "rawMs": [
+              0,
+              1,
+              0,
+              0,
+              1,
+              1,
+              1
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 6,
+            "iqrMs": 4,
+            "rawMs": [
+              9,
+              3,
+              5,
+              6,
+              6,
+              11,
+              14
+            ]
+          }
+        },
+        "remove": {
+          "api": {
+            "medianMs": 0,
+            "iqrMs": 1,
+            "rawMs": [
+              1,
+              1,
+              0,
+              0,
+              1,
+              0,
+              0
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 17,
+            "iqrMs": 1,
+            "rawMs": [
+              16,
+              18,
+              16,
+              18,
+              17,
+              15,
+              17
+            ]
+          }
+        },
+        "clear": {
+          "api": {
+            "medianMs": 187,
+            "iqrMs": 3,
+            "rawMs": [
+              188,
+              184,
+              185,
+              188,
+              187,
+              187,
+              181
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 188,
+            "iqrMs": 2,
+            "rawMs": [
+              190,
+              186,
+              187,
+              189,
+              188,
+              188,
+              182
+            ]
+          }
+        }
+      },
+      "correctness": {
+        "createUpdate": true,
+        "oneSelectedRow": true,
+        "swapOrder": true,
+        "keyedSwapRetainedNode": true,
+        "appendRemove": true,
+        "clear": true
+      },
+      "methodology": "Each operation is warmed up twice with a 500-row sequence. Each measured sample records synchronous setRows API duration and total elapsed time from before setRows through the next animation frame; assertions check committed DOM. Seven measured samples. The total includes API call plus scheduling/rendering through a frame and is noisy."
+    },
+    {
+      "name": "vue-unkeyed",
+      "rows": 1000,
+      "warmupRunsPerOperation": 2,
+      "measuredSamples": 7,
+      "timing": {
+        "create": {
+          "api": {
+            "medianMs": 0,
+            "iqrMs": 0,
+            "rawMs": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 20,
+            "iqrMs": 1,
+            "rawMs": [
+              20,
+              20,
+              20,
+              20,
+              20,
+              19,
+              19
+            ]
+          }
+        },
+        "update": {
+          "api": {
+            "medianMs": 0,
+            "iqrMs": 0,
+            "rawMs": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 4,
+            "iqrMs": 5,
+            "rawMs": [
+              8,
+              3,
+              12,
+              14,
+              3,
+              4,
+              3
+            ]
+          }
+        },
+        "select": {
+          "api": {
+            "medianMs": 0,
+            "iqrMs": 0,
+            "rawMs": [
+              0,
+              0,
+              1,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 17,
+            "iqrMs": 1,
+            "rawMs": [
+              17,
+              16,
+              17,
+              17,
+              16,
+              18,
+              17
+            ]
+          }
+        },
+        "swap": {
+          "api": {
+            "medianMs": 0,
+            "iqrMs": 0,
+            "rawMs": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 16,
+            "iqrMs": 1,
+            "rawMs": [
+              16,
+              18,
+              17,
+              16,
+              16,
+              16,
+              17
+            ]
+          }
+        },
+        "append": {
+          "api": {
+            "medianMs": 0,
+            "iqrMs": 0,
+            "rawMs": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 17,
+            "iqrMs": 1,
+            "rawMs": [
+              17,
+              17,
+              16,
+              17,
+              18,
+              16,
+              15
+            ]
+          }
+        },
+        "remove": {
+          "api": {
+            "medianMs": 0,
+            "iqrMs": 0,
+            "rawMs": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 17,
+            "iqrMs": 1,
+            "rawMs": [
+              17,
+              16,
+              17,
+              16,
+              15,
+              17,
+              17
+            ]
+          }
+        },
+        "clear": {
+          "api": {
+            "medianMs": 0,
+            "iqrMs": 0,
+            "rawMs": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 195,
+            "iqrMs": 2,
+            "rawMs": [
+              193,
+              200,
+              199,
+              195,
+              193,
+              195,
+              194
+            ]
+          }
+        }
+      },
+      "correctness": {
+        "createUpdate": true,
+        "oneSelectedRow": true,
+        "swapOrder": true,
+        "keyedSwapRetainedNode": false,
+        "appendRemove": true,
+        "clear": true
+      },
+      "methodology": "Each operation is warmed up twice with a 500-row sequence. Each measured sample records synchronous setRows API duration and total elapsed time from before setRows through the next animation frame; assertions check committed DOM. Seven measured samples. The total includes API call plus scheduling/rendering through a frame and is noisy."
+    },
+    {
+      "name": "vue-keyed",
+      "rows": 1000,
+      "warmupRunsPerOperation": 2,
+      "measuredSamples": 7,
+      "timing": {
+        "create": {
+          "api": {
+            "medianMs": 0,
+            "iqrMs": 0,
+            "rawMs": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 20,
+            "iqrMs": 1,
+            "rawMs": [
+              20,
+              21,
+              21,
+              20,
+              19,
+              19,
+              18
+            ]
+          }
+        },
+        "update": {
+          "api": {
+            "medianMs": 0,
+            "iqrMs": 0,
+            "rawMs": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 11,
+            "iqrMs": 2,
+            "rawMs": [
+              11,
+              6,
+              15,
+              11,
+              11,
+              13,
+              13
+            ]
+          }
+        },
+        "select": {
+          "api": {
+            "medianMs": 0,
+            "iqrMs": 0,
+            "rawMs": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 17,
+            "iqrMs": 1,
+            "rawMs": [
+              18,
+              16,
+              17,
+              16,
+              16,
+              17,
+              17
+            ]
+          }
+        },
+        "swap": {
+          "api": {
+            "medianMs": 0,
+            "iqrMs": 0,
+            "rawMs": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 17,
+            "iqrMs": 1,
+            "rawMs": [
+              16,
+              17,
+              15,
+              17,
+              17,
+              16,
+              17
+            ]
+          }
+        },
+        "append": {
+          "api": {
+            "medianMs": 0,
+            "iqrMs": 0,
+            "rawMs": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 17,
+            "iqrMs": 1,
+            "rawMs": [
+              17,
+              17,
+              17,
+              15,
+              17,
+              17,
+              16
+            ]
+          }
+        },
+        "remove": {
+          "api": {
+            "medianMs": 0,
+            "iqrMs": 0,
+            "rawMs": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 17,
+            "iqrMs": 1,
+            "rawMs": [
+              16,
+              15,
+              17,
+              18,
+              16,
+              17,
+              17
+            ]
+          }
+        },
+        "clear": {
+          "api": {
+            "medianMs": 0,
+            "iqrMs": 0,
+            "rawMs": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 185,
+            "iqrMs": 4,
+            "rawMs": [
+              189,
+              182,
+              187,
+              187,
+              185,
+              185,
+              183
+            ]
+          }
+        }
+      },
+      "correctness": {
+        "createUpdate": true,
+        "oneSelectedRow": true,
+        "swapOrder": true,
+        "keyedSwapRetainedNode": true,
+        "appendRemove": true,
+        "clear": true
+      },
+      "methodology": "Each operation is warmed up twice with a 500-row sequence. Each measured sample records synchronous setRows API duration and total elapsed time from before setRows through the next animation frame; assertions check committed DOM. Seven measured samples. The total includes API call plus scheduling/rendering through a frame and is noisy."
+    },
+    {
+      "name": "svelte-unkeyed",
+      "rows": 1000,
+      "warmupRunsPerOperation": 2,
+      "measuredSamples": 7,
+      "timing": {
+        "create": {
+          "api": {
+            "medianMs": 0,
+            "iqrMs": 0,
+            "rawMs": [
+              0,
+              0,
+              1,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 23,
+            "iqrMs": 1,
+            "rawMs": [
+              23,
+              25,
+              23,
+              23,
+              22,
+              23,
+              22
+            ]
+          }
+        },
+        "update": {
+          "api": {
+            "medianMs": 0,
+            "iqrMs": 0,
+            "rawMs": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 4,
+            "iqrMs": 2,
+            "rawMs": [
+              8,
+              4,
+              5,
+              3,
+              6,
+              4,
+              3
+            ]
+          }
+        },
+        "select": {
+          "api": {
+            "medianMs": 0,
+            "iqrMs": 0,
+            "rawMs": [
+              1,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 16,
+            "iqrMs": 2,
+            "rawMs": [
+              17,
+              15,
+              18,
+              13,
+              17,
+              16,
+              16
+            ]
+          }
+        },
+        "swap": {
+          "api": {
+            "medianMs": 0,
+            "iqrMs": 0,
+            "rawMs": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 16,
+            "iqrMs": 0,
+            "rawMs": [
+              16,
+              16,
+              16,
+              17,
+              16,
+              17,
+              16
+            ]
+          }
+        },
+        "append": {
+          "api": {
+            "medianMs": 0,
+            "iqrMs": 0,
+            "rawMs": [
+              0,
+              0,
+              1,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 17,
+            "iqrMs": 0,
+            "rawMs": [
+              17,
+              18,
+              17,
+              17,
+              16,
+              17,
+              17
+            ]
+          }
+        },
+        "remove": {
+          "api": {
+            "medianMs": 0,
+            "iqrMs": 0,
+            "rawMs": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 16,
+            "iqrMs": 0,
+            "rawMs": [
+              16,
+              15,
+              17,
+              16,
+              17,
+              16,
+              16
+            ]
+          }
+        },
+        "clear": {
+          "api": {
+            "medianMs": 0,
+            "iqrMs": 0,
+            "rawMs": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 190,
+            "iqrMs": 2,
+            "rawMs": [
+              190,
+              187,
+              192,
+              189,
+              189,
+              193,
+              191
+            ]
+          }
+        }
+      },
+      "correctness": {
+        "createUpdate": true,
+        "oneSelectedRow": true,
+        "swapOrder": true,
+        "keyedSwapRetainedNode": false,
+        "appendRemove": true,
+        "clear": true
+      },
+      "methodology": "Each operation is warmed up twice with a 500-row sequence. Each measured sample records synchronous setRows API duration and total elapsed time from before setRows through the next animation frame; assertions check committed DOM. Seven measured samples. The total includes API call plus scheduling/rendering through a frame and is noisy."
+    },
+    {
+      "name": "svelte-keyed",
+      "rows": 1000,
+      "warmupRunsPerOperation": 2,
+      "measuredSamples": 7,
+      "timing": {
+        "create": {
+          "api": {
+            "medianMs": 0,
+            "iqrMs": 0,
+            "rawMs": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 25,
+            "iqrMs": 2,
+            "rawMs": [
+              28,
+              31,
+              24,
+              24,
+              24,
+              26,
+              25
+            ]
+          }
+        },
+        "update": {
+          "api": {
+            "medianMs": 0,
+            "iqrMs": 0,
+            "rawMs": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 5,
+            "iqrMs": 1,
+            "rawMs": [
+              5,
+              11,
+              16,
+              5,
+              4,
+              4,
+              4
+            ]
+          }
+        },
+        "select": {
+          "api": {
+            "medianMs": 0,
+            "iqrMs": 0,
+            "rawMs": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 15,
+            "iqrMs": 4,
+            "rawMs": [
+              17,
+              17,
+              18,
+              15,
+              13,
+              13,
+              14
+            ]
+          }
+        },
+        "swap": {
+          "api": {
+            "medianMs": 0,
+            "iqrMs": 0,
+            "rawMs": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 16,
+            "iqrMs": 0,
+            "rawMs": [
+              16,
+              17,
+              16,
+              16,
+              17,
+              16,
+              16
+            ]
+          }
+        },
+        "append": {
+          "api": {
+            "medianMs": 0,
+            "iqrMs": 0,
+            "rawMs": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 16,
+            "iqrMs": 1,
+            "rawMs": [
+              17,
+              17,
+              16,
+              16,
+              16,
+              17,
+              15
+            ]
+          }
+        },
+        "remove": {
+          "api": {
+            "medianMs": 0,
+            "iqrMs": 0,
+            "rawMs": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 17,
+            "iqrMs": 1,
+            "rawMs": [
+              16,
+              16,
+              17,
+              18,
+              15,
+              17,
+              18
+            ]
+          }
+        },
+        "clear": {
+          "api": {
+            "medianMs": 0,
+            "iqrMs": 0,
+            "rawMs": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 191,
+            "iqrMs": 1,
+            "rawMs": [
+              191,
+              193,
+              190,
+              191,
+              191,
+              191,
+              185
+            ]
+          }
+        }
+      },
+      "correctness": {
+        "createUpdate": true,
+        "oneSelectedRow": true,
+        "swapOrder": true,
+        "keyedSwapRetainedNode": true,
+        "appendRemove": true,
+        "clear": true
+      },
+      "methodology": "Each operation is warmed up twice with a 500-row sequence. Each measured sample records synchronous setRows API duration and total elapsed time from before setRows through the next animation frame; assertions check committed DOM. Seven measured samples. The total includes API call plus scheduling/rendering through a frame and is noisy."
+    },
+    {
+      "name": "yvee-keyed",
+      "rows": 1000,
+      "warmupRunsPerOperation": 2,
+      "measuredSamples": 7,
+      "timing": {
+        "create": {
+          "api": {
+            "medianMs": 1,
+            "iqrMs": 1,
+            "rawMs": [
+              2,
+              1,
+              2,
+              1,
+              1,
+              2,
+              1
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 83,
+            "iqrMs": 3,
+            "rawMs": [
+              87,
+              85,
+              82,
+              111,
+              81,
+              83,
+              83
+            ]
+          }
+        },
+        "update": {
+          "api": {
+            "medianMs": 2,
+            "iqrMs": 0,
+            "rawMs": [
+              3,
+              2,
+              3,
+              2,
+              2,
+              2,
+              2
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 5,
+            "iqrMs": 5,
+            "rawMs": [
+              9,
+              9,
+              16,
+              5,
+              3,
+              4,
+              4
+            ]
+          }
+        },
+        "select": {
+          "api": {
+            "medianMs": 2,
+            "iqrMs": 0,
+            "rawMs": [
+              3,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 16,
+            "iqrMs": 1,
+            "rawMs": [
+              18,
+              16,
+              4,
+              16,
+              16,
+              17,
+              18
+            ]
+          }
+        },
+        "swap": {
+          "api": {
+            "medianMs": 3,
+            "iqrMs": 0,
+            "rawMs": [
+              3,
+              3,
+              2,
+              3,
+              3,
+              3,
+              3
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 17,
+            "iqrMs": 1,
+            "rawMs": [
+              17,
+              17,
+              16,
+              17,
+              17,
+              16,
+              15
+            ]
+          }
+        },
+        "append": {
+          "api": {
+            "medianMs": 0,
+            "iqrMs": 0,
+            "rawMs": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              1
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 16,
+            "iqrMs": 1,
+            "rawMs": [
+              15,
+              16,
+              16,
+              17,
+              16,
+              17,
+              15
+            ]
+          }
+        },
+        "remove": {
+          "api": {
+            "medianMs": 2,
+            "iqrMs": 0,
+            "rawMs": [
+              3,
+              3,
+              2,
+              2,
+              2,
+              2,
+              2
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 16,
+            "iqrMs": 1,
+            "rawMs": [
+              17,
+              18,
+              16,
+              16,
+              15,
+              16,
+              15
+            ]
+          }
+        },
+        "clear": {
+          "api": {
+            "medianMs": 265,
+            "iqrMs": 14,
+            "rawMs": [
+              288,
+              278,
+              301,
+              265,
+              263,
+              265,
+              264
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 267,
+            "iqrMs": 16,
+            "rawMs": [
+              290,
+              281,
+              302,
+              267,
+              264,
+              266,
+              265
+            ]
+          }
+        }
+      },
+      "correctness": {
+        "createUpdate": true,
+        "oneSelectedRow": true,
+        "swapOrder": true,
+        "keyedSwapRetainedNode": true,
+        "appendRemove": true,
+        "clear": true
+      },
+      "methodology": "Each operation is warmed up twice with a 500-row sequence. Each measured sample records synchronous setRows API duration and total elapsed time from before setRows through the next animation frame; assertions check committed DOM. Seven measured samples. The total includes API call plus scheduling/rendering through a frame and is noisy."
+    },
+    {
+      "name": "yvee-synthetic-positional",
+      "syntheticPositional": true,
+      "rows": 1000,
+      "warmupRunsPerOperation": 2,
+      "measuredSamples": 7,
+      "timing": {
+        "create": {
+          "api": {
+            "medianMs": 2,
+            "iqrMs": 1,
+            "rawMs": [
+              2,
+              1,
+              2,
+              2,
+              1,
+              2,
+              2
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 84,
+            "iqrMs": 3,
+            "rawMs": [
+              84,
+              85,
+              85,
+              110,
+              80,
+              83,
+              82
+            ]
+          }
+        },
+        "update": {
+          "api": {
+            "medianMs": 2,
+            "iqrMs": 0,
+            "rawMs": [
+              3,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 7,
+            "iqrMs": 3,
+            "rawMs": [
+              7,
+              8,
+              15,
+              6,
+              8,
+              5,
+              4
+            ]
+          }
+        },
+        "select": {
+          "api": {
+            "medianMs": 2,
+            "iqrMs": 0,
+            "rawMs": [
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 17,
+            "iqrMs": 2,
+            "rawMs": [
+              16,
+              17,
+              4,
+              17,
+              15,
+              18,
+              20
+            ]
+          }
+        },
+        "swap": {
+          "api": {
+            "medianMs": 2,
+            "iqrMs": 0,
+            "rawMs": [
+              2,
+              2,
+              2,
+              2,
+              3,
+              2,
+              2
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 16,
+            "iqrMs": 1,
+            "rawMs": [
+              16,
+              15,
+              15,
+              16,
+              17,
+              16,
+              15
+            ]
+          }
+        },
+        "append": {
+          "api": {
+            "medianMs": 1,
+            "iqrMs": 1,
+            "rawMs": [
+              1,
+              1,
+              0,
+              0,
+              1,
+              0,
+              1
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 17,
+            "iqrMs": 1,
+            "rawMs": [
+              17,
+              18,
+              17,
+              16,
+              17,
+              17,
+              16
+            ]
+          }
+        },
+        "remove": {
+          "api": {
+            "medianMs": 2,
+            "iqrMs": 1,
+            "rawMs": [
+              3,
+              3,
+              2,
+              2,
+              3,
+              2,
+              2
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 17,
+            "iqrMs": 1,
+            "rawMs": [
+              17,
+              17,
+              15,
+              16,
+              17,
+              16,
+              17
+            ]
+          }
+        },
+        "clear": {
+          "api": {
+            "medianMs": 262,
+            "iqrMs": 5,
+            "rawMs": [
+              271,
+              261,
+              300,
+              262,
+              260,
+              262,
+              266
+            ]
+          },
+          "elapsedFromApiStartThroughNextFrame": {
+            "medianMs": 264,
+            "iqrMs": 4,
+            "rawMs": [
+              273,
+              264,
+              301,
+              263,
+              261,
+              263,
+              267
+            ]
+          }
+        }
+      },
+      "correctness": {
+        "createUpdate": true,
+        "oneSelectedRow": true,
+        "swapOrder": true,
+        "keyedSwapRetainedNode": false,
+        "positionalSwapRetainedNodes": true,
+        "appendRemove": true,
+        "clear": true
+      },
+      "methodology": "Each operation is warmed up twice with a 500-row sequence. Each measured sample records synchronous setRows API duration and total elapsed time from before setRows through the next animation frame; assertions check committed DOM. Seven measured samples. The total includes API call plus scheduling/rendering through a frame and is noisy."
+    }
+  ],
+  "exclusions": [
+    "Solid: see src/solid-blocked.md.",
+    "Yvee uses its actual keyed() descriptor and mountRoot() API. The synthetic positional fixture derives keys from current list positions to model positional reuse; it is not a native Yvee unkeyed-list API."
+  ]
+}

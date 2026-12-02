@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { RouteBook, route, routeMetadata, socketRoute } from "../../src/yvee/routing/routes";
+import { RouteBook, defineRoute, route, routeMetadata, socketRoute } from "../../src/yvee/routing/routes";
 import { Page } from "../../src/yvee/pages/page";
 import { SocketController } from "../../src/yvee/platform/websocket";
 import { Yvee } from "../../src/yvee";
@@ -12,6 +12,28 @@ class UserPage extends Page {}
 class ChatSocket extends SocketController {}
 
 describe("Yvee routing", () => {
+  it("defines normalized typed route paths and builds encoded URLs", () => {
+    const userRoute = defineRoute("users/:id/");
+    const teamRoute = defineRoute("/teams/:team/users/:user_id");
+    const homeRoute = defineRoute("/");
+
+    expect(userRoute.path).toBe("/users/:id");
+    expect(userRoute.to({ id: "42 a/b" })).toBe("/users/42%20a%2Fb");
+    expect(teamRoute.to({ team: "雪 team", user_id: 12 })).toBe("/teams/%E9%9B%AA%20team/users/12");
+    expect(homeRoute.path).toBe("/");
+    expect(homeRoute.to()).toBe("/");
+    expect(`${userRoute.to({ id: 7 })}?tab=details#top`).toBe("/users/7?tab=details#top");
+
+    const routes = new RouteBook();
+    routes.add(userRoute.path, UserPage);
+    expect(routes.find(userRoute.to({ id: "42 a" }))?.params).toEqual({ id: "42 a" });
+  });
+
+  it("uses the route compiler to reject invalid and duplicate parameter names", () => {
+    expect(() => defineRoute("/users/:bad-name")).toThrow("Invalid route parameter");
+    expect(() => defineRoute("/teams/:id/members/:id")).toThrow("Invalid route parameter");
+  });
+
   it("lists unique page paths with base paths and sample parameter values", () => {
     const app = new Yvee({ base: "/app" });
     app.route("/")(Page);

@@ -8,15 +8,19 @@ test('compare Chromium lifecycle cycles with a fixture-page control', async ({ c
   test.setTimeout(300_000);
   const treatment = await context.newPage();
   const control = await context.newPage();
+  const navigationControl = await context.newPage();
+  const remountControl = await context.newPage();
   const errors: string[] = [];
-  for (const page of [treatment, control]) {
+  for (const page of [treatment, control, navigationControl, remountControl]) {
     page.on('pageerror', error => errors.push(error.message));
     await page.goto('/a');
     await expect(page.locator('html')).toHaveAttribute('data-ready', 'yes');
   }
   const treatmentCdp = await context.newCDPSession(treatment);
   const controlCdp = await context.newCDPSession(control);
-  for (const session of [treatmentCdp, controlCdp]) await session.send('HeapProfiler.enable');
+  const navigationControlCdp = await context.newCDPSession(navigationControl);
+  const remountControlCdp = await context.newCDPSession(remountControl);
+  for (const session of [treatmentCdp, controlCdp, navigationControlCdp, remountControlCdp]) await session.send('HeapProfiler.enable');
 
   async function settle(page: Page, name: string) {
     await expect(page.locator('h1').first()).toHaveText(name);
@@ -57,13 +61,14 @@ test('compare Chromium lifecycle cycles with a fixture-page control', async ({ c
       return { statefuls: found.size, bindingIds, bindingCallbacks, scopedBindings, hooks, loads, pending, listening };
     });
   }
-  async function cycle(page: Page, lifecycle: boolean) {
-    for (const name of ['b', 'c', 'a']) {
+  async function cycle(page: Page, mode: 'lifecycle' | 'navigation' | 'remount' | 'static') {
+    for (const name of mode === 'static' || mode === 'remount' ? ['a'] : ['b', 'c', 'a']) {
       await page.evaluate(({ path, navigate }) => {
         if (navigate) window.fixture.app.history.navigate(path);
-      }, { path: `/${name}`, navigate: lifecycle });
-      await settle(page, lifecycle ? name : 'a');
+      }, { path: `/${name}`, navigate: mode !== 'static' && mode !== 'remount' });
+      await settle(page, mode === 'static' ? 'a' : name);
     }
+    const lifecycle = mode === 'lifecycle' || mode === 'remount';
     await page.evaluate(dispose => { if (dispose) window.fixture.dispose(); }, lifecycle);
     if (lifecycle) {
       expect(await page.evaluate(() => window.fixture.metrics.live)).toBe(0);
@@ -112,17 +117,27 @@ test('compare Chromium lifecycle cycles with a fixture-page control', async ({ c
     return { path, chunks: chunks.length, bytes: data.byteLength };
   }
 
-  // The control performs equivalent Playwright polling, evaluation and sampling,
-  // but keeps the fixture mounted on /a. This cannot isolate all instrumentation
-  // or browser cache effects from allocations caused by navigation and remounting.
-  for (let i = 0; i < 3; i++) { await cycle(treatment, true); await cycle(control, false); }
+  // The static control remains mounted on /a. The navigation control performs
+  // treatment's route transitions but stays mounted. The remount control
+  // disposes/remounts on /a without navigation. These controls cannot isolate
+  // all browser/JIT/cache effects from allocations caused by the test.
+  for (let i = 0; i < 3; i++) {
+    await cycle(treatment, 'lifecycle');
+    await cycle(control, 'static');
+    await cycle(navigationControl, 'navigation');
+    await cycle(remountControl, 'remount');
+  }
   const expected = { live: 1, pages: 1, resizeListeners: 1, pageListeners: 1 };
   const treatmentBaseline = await sample(treatment, treatmentCdp, expected);
   const controlBaseline = await sample(control, controlCdp, expected);
-  const treatmentSamples = [], controlSamples = [];
+  const navigationControlBaseline = await sample(navigationControl, navigationControlCdp, expected);
+  const remountControlBaseline = await sample(remountControl, remountControlCdp, expected);
+  const treatmentSamples = [], controlSamples = [], navigationControlSamples = [], remountControlSamples = [];
   for (let i = 0; i < 100; i++) {
-    treatmentSamples.push(await sample(treatment, treatmentCdp, await cycle(treatment, true)));
-    controlSamples.push(await sample(control, controlCdp, await cycle(control, false)));
+    treatmentSamples.push(await sample(treatment, treatmentCdp, await cycle(treatment, 'lifecycle')));
+    controlSamples.push(await sample(control, controlCdp, await cycle(control, 'static')));
+    navigationControlSamples.push(await sample(navigationControl, navigationControlCdp, await cycle(navigationControl, 'navigation')));
+    remountControlSamples.push(await sample(remountControl, remountControlCdp, await cycle(remountControl, 'remount')));
   }
   const range = (samples: typeof treatmentSamples, baseline: number) => ({
     min: Math.min(...samples.map(s => s.heapUsedBytes)), max: Math.max(...samples.map(s => s.heapUsedBytes)),
@@ -144,30 +159,61 @@ test('compare Chromium lifecycle cycles with a fixture-page control', async ({ c
     };
   };
   const evidence = {
-    treatmentBaseline, controlBaseline, treatmentSamples, controlSamples,
+    treatmentBaseline, controlBaseline, navigationControlBaseline, remountControlBaseline,
+    treatmentSamples, controlSamples, navigationControlSamples, remountControlSamples,
     treatmentRange: range(treatmentSamples, treatmentBaseline.heapUsedBytes),
     controlRange: range(controlSamples, controlBaseline.heapUsedBytes),
-    treatmentTrend: trend(treatmentSamples), controlTrend: trend(controlSamples),
-    limitations: 'Two interleaved pages in one Chromium context; snapshots captured after sampling for later inspection, but no retaining paths are analyzed by this test.',
+    navigationControlRange: range(navigationControlSamples, navigationControlBaseline.heapUsedBytes),
+    remountControlRange: range(remountControlSamples, remountControlBaseline.heapUsedBytes),
+    treatmentTrend: trend(treatmentSamples), controlTrend: trend(controlSamples), navigationControlTrend: trend(navigationControlSamples), remountControlTrend: trend(remountControlSamples),
+    limitations: 'Four interleaved pages in one Chromium context; snapshots captured after sampling for later inspection, but no retaining paths are analyzed by this test.',
   };
+  const resourceTimingRetention = {} as Record<string, { entriesBeforeClear: number; heapBeforeClearBytes: number; entriesAfterClear: number; heapAfterClearBytes: number; heapDeltaBytes: number }>;
+  for (const [name, page, session] of [
+    ['treatment', treatment, treatmentCdp],
+    ['control', control, controlCdp],
+    ['navigationControl', navigationControl, navigationControlCdp],
+    ['remountControl', remountControl, remountControlCdp],
+  ] as const) {
+    const entriesBeforeClear = await page.evaluate(() => performance.getEntriesByType('resource').length);
+    await session.send('HeapProfiler.collectGarbage');
+    const heapBeforeClear = await session.send('Runtime.getHeapUsage');
+    await page.evaluate(() => performance.clearResourceTimings());
+    await session.send('HeapProfiler.collectGarbage');
+    const heapAfterClear = await session.send('Runtime.getHeapUsage');
+    resourceTimingRetention[name] = {
+      entriesBeforeClear,
+      heapBeforeClearBytes: heapBeforeClear.usedSize,
+      entriesAfterClear: await page.evaluate(() => performance.getEntriesByType('resource').length),
+      heapAfterClearBytes: heapAfterClear.usedSize,
+      heapDeltaBytes: heapAfterClear.usedSize - heapBeforeClear.usedSize,
+    };
+  }
+  Object.assign(evidence, { resourceTimingRetention });
   console.log(`lifecycle diagnostic evidence: ${JSON.stringify(evidence)}`);
   await testInfo.attach('lifecycle-diagnostics.json', { body: JSON.stringify(evidence, null, 2), contentType: 'application/json' });
   const snapshots = {
     treatment: await snapshot(treatmentCdp, 'lifecycle-treatment.heapsnapshot'),
     control: await snapshot(controlCdp, 'lifecycle-control.heapsnapshot'),
+    navigationControl: await snapshot(navigationControlCdp, 'lifecycle-navigation-control.heapsnapshot'),
+    remountControl: await snapshot(remountControlCdp, 'lifecycle-remount-control.heapsnapshot'),
   };
   console.log(`lifecycle heap snapshot metadata: ${JSON.stringify(snapshots)}`);
   expect(snapshots.treatment.bytes).toBeGreaterThan(0);
   expect(snapshots.control.bytes).toBeGreaterThan(0);
+  expect(snapshots.navigationControl.bytes).toBeGreaterThan(0);
+  expect(snapshots.remountControl.bytes).toBeGreaterThan(0);
   const zeroSubscriptions = { statefuls: treatmentBaseline.stateSubscriptions.statefuls, bindingIds: 0, bindingCallbacks: 0, scopedBindings: 0, hooks: 0, loads: 0, pending: 0, listening: 0 };
   for (const item of treatmentSamples) {
     expect(item.stateSubscriptions).toEqual(treatmentBaseline.stateSubscriptions);
     expect(item.ownership.subscriptionsAfterDispose).toEqual(zeroSubscriptions);
   }
   for (const item of controlSamples) expect(item.stateSubscriptions).toEqual(controlBaseline.stateSubscriptions);
-  for (const item of [...treatmentSamples, ...controlSamples]) {
+  for (const item of navigationControlSamples) expect(item.stateSubscriptions).toEqual(navigationControlBaseline.stateSubscriptions);
+  for (const item of remountControlSamples) expect(item.stateSubscriptions).toEqual(remountControlBaseline.stateSubscriptions);
+  for (const item of [...treatmentSamples, ...controlSamples, ...navigationControlSamples, ...remountControlSamples]) {
     expect({ live: item.ownership.live, pages: item.ownership.pages, resizeListeners: item.ownership.resizeListeners, pageListeners: item.ownership.pageListeners }).toEqual(expected);
   }
   expect(errors).toEqual([]);
-  await treatmentCdp.detach(); await controlCdp.detach();
+  await treatmentCdp.detach(); await controlCdp.detach(); await navigationControlCdp.detach(); await remountControlCdp.detach();
 });

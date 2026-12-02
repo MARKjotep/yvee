@@ -1,8 +1,8 @@
 # Yvee 0.2.0 release notes — draft, not published
 
 **Status:** Candidate documentation only. `yvee@0.2.0` has not been approved
-for publication. Yvee remains pre-1.0, and these notes make no 1.0 API
-compatibility promise.
+for publication. Yvee remains pre-1.0; the owner-approved API stability policy
+for the 257 documented exports starts with this release.
 
 ## Highlights since the 0.1.7 source snapshot
 
@@ -19,29 +19,41 @@ compatibility promise.
 - Static Unicode routes match literal and URL-encoded forms.
 - The package includes current root/browser/server/JSX entries and their
   declarations; the isolated packed gate checks all five export-map keys.
+- Experimental additions include component `ErrorBoundary`, typed route
+  builders, bounded region preloading, opt-in exponential backoff for eligible
+  bodyless safe requests, and redacted JSON/form request diagnostics. These
+  APIs are outside the initial 257-name stable inventory, are labeled
+  experimental in the [API reference](api-reference.md), and may change before
+  1.0.0. Defaults remain unchanged.
 
 ## Migration notes
 
-The local source-snapshot rehearsal compared repository commit
-`0cbd796a1440a3501f5cc15b2b5b30551046c2c5` (manifest version `0.1.7`) with the
-current candidate. It found 12 added root runtime exports and no removals in
-those source snapshots; representative state, rendered HTML and route probes
-matched. This is not evidence that the Git snapshot is byte-identical to the
-published npm `0.1.7` tarball: the registry fetch failed DNS. Review the current
+The published-tarball rehearsal compared the current build with the exact
+`yvee@0.1.7` npm artifact (SHA-256
+`81d568027c6186933ae1f6b5de32f1445b9de631417f8316bdd232a02d091a64`). It found
+12 added root runtime exports and no removals; representative state, rendered
+HTML and route probes matched. The current package also adds `yvee/browser` and
+`yvee/server` subpaths. This bounded runtime fixture does not cover every API,
+consumer bundler or TypeScript declaration migration. Review the current
 [migration guide](build-and-migration.md) and run application-specific tests
 before upgrading.
 
-`QState` and `eventStream` remain available with deprecation guidance. This
-pre-1.0 release does not promise that these APIs or other documented APIs will
-remain compatible in future 0.x releases.
+`QState` and `eventStream` remain available with deprecation guidance. Under
+the owner-approved v0.2.0 policy, documented exports remain compatible through
+future 0.x releases; intentional breaking changes and removals are reserved for
+`1.0.0` or a later major release.
 
 ## Verification boundary
 
-The dirty local `0.2.0` worktree passed unit tests (470), strict source and
-consumer types, documentation examples (78 TypeScript/TSX fences across 79
-modules), the isolated asset graph, and packed npm/Bun consumer checks. The
-browser suite passed 433 tests with 20 explicit skips across Chromium
-159.0.8154.6, Firefox 159.0 and WebKit 27.2. These are pre-candidate results:
-they do not establish clean exact-SHA hosted CI, release provenance, registry
-publication or application migration. Repeat the checks against the clean
-candidate commit. See the [0.2.0 release process](release-process-0.2.0.md).
+The current dirty local `0.2.0` worktree passed 501 unit tests (25,272
+assertions), strict source and consumer types, documentation examples (84
+TypeScript/TSX fences across 85 modules), the isolated asset graph, packed
+npm/Bun consumer checks and reproducible package-build checks. The full browser
+suite passed 439 tests with 20 explicitly reported skips across configured
+Chromium, Firefox and WebKit projects. The production browser smoke passed 6/6;
+the focused asset, dynamic-chunk recovery and rolling-deployment fixtures
+passed 12/12 across those engines. These are local pre-candidate results: they
+do not establish clean exact-SHA hosted CI or provenance for the current
+changes, registry publication or application migration. Repeat the checks
+against the clean final candidate commit. See the
+[0.2.0 release process](release-process-0.2.0.md).

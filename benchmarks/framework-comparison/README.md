@@ -1,5 +1,7 @@
 # Production framework comparison fixtures
 
+For counter, form, guarded-route and SSR authoring examples across Yvee and five frameworks, see the [cross-framework authoring comparison](AUTHORING.md). Those isolated examples are verified separately and are not the production list benchmark described below.
+
 This directory contains a small task-list fixture intended for diagnostic comparison. It is not a general framework ranking. Run the commands from the repository root:
 
 ```sh
@@ -30,4 +32,4 @@ The variants are not identical at the implementation level: vanilla uses `replac
 | Yvee | Yes | Keyed and native unkeyed measured in all three selected browsers; see raw metadata | Keyed uses stable-ID `keyed()` rows; unkeyed re-renders a `State`-bound JSX child array and does not retain keyed row identity |
 | Yvee synthetic positional | Yes | Separate case measured per selected browser; see raw metadata | Actual keyed renderer with current-position keys and positional state reuse; synthetic comparator only, not an unkeyed Yvee API |
 
-Latest complete comparison results: [Chromium 159.0.8154.6](raw-chromium-2026-12-02T08-28-03.450Z.json), [Firefox 159.0](raw-firefox-2026-12-02T08-28-30.654Z.json), and [WebKit 27.2](raw-webkit-2026-12-02T08-29-30.111Z.json), all on Bun 1.4.5/macOS 27.3 arm64/Apple M1 Pro. Each run includes 14 fixtures, seven workloads, two warm-ups and seven measured samples per workload. Free memory at start varied from about 70 MiB to 743 MiB, so treat these local values as diagnostics, not release evidence or a ranking. Yvee's positional fixture is explicitly synthetic; Solid's unkeyed fixture explicitly uses position-based `<For keyed={false}>`. A restricted sandbox can prevent loopback binding, in which case the runner exits before browser launch and writes no timing JSON. The build manifest remains available at `build/manifest.json`.
+Latest complete comparison results: [Chromium 159.0.8154.6](raw-chromium-2026-12-02T08-59-08.468Z.json), [Firefox 159.0](raw-firefox-2026-12-02T08-59-37.850Z.json), and [WebKit 27.2](raw-webkit-2026-12-02T09-00-37.556Z.json), all on Bun 1.4.5/macOS 27.3 arm64/Apple M1 Pro. Each run includes 14 fixtures, seven workloads, two warm-ups and seven measured samples per workload. Free memory at start varied from about 207 MiB to 667 MiB, so treat these local values as diagnostics, not release evidence or a ranking. Yvee's positional fixture is explicitly synthetic; Solid's unkeyed fixture explicitly uses position-based `<For keyed={false}>`. A restricted sandbox can prevent loopback binding, in which case the runner exits before browser launch and writes no timing JSON. The build manifest remains available at `build/manifest.json`.

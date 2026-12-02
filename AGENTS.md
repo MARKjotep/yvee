@@ -67,9 +67,9 @@ AGENTS.md
   PROGRESS.md
   MASTERPLAN.md                # existing naming takes precedence
   STATE.md                     # root-owned resume context
-  tasks/T001.md                # unique task specification
-  reports/T001.md              # worker-owned report
-  verification/V001.md         # reviewer-owned report
+  archive/yvee-0.2.0-roadmap/tasks/T001.md                # unique task specification
+  archive/yvee-0.2.0-roadmap/reports/T001.md              # worker-owned report
+  archive/yvee-0.2.0-roadmap/verification/V001.md         # reviewer-owned report
 ```
 
 Use monotonically increasing unique task IDs; never reuse an ID for another objective. Preserve evidence with separate correction task IDs when appropriate. No shared TASK.md or REPORT.md for concurrent workers. The root alone updates STATE.md. Native thread history replaces external process logs; record concise evidence rather than copying all tool output. Do not change `.gitignore` or commit generated state without following repository policy. Never record secrets.
@@ -88,7 +88,7 @@ Use monotonically increasing unique task IDs; never reuse an ID for another obje
 - Constraints and edge cases:
 - Observable acceptance criteria:
 - Exact validation commands:
-- Report path: .ai/reports/T001.md
+- Report path: .ai/archive/yvee-0.2.0-roadmap/reports/T001.md
 ```
 
 Workers must inspect scoped existing code, implement only assigned work, run specified checks, and report honestly even if blocked. If another path must change, stop that portion and request root coordination. No unrelated formatting, dependency upgrades, broad refactors, or unauthorized commits. Avoid simultaneous commands that mutate shared generated files, caches, databases or build outputs; root schedules these serially or uses verified isolated output directories.
@@ -114,8 +114,8 @@ Use the client's native agent spawn, message/steer, wait/status and close mechan
 
 ```text
 Spawn one budget_worker (gpt-6-luna, high). ROLE: IMPLEMENTATION WORKER.
-Read AGENTS.md role guard and .ai/tasks/T001.md. Execute only T001.
-Respect the write scope, run validation, write .ai/reports/T001.md, and return
+Read AGENTS.md role guard and .ai/archive/yvee-0.2.0-roadmap/tasks/T001.md. Execute only T001.
+Respect the write scope, run validation, write .ai/archive/yvee-0.2.0-roadmap/reports/T001.md, and return
 status, changed paths and concise evidence. Do not spawn children.
 ```
 
@@ -125,7 +125,7 @@ If agents share the repository, disjoint write scopes are mandatory; if isolated
 
 ## 8. Verification and acceptance
 
-For a meaningful feature or integration milestone, give `independent_verifier` (Terra Medium) only relevant task specs, changed files, acceptance criteria, known baseline failures and validation commands. Require independent inspection, concrete findings with file/symbol references and reproduction or test evidence. Verify behavior, contracts, edge cases, regressions and missing tests; include browser/DOM/accessibility checks when relevant and actually supported. Reviewer is read-only for application code and may write its designated `.ai/verification/Vxxx.md` report and safe test artifacts. Read-only is a role instruction, not a separate permission sandbox. Do not modify user code to make review pass.
+For a meaningful feature or integration milestone, give `independent_verifier` (Terra Medium) only relevant task specs, changed files, acceptance criteria, known baseline failures and validation commands. Require independent inspection, concrete findings with file/symbol references and reproduction or test evidence. Verify behavior, contracts, edge cases, regressions and missing tests; include browser/DOM/accessibility checks when relevant and actually supported. Reviewer is read-only for application code and may write its designated `.ai/archive/yvee-0.2.0-roadmap/verification/Vxxx.md` report and safe test artifacts. Read-only is a role instruction, not a separate permission sandbox. Do not modify user code to make review pass.
 
 Record findings by severity, observed vs suspected behavior, exact tests and results, and untested areas. The root evaluates findings, assigns bounded corrections and reruns affected tests. Use `critical_reviewer` (Sol Medium) only for high-risk security, data integrity, compatibility, difficult cross-module issues or critical release risk when ordinary verification is insufficient; do not run both reviewers routinely. Root performs final validation, compares actual scope to acceptance, and owns final approval. Never accept reports alone or claim browser checks that did not run.
 

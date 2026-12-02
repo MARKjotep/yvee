@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { extname, join, relative, resolve, sep } from "node:path";
 import { Oven } from "@xyrah/oven";
@@ -45,6 +45,10 @@ async function build(
     build: { publicPath, format: "esm" },
   }).build();
 
+  // Oven 0.0.5 does not rewrite file-backed CSS URLs. This app-owned copy
+  // preserves the fixture's unchanged URL beside the emitted root stylesheet.
+  await copyFile(join(fixtureSource, "greenhouse.svg"), join(outputDir, "greenhouse.svg"));
+
   const paths = await listFiles(outputDir);
   const files = await Promise.all(paths.map(async path => ({
     name: relative(outputDir, path).split(sep).join("/"),
@@ -53,7 +57,7 @@ async function build(
   const js = files.filter(file => file.name.endsWith(".js")).map(file => file.bytes.toString("utf8")).join("\n");
   const css = files.filter(file => file.name.endsWith(".css")).map(file => file.bytes.toString("utf8")).join("\n");
   for (const [label, extension] of [["PNG", ".png"], ["SVG", ".svg"], ["WOFF2", ".woff2"]] as const) {
-    const match = files.find(file => file.name.endsWith(extension));
+    const match = files.find(file => file.name.endsWith(extension) && file.name !== "greenhouse.svg");
     if (!match) throw new Error(`${label} asset was not emitted`);
     if (!/-[^/]+\.(?:png|svg|woff2)$/.test(match.name)) throw new Error(`${label} filename has no content hash: ${match.name}`);
   }
@@ -89,7 +93,7 @@ try {
   const rootBuild = await build("root", "/", pngBytes);
   const nestedBuild = await build("nested", "/app/", pngBytes);
   const repeatedBuild = await build("repeat", "/app/", pngBytes);
-  const repeatedName = (result: Build, extension: string) => result.files.find(file => file.name.endsWith(extension))!.name;
+  const repeatedName = (result: Build, extension: string) => result.files.find(file => file.name.endsWith(extension) && file.name !== "greenhouse.svg")!.name;
   for (const extension of [".png", ".svg", ".woff2"]) {
     if (repeatedName(nestedBuild, extension) !== repeatedName(repeatedBuild, extension)) {
       throw new Error(`identical inputs produced different ${extension} hashes`);
@@ -114,7 +118,7 @@ try {
   const filesByUrl = new Map<string, OutputFile>();
   for (const file of nestedBuild.files) filesByUrl.set(`/app/${file.name}`, file);
   const immutableAssetUrls = new Set(nestedBuild.files
-    .filter(file => file.name.endsWith(".png") || file.name.endsWith(".svg") || file.name.endsWith(".woff2"))
+    .filter(file => file.name !== "greenhouse.svg" && (file.name.endsWith(".png") || file.name.endsWith(".svg") || file.name.endsWith(".woff2")))
     .map(file => `/app/${file.name}`));
   function hostResponse(path: string): Response {
     if (path === "/app/" || path === "/app/index.html") {
@@ -168,8 +172,9 @@ try {
       throw new Error(`unknown mutable path was not revalidated: ${path}`);
     }
   }
-  if (!cssAssetResolves) console.log(`Known Oven CSS asset limitation: ${cssAssetPath} is referenced but not present in nested build output.`);
-  console.log("Oven app asset preset fixture passed (PNG/SVG/WOFF2 imports; root/nested paths; repeat/change hashes; explicit cache allowlist; mutable path checks; CSS reference resolution reported separately).");
+  if (!cssAssetResolves) throw new Error(`app-owned copy did not preserve CSS URL ${cssAssetPath}`);
+  if (immutableAssetUrls.has(cssAssetPath)) throw new Error("copied unhashed CSS asset must not receive immutable caching");
+  console.log("Oven app asset preset fixture passed (PNG/SVG/WOFF2 imports; root/nested paths; repeat/change hashes; explicit cache allowlist; mutable path checks; app-owned CSS asset copy).");
   console.log(`Root JS: ${rootBuild.js.match(/[^"']+\.png/g)?.[0] ?? "emitted"}`);
   console.log(`Nested hashed PNG: ${pngName(nestedBuild)}`);
   console.log(`Changed-byte PNG: ${pngName(changedBuild)}`);

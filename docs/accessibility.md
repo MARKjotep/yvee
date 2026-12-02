@@ -38,6 +38,11 @@ The automated composition coverage dispatches synthetic browser events. It
 does not exercise a physical keyboard with a platform IME or a real browser
 autofill profile, so those behaviors are not claimed as device-tested.
 
+The native form-controls browser fixture also runs axe-core against its form
+before exercising keyboard submission, required-field validation, successful
+controls, and reset behavior. This verifies only that fixture; it is not an
+accessibility audit of consumer forms.
+
 ## Semantic HTML and author responsibilities
 
 Use elements for their built-in meaning and behavior: links for navigation,

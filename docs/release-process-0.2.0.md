@@ -2,8 +2,9 @@
 
 **Status: Candidate process only.** This document replaces the old 1.0 process
 as the active release checklist. It does not authorize a commit, tag, workflow
-dispatch or publication. Yvee 0.2.0 is pre-1.0 and carries no 1.0 stability
-promise.
+dispatch or publication. Yvee 0.2.0 remains pre-1.0 but adopts the
+owner-approved API stability and deprecation policy in the
+[migration guide](build-and-migration.md#compatibility-and-migration).
 
 ## Candidate preparation
 
@@ -21,6 +22,31 @@ promise.
 5. Present the exact source commit, tarball digest, file list, test record,
    provenance status and npm destination/tag to the owner for explicit
    publication approval.
+
+## Protected candidate workflow
+
+`.github/workflows/release-candidate.yml` is a manually dispatched candidate
+check. It accepts a full commit SHA that must match the workflow's selected ref,
+runs the local acceptance gates, creates the `yvee-0.2.0.tgz` package without
+lifecycle scripts, and records the source SHA, tool versions, lockfile digest,
+file list and tarball digest. The tarball is attested in a separate
+`release-candidate` environment job. No npm credential, tag, GitHub Release or
+publish step is present.
+
+Before using the workflow, configure the `release-candidate` environment in
+GitHub settings with the package owner as a required reviewer, prevent
+self-review, and restrict deployment branches to the protected release branch.
+Do not add an npm token to the environment. GitHub environment protection is
+repository configuration and is not established by the workflow file alone.
+GitHub's current [environment protection rules](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments#deployment-protection-rules)
+support required reviewers and branch restrictions; [artifact attestations](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations)
+use narrowly scoped OIDC and `attestations: write` permissions.
+
+Dispatch this workflow only for an explicitly authorized, committed candidate
+and after the environment protection rules are configured. A candidate check
+and provenance attestation do not close the roadmap, lift the publication hold,
+approve the package, or publish it. Publication remains a separate manual
+owner decision after the complete checklist and final artifact review.
 
 ## Manual publication
 
@@ -43,7 +69,16 @@ migrations.
 
 ## Current readiness
 
-The local `0.2.0` pack is a dirty-worktree rehearsal only. Hosted CI on a clean
-candidate, final notes approval, exact artifact approval and publication have
-not occurred. The owner must approve the exact artifact and destination before
-any npm publish operation.
+Current dirty-worktree local evidence passes 501 unit tests/25,272 assertions,
+source and consumer types, the asset graph, packed npm/Bun consumers,
+reproducible pack, docs (84 fences/85 modules), and 439 browser tests with 20
+explicit skips; production smoke passes 6/6. The current 17-file rehearsal
+tarball has SHA-256
+`6a585583c7488997b4ff2bdb7b2a259e90617358c4e013c5288819c313a91a25` and is
+not a release artifact. Hosted CI and a clean pack were verified earlier on
+`5d47e673943bef232b4786858b2e532384eb0f53`, before the current roadmap work.
+No clean current-candidate CI/attestation, final notes approval, exact artifact
+approval or publication has occurred. The owner must approve the exact artifact
+and destination before any npm publish operation. See
+current local gate evidence and the
+active checklist.

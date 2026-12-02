@@ -76,6 +76,49 @@ handled as ordinary objects by that serializer; JSX does not insert them into
 the document as live nodes. `symbol` and `bigint` are outside the declared
 child type.
 
+### Experimental component error boundary
+
+`ErrorBoundary` is experimental. It takes a required lazy `render` callback and
+a `fallback(error, reset)` callback. The boundary wraps its content in a `div`
+marked `data-yv-error-boundary`; that attribute is reserved and cannot be
+overridden. Optional wrapper attributes use the normal component attribute
+contract.
+
+The initial render waits for the callback and promise-valued contexts reachable
+through its returned DOM tree, following promises, arrays, and DOM children.
+Rejections show the fallback. Nested boundaries handle their own errors first.
+The supplied `reset()` reruns `render`; on success it replaces the fallback,
+and on another failure it refreshes the fallback with the new error. Keep
+construction inside `render` so retry can recreate the subtree.
+
+The boundary covers async construction and promise resolution in that returned
+tree. It does not invoke function-valued contexts to inspect their results, and
+it does not catch event handlers, state subscriber failures, or work started
+after the render callback returns. Route error pages and SSR response status
+handling remain independent.
+
+```tsx
+import { ErrorBoundary } from "yvee";
+
+function Profile() {
+  return <p>Profile</p>;
+}
+
+function ProfilePanel() {
+  return (
+    <ErrorBoundary
+      render={() => <Profile />}
+      fallback={(error, reset) => (
+        <section role="alert">
+          <p>Could not load profile: {String(error)}</p>
+          <button on={{ click: () => { void reset(); } }}>Retry</button>
+        </section>
+      )}
+    />
+  );
+}
+```
+
 Classic JSX factories remain supported for existing code. Set
 `"jsx": "react"`, `"jsxFactory": "dom"`, `"jsxFragmentFactory": "frag"`, then
 import the factories with `import { dom, frag } from "yvee"` where JSX is used.
@@ -304,6 +347,15 @@ override body() {
 The window is per document, not per page instance: a second call in the same
 pass already returns `undefined`, matching the module-level `reconciled` flag it
 replaces.
+
+An application can use this in its page `fetch` method to avoid repeating the
+request during the initial client hydration: in the browser, read and validate
+`ssrData()` first, then skip the request when the seed is valid. On the server,
+run the request as usual; client-side navigation has no hydration seed and also
+runs the request. `ssrData<T>()` itself is only a type assertion, and this
+application pattern does not provide a general request cache or deduplication
+guarantee. The focused [SSR data tests](../test/yvee/ssr-data.test.ts) cover the
+consume-once payload and the app-level fetch-skip pattern.
 
 `ServerOptions` supports `id`, `class`, `data`, a per-request `dataFactory`,
 and an optional `maxOutputBytes` limit, for example

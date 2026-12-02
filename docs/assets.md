@@ -2,6 +2,36 @@
 
 Yvee currently consumes assets through ordinary browser URLs. The initial client module is configured by `Yvee({ client })` and `base`; route and region CSS is expressed through the existing head `css`/`elements` configuration. The router stages a new page's head, waits for its linked stylesheets, and then commits it. Keep those explicit head links as the deployment contract. No CSS manifest or new package entrypoint is part of this policy.
 
+### Experimental explicit region preload
+
+An application may explicitly preload one configured lazy region when it has a
+clear user action that makes the destination likely:
+
+```ts
+import { preloadRegion, type Page } from "yvee";
+
+async function warmAnalytics(page: Page, signal: AbortSignal) {
+  await preloadRegion(page, "analytics", { signal });
+}
+```
+
+`preloadRegion` is experimental. It shares the page-lifetime region module
+promise used by navigation and hints only literal `head.css` URLs and
+`head.link` entries whose `rel` includes `stylesheet`. It does not invoke a
+function-valued `head`, render the region, run scripts, fetch app data, or
+change route state, history, or the active head. Each call hints up to eight
+unique stylesheet URLs by default and accepts `maxStyles` up to a hard limit of
+16. An `AbortSignal` stops waiting and prevents hints that have not started;
+native `import()` network transfer itself cannot be cancelled. Preloading is
+always opt-in: Yvee does not scan links or the viewport and does not start
+implicit or app-wide prefetching.
+
+Yvee does not implement automatic intent/viewport prefetching or inspect
+constrained-network settings. Applications that call the helper should choose
+the trigger, avoid sensitive or side-effectful regions, and skip warming when
+their own network policy calls for it. The demo's “Route prefetch” setting is a
+non-persisted placeholder, not an implemented trigger or policy.
+
 ## Optional Oven application asset recipe
 
 This is a copyable, opt-in **application build** recipe for apps that choose
@@ -37,9 +67,30 @@ invalidation guarantee.
 With tested Oven 0.0.5, a file-backed CSS rule such as
 `url("./greenhouse.svg")` is not rewritten to the hashed output path. When the
 same SVG is imported from JavaScript and emitted under its hashed name, the
-unchanged CSS URL can return 404. [T558](../.ai/reports/T558.md) reproduces this
-in a local browser fixture. Do not claim that this preset currently hashes or
-rewrites file-backed CSS URLs; see the [Oven feature request](../.ai/frameworks/oven-feature-asset-preset.md).
+unchanged CSS URL can return 404. T558 recorded the
+original 404 in a local browser fixture. The current fixture uses the app-owned
+copy workaround verified in T678. The app can preserve this URL by copying the
+referenced source file beside the emitted stylesheet, at the path implied by
+the relative CSS URL. For the fixture above, whose stylesheet is emitted at the
+output root, the post-build step is:
+
+```ts
+import { copyFile } from "node:fs/promises";
+import { join } from "node:path";
+
+await copyFile(
+  join(process.cwd(), "src/greenhouse.svg"),
+  join(process.cwd(), "dist/client/greenhouse.svg"),
+);
+```
+
+Serve this copied file at the configured public path (for example,
+`/app/greenhouse.svg`) and keep it revalidated with `no-cache`: it has a stable
+name and is not part of Oven's content-hashed asset set. Repeat the copy for
+each file-backed CSS URL, preserving its path relative to the emitted
+stylesheet. The included fixtures verify this app-owned copy and browser
+decode; they do not verify automatic CSS URL rewriting. Automatic CSS URL
+rewriting is not supported by the tested Oven setup.
 
 Apply cache policy in the application host, not in Oven or Yvee. A host can
 recognize only its emitted hashed asset URLs and use:

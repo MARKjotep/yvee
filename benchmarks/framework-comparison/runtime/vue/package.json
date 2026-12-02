@@ -1,0 +1,9 @@
+{
+  "name": "vue-authoring-fixture",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun run src/server.ts",
+    "verify": "bun run verify.ts"
+  }
+}

@@ -3,7 +3,7 @@ import { State } from "../../src/core/core.core";
 import { YveeClient } from "../../src/yvee/client/runtime";
 import type { RouteHistory } from "../../src/yvee/client/runtime/history";
 import { loadPage, type PageLoad } from "../../src/yvee/client/load-page";
-import { regionCache, renderRegion } from "../../src/yvee/client/regions";
+import { preloadRegion, regionCache, renderRegion } from "../../src/yvee/client/regions";
 import { Page, type RegionCache, type RegionLoader } from "../../src/yvee/pages/page";
 import { toURL, type YveeURL } from "../../src/yvee/routing/path";
 import { RouteBook } from "../../src/yvee/routing/routes";
@@ -257,6 +257,45 @@ describe("region keep-state", () => {
       expect(page.region.value).toBe("settings");
       expect(page.regionContent.value).toBe("Settings");
       expect(regionCache(page, "analytics").get()).toBeUndefined();
+    } finally { h.restore(); }
+  });
+
+  it("does not commit a preloaded region import after a newer region transition", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    let analyticsLoads = 0;
+    class SlowModulePage extends KeepPage {
+      override regions: Record<string, RegionLoader> = {
+        overview: async () => ({ default: () => "Overview" }),
+        analytics: () => {
+          analyticsLoads++;
+          return gate.then(() => ({ default: () => "Analytics" }));
+        },
+        settings: async () => ({ default: () => "Settings" }),
+      };
+    }
+    const page = new SlowModulePage();
+    page.region.value = "overview";
+    page.regionContent.value = await renderRegion(page, "overview");
+    const h = harness(page);
+    try {
+      await h.start();
+
+      const preload = preloadRegion(page, "analytics");
+      await flush();
+      expect(analyticsLoads).toBe(1);
+      h.client.navigate("/page?tab=analytics");
+      await flush();
+      h.client.navigate("/page?tab=settings");
+      await flush();
+      release();
+      await preload;
+      await flush();
+
+      expect(analyticsLoads).toBe(1);
+      expect(page.region.value).toBe("settings");
+      expect(page.regionContent.value).toBe("Settings");
+      expect(h.errors).toHaveLength(0);
     } finally { h.restore(); }
   });
 

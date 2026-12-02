@@ -194,6 +194,66 @@ callback like the function returned from React's `useEffect`.
 work has completed. Keep and call cleanup functions when their owner is
 disposed. A failed commit does not announce a successful load.
 
+## Application-owned async state
+
+Yvee does not impose a query cache or a shared async-resource API. Keep request
+state with the application feature that owns the request. This discriminated
+union gives a consistent way to represent an initial load, a completed value,
+an in-progress refresh that keeps showing the previous value, and either kind
+of failure:
+
+```ts
+import { requestJSON, State } from "yvee";
+
+type AsyncState<T> =
+  | { status: "idle" }
+  | { status: "loading" }
+  | { status: "success"; data: T }
+  | { status: "refreshing"; data: T }
+  | { status: "error"; error: unknown }
+  | { status: "refresh-error"; data: T; error: unknown };
+
+interface Profile {
+  name: string;
+}
+
+const isProfile = (value: unknown): value is Profile =>
+  typeof value === "object" && value !== null && "name" in value
+  && typeof value.name === "string";
+
+const profile = State<AsyncState<Profile>>({ status: "idle" });
+
+async function loadProfile(refresh = false): Promise<void> {
+  const current = profile.value;
+  const previous = current.status === "success" || current.status === "refreshing"
+    || current.status === "refresh-error"
+    ? current.data
+    : undefined;
+
+  profile.value = refresh && previous !== undefined
+    ? { status: "refreshing", data: previous }
+    : { status: "loading" };
+
+  try {
+    const data = await requestJSON("/api/profile", { validate: isProfile });
+    profile.value = { status: "success", data };
+  } catch (error) {
+    profile.value = previous !== undefined
+      ? { status: "refresh-error", data: previous, error }
+      : { status: "error", error };
+  }
+}
+```
+
+An initial failure has no data; a refresh failure keeps the prior value and
+exposes the error separately. Applications can render `refreshing` and
+`refresh-error` without hiding already loaded content. Validate untrusted
+responses before storing them. If requests can overlap, use the cancellation
+and ownership patterns in [request failures and cancellation](data.md#request-failures-and-cancellation)
+so a superseded operation cannot replace newer state. The type is a
+documentation pattern, not a Yvee export; applications can adapt its states to
+their own UI and retention needs.
+
 Hook subscriptions are fixed to the supplied state list. They do not collect
 dependencies from callback reads or clean up subscriptions as conditional
 branches change; `Derived` uses the same declared-source model.

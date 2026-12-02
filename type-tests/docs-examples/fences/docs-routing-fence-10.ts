@@ -1,9 +1,10 @@
 // @docs-example source=docs/routing.md fence=10 part=main
 // @docs-example-body-start
-import type { Guard } from "yvee";
+import { isClient } from "yvee";
 
-const clientOnly: Guard = ({ server }) =>
-  server ? { kind: "stop" } : { kind: "allow" };
+if (isClient) {
+  // Browser-only helpers such as document storage are available.
+}
 // @docs-example-body-end
 
 export {};
