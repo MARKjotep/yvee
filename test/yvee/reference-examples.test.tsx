@@ -12,6 +12,24 @@ const isBook = (value: unknown): value is Book =>
   "title" in value && typeof value.title === "string";
 
 describe("composed reference example", () => {
+  it("executes the getting-started reactive counter example", async () => {
+    const count = State(0);
+    const counter = <button on={{ click: () => count.value++ }}>Clicks: {count}</button>;
+
+    @route("/")
+    class CounterPage extends Page {
+      override body() { return <main>{counter}</main>; }
+    }
+
+    const app = new Yvee({ id: "counter-example-root", history: false });
+    app.register(CounterPage);
+    const renderer = app.server();
+
+    expect(await renderer({ url: "/" })).toContain('Clicks: <div id="counter-example-root-0-2">0</div>');
+    count.value++;
+    expect(await renderer({ url: "/" })).toContain('Clicks: <div id="counter-example-root-0-2">1</div>');
+  });
+
   it("renders the documented getting-started routes and shared shell", async () => {
     @route("/")
     class HomePage extends Page {

@@ -1,1 +1,8 @@
-Solid is not included in the current production matrix. The installed package is `solid-js@2.0.4`; its exports provide a browser runtime but no DOM renderer entry point (`solid-js/web`) or JSX compiler. The repository's installed build tool is Bun 1.4.5, and no Solid compiler/plugin is installed. A hand-written DOM adapter would measure vanilla DOM rather than Solid rendering. Add an approved Solid DOM renderer/compiler build path before measuring this comparator.
+# Solid 2 production comparison
+
+The benchmark uses Solid's official browser renderer and compiler path: `solid-js` plus `@solidjs/web`, compiled by `@solidjs/vite-plugin` through Vite. The comparison build emits separate keyed and unkeyed entries.
+
+- Keyed rows use Solid `<For>` with a stable row ID selector and the runner asserts retained node identity across a swap.
+- Unkeyed rows use `<For keyed={false}>`, which tracks row accessors by current list position. The runner does not assert stable-ID row identity for this case.
+
+The shared harness verifies the same seven list operations and DOM output as the other fixtures. Browser correctness and timing require running `measure.ts` for the selected Playwright engine; the production bundle alone is not measurement evidence.

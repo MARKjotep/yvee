@@ -1,14 +1,21 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { freemem, cpus, platform, release, arch, totalmem } from 'node:os';
-import { chromium } from 'playwright';
+import { chromium, firefox, webkit } from 'playwright';
+
+const browserName = process.env.FRAMEWORK_COMPARISON_BROWSER ?? 'chromium';
+const browserTypes = { chromium, firefox, webkit } as const;
+if (!Object.hasOwn(browserTypes, browserName)) {
+  throw new Error(`Unsupported FRAMEWORK_COMPARISON_BROWSER: ${browserName}. Expected chromium, firefox, or webkit.`);
+}
+const browserType = browserTypes[browserName as keyof typeof browserTypes];
 
 const here = dirname(new URL(import.meta.url).pathname);
 const buildDir = join(here, 'build');
 const manifest = JSON.parse(await readFile(join(buildDir, 'manifest.json'), 'utf8'));
 const byFile = new Map<string, Uint8Array>();
 for (const bundle of manifest.bundles) byFile.set(bundle.file, new Uint8Array(await Bun.file(join(buildDir, bundle.file)).arrayBuffer()));
-const html = (bundle: string) => `<!doctype html><html><head><meta charset="utf-8"><title>Framework comparison fixture</title></head><body><main id="app"></main><script type="module" src="/assets/${bundle}"></script><script>window.addEventListener('load', async () => { window.comparisonApp = await window.mountComparisonApp(document.querySelector('#app'), new URLSearchParams(location.search).get('keyed') === 'true'); window.comparisonReady = true; });</script></body></html>`;
+const html = (bundle: string) => `<!doctype html><html><head><meta charset="utf-8"><title>Framework comparison fixture</title></head><body><main id="app"></main><script type="module" src="/assets/${bundle}"></script><script>window.addEventListener('load', async () => { const query = new URLSearchParams(location.search); window.comparisonApp = await window.mountComparisonApp(document.querySelector('#app'), query.get('keyed') === 'true', query.get('syntheticPositional') === 'true'); window.comparisonReady = true; });</script></body></html>`;
 const server = Bun.serve({
   port: Number(process.env.FRAMEWORK_COMPARISON_PORT ?? 39871),
   fetch(request) {
@@ -27,7 +34,7 @@ const server = Bun.serve({
 });
 
 const freeAtStart = freemem();
-const cases = [
+const cases: { name: string; bundle: string; keyed: boolean; keyedIdentity: boolean; syntheticPositional?: boolean }[] = [
   { name: 'vanilla-unkeyed', bundle: 'vanilla-entry.js', keyed: false, keyedIdentity: false },
   { name: 'preact-unkeyed', bundle: 'preact-entry.js', keyed: false, keyedIdentity: false },
   { name: 'preact-keyed', bundle: 'preact-entry.js', keyed: true, keyedIdentity: true },
@@ -37,7 +44,11 @@ const cases = [
   { name: 'vue-keyed', bundle: 'vue-entry.js', keyed: true, keyedIdentity: true },
   { name: 'svelte-unkeyed', bundle: 'svelte-unkeyed-entry.js', keyed: false, keyedIdentity: false },
   { name: 'svelte-keyed', bundle: 'svelte-keyed-entry.js', keyed: true, keyedIdentity: true },
+  { name: 'solid-unkeyed', bundle: 'solid-unkeyed-entry.js', keyed: false, keyedIdentity: false },
+  { name: 'solid-keyed', bundle: 'solid-keyed-entry.js', keyed: true, keyedIdentity: true },
   { name: 'yvee-keyed', bundle: 'yvee-entry.js', keyed: true, keyedIdentity: true },
+  { name: 'yvee-synthetic-positional', bundle: 'yvee-entry.js', keyed: true, keyedIdentity: false, syntheticPositional: true },
+  { name: 'yvee-unkeyed', bundle: 'yvee-unkeyed-entry.js', keyed: false, keyedIdentity: false },
 ];
 const results: Record<string, unknown>[] = [];
 const sorted = (values: number[]) => [...values].sort((a, b) => a - b);
@@ -48,15 +59,18 @@ const summary = (rawMs: number[]) => {
 };
 
 let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
+let browserVersion: string | undefined;
 try {
-  browser = await chromium.launch({ headless: true });
+  browser = await browserType.launch({ headless: true });
+  browserVersion = browser.version();
   for (const fixture of cases) {
     const page = await browser.newPage();
-    await page.goto(`${server.url}fixture/${fixture.bundle}?keyed=${fixture.keyed}`);
+    await page.goto(`${server.url}fixture/${fixture.bundle}?keyed=${fixture.keyed}&syntheticPositional=${fixture.syntheticPositional === true}`);
     await page.waitForFunction(() => window.comparisonReady === true);
-    const report = await page.evaluate(async ({ fixtureName, keyedIdentity }) => {
+    const report = await page.evaluate(async ({ fixtureName, keyedIdentity, syntheticPositional }) => {
       const app = window.comparisonApp!;
       const operations = Object.fromEntries(['create', 'update', 'select', 'swap', 'append', 'remove', 'clear'].map(name => [name, { apiMs: [] as number[], elapsedThroughFrameMs: [] as number[] }]));
+      let positionalSwapRetainedNodesVerified = !syntheticPositional;
       const frames = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
       const rowsFor = (size: number) => Array.from({ length: size }, (_, id) => ({ id, label: `row-${id}` }));
       const apply = async (name: string, rows: { id: number; label: string; selected?: boolean }[]) => {
@@ -93,12 +107,17 @@ try {
         const left = 1;
         const right = size - 2;
         const before = document.querySelector(`[data-row="${left}"]`);
+        const beforeLeftPosition = assertRows(size)[left];
+        const beforeRightPosition = assertRows(size)[right];
         const swapped = selected.slice(); [swapped[left], swapped[right]] = [swapped[right]!, swapped[left]!];
         await apply('swap', swapped);
         const swappedNodes = assertRows(size);
         if (swappedNodes[left]?.getAttribute('data-row') !== String(right) || swappedNodes[right]?.getAttribute('data-row') !== String(left)) throw Error(`${fixtureName}: swap order mismatch`);
         const identityPreserved = document.querySelector(`[data-row="${left}"]`) === before;
         if (keyedIdentity && !identityPreserved) throw Error(`${fixtureName}: keyed swap did not preserve row node identity`);
+        const positionalIdentityPreserved = swappedNodes[left] === beforeLeftPosition && swappedNodes[right] === beforeRightPosition;
+        if (syntheticPositional && !positionalIdentityPreserved) throw Error(`${fixtureName}: positional swap did not retain nodes at their list positions`);
+        if (syntheticPositional) positionalSwapRetainedNodesVerified = true;
 
         const appended = swapped.concat({ id: size, label: `row-${size}` });
         await apply('append', appended);
@@ -122,12 +141,12 @@ try {
         return { medianMs: at(.5), iqrMs: at(.75) - at(.25), rawMs: values };
       };
       return {
-        name: fixtureName, rows: 1_000, warmupRunsPerOperation: 2, measuredSamples: 7,
+        name: fixtureName, ...(syntheticPositional ? { syntheticPositional: true } : {}), rows: 1_000, warmupRunsPerOperation: 2, measuredSamples: 7,
         timing: Object.fromEntries(Object.entries(operations).map(([name, times]) => [name, { api: summarize(times.apiMs), elapsedFromApiStartThroughNextFrame: summarize(times.elapsedThroughFrameMs) }])),
-        correctness: { createUpdate: true, oneSelectedRow: true, swapOrder: true, keyedSwapRetainedNode: keyedIdentity, appendRemove: true, clear: true },
+        correctness: { createUpdate: true, oneSelectedRow: true, swapOrder: true, keyedSwapRetainedNode: keyedIdentity, ...(syntheticPositional ? { positionalSwapRetainedNodes: positionalSwapRetainedNodesVerified } : {}), appendRemove: true, clear: true },
         methodology: 'Each operation is warmed up twice with a 500-row sequence. Each measured sample records synchronous setRows API duration and total elapsed time from before setRows through the next animation frame; assertions check committed DOM. Seven measured samples. The total includes API call plus scheduling/rendering through a frame and is noisy.',
       };
-    }, { fixtureName: fixture.name, keyedIdentity: fixture.keyedIdentity });
+    }, { fixtureName: fixture.name, keyedIdentity: fixture.keyedIdentity, syntheticPositional: fixture.syntheticPositional === true });
     results.push(report);
     await page.close();
   }
@@ -138,15 +157,25 @@ try {
 
 const firstCpu = cpus()[0];
 const raw = {
-  schema: 'yvee-framework-comparison-browser-v1', generatedAt: new Date().toISOString(),
-  environment: { runtime: `Bun ${process.versions.bun}`, browser: 'Chromium', browserVersion: browser?.version(), os: `${platform()} ${release()}`, architecture: arch(), cpu: firstCpu ? `${firstCpu.model} (${cpus().length} logical CPUs)` : 'unknown', totalMemoryBytes: totalmem(), freeMemoryBytesAtStart: freeAtStart, headless: true },
+  schema: `yvee-framework-comparison-${browserName}-v1`, generatedAt: new Date().toISOString(),
+  environment: { runtime: `Bun ${process.versions.bun}`, browser: browserName, browserVersion, os: `${platform()} ${release()}`, architecture: arch(), cpu: firstCpu ? `${firstCpu.model} (${cpus().length} logical CPUs)` : 'unknown', totalMemoryBytes: totalmem(), freeMemoryBytesAtStart: freeAtStart, headless: true },
   buildManifest: manifest, fixtures: results,
-  exclusions: ['Solid: see src/solid-blocked.md.', 'Yvee has a keyed-only fixture using its actual keyed() descriptor and mountRoot() API; no unkeyed variant is claimed.'],
+  exclusions: ['Solid is included through separate keyed and unkeyed production fixtures: keyed rows use stable row IDs, while For keyed=false uses positional item identity.', 'Yvee keyed uses its actual keyed() descriptor and mountRoot() API. Yvee unkeyed updates an ordinary State-bound JSX child array and does not assert stable-ID row identity. The separate synthetic positional fixture derives keys from current list positions; it is not a native unkeyed Yvee list API.'],
 };
-const filename = `raw-${new Date().toISOString().replaceAll(':', '-')}.json`;
-await writeFile(join(here, filename), `${JSON.stringify(raw, null, 2)}\n`);
+const timestamp = new Date().toISOString().replaceAll(':', '-');
+let filename = `raw-${browserName}-${timestamp}.json`;
+let collision = 1;
+while (true) {
+  try {
+    await writeFile(join(here, filename), `${JSON.stringify(raw, null, 2)}\n`, { flag: 'wx' });
+    break;
+  } catch (error) {
+    if (!(error instanceof Error) || !('code' in error) || error.code !== 'EEXIST') throw error;
+    filename = `raw-${browserName}-${timestamp}-${collision++}.json`;
+  }
+}
 console.log(JSON.stringify({ file: filename, environment: raw.environment, fixtures: results.map(result => (result as { name: string }).name) }, null, 2));
 
 declare global {
-  interface Window { mountComparisonApp: (root: HTMLElement, keyed: boolean) => { setRows(rows: { id: number; label: string; selected?: boolean }[]): void; dispose(): void } | Promise<{ setRows(rows: { id: number; label: string; selected?: boolean }[]): void; dispose(): void }>; comparisonApp?: { setRows(rows: { id: number; label: string; selected?: boolean }[]): void; dispose(): void }; comparisonReady?: boolean }
+  interface Window { mountComparisonApp: (root: HTMLElement, keyed: boolean, syntheticPositional?: boolean) => { setRows(rows: { id: number; label: string; selected?: boolean }[]): void; dispose(): void } | Promise<{ setRows(rows: { id: number; label: string; selected?: boolean }[]): void; dispose(): void }>; comparisonApp?: { setRows(rows: { id: number; label: string; selected?: boolean }[]): void; dispose(): void }; comparisonReady?: boolean }
 }
