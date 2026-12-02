@@ -19,8 +19,11 @@ declare global {
 
 const measuredRepetitions = 3;
 const seed = 0x41c64e6d;
+// Hosted CI checks correctness at 1k. Controlled runs also measure 10k.
+const smokeOnly = process.env.YVEE_PERFORMANCE_SMOKE === '1';
+const sizes = smokeOnly ? [1_000] : [1_000, 10_000];
 
-test('records keyed Yvee list workloads at 1k and 10k rows', async ({ page, browserName, browser }, testInfo) => {
+test(`records keyed Yvee list workloads at ${smokeOnly ? '1k' : '1k and 10k'} rows`, async ({ page, browserName, browser }, testInfo) => {
   test.setTimeout(120_000);
   await page.goto('/keyed');
   await expect(page.locator('html')).toHaveAttribute('data-ready', 'yes');
@@ -32,7 +35,7 @@ test('records keyed Yvee list workloads at 1k and 10k rows', async ({ page, brow
   });
 
   const workloads: unknown[] = [];
-  for (const size of [1_000, 10_000]) {
+  for (const size of sizes) {
     const result = await page.evaluate(async ({ size, measuredRepetitions, seed }) => {
       const fixture = window.__keyedFixture;
       const assert = (condition: boolean, message: string) => { if (!condition) throw new Error(message); };

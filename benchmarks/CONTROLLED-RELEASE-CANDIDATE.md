@@ -72,7 +72,7 @@ Keep generated evidence separate from these input fingerprints. Do not remove or
 
 ## Run order and diagnostics
 
-For every pass below, capture the complete command output to a uniquely named file in `$EVIDENCE`. `measure-production-app-graph.ts` and `measure-ssr.ts` print JSON to stdout and do not write result files. Playwright prints its test summary and benchmark JSON to stdout; redirect both stdout and stderr. The focused browser command runs the two requested specs across the configured Chromium, Firefox, and WebKit projects, one worker at a time. The existing config starts its fixture and Bun demo servers.
+For every pass below, capture the complete command output to a uniquely named file in `$EVIDENCE`. `measure-production-app-graph.ts` and `measure-ssr.ts` print JSON to stdout and do not write result files. Playwright prints its test summary and benchmark JSON to stdout. Redirect both stdout and stderr. The focused browser command runs the two specs across Chromium, Firefox, and WebKit, one worker at a time. The existing config starts its fixture and Bun demo servers. Use `YVEE_PERFORMANCE_SMOKE=0` for the full 1k and 10k workloads. Hosted CI uses `YVEE_PERFORMANCE_SMOKE=1` to exercise all keyed operations at 1k on its shared runner.
 
 Run the **same diagnostic set** at each named step:
 
@@ -87,7 +87,7 @@ git rev-parse HEAD > "$EVIDENCE/$PASS/sha.txt"
 bun run scripts/measure-production-app-graph.ts > "$EVIDENCE/$PASS/graph-1.json"
 bun run scripts/measure-production-app-graph.ts > "$EVIDENCE/$PASS/graph-2.json"
 bun run scripts/measure-ssr.ts > "$EVIDENCE/$PASS/ssr.json"
-bun run test:browser -- --workers=1 browser/keyed-benchmarks.spec.ts browser/reactive-benchmarks.spec.ts > "$EVIDENCE/$PASS/keyed-reactive-playwright.log" 2>&1
+YVEE_PERFORMANCE_SMOKE=0 bun run test:browser -- --workers=1 browser/keyed-benchmarks.spec.ts browser/reactive-benchmarks.spec.ts > "$EVIDENCE/$PASS/keyed-reactive-playwright.log" 2>&1
 date -u +%Y-%m-%dT%H:%M:%SZ > "$EVIDENCE/$PASS/end.txt"
 ```
 
