@@ -43,7 +43,7 @@ package root; treat it as internal.
 | Export | Description |
 | --- | --- |
 | `Guard<TApp,TPage,TData>` | Sync or async route decision callback. It can allow, stop or redirect based on the supplied context. |
-| `GuardContext<TApp,TPage,TData>` | Per-transition app, page, URL, readonly string params, data and abort signal. |
+| `GuardContext<TApp,TPage,TData>` | Per-transition app, page, URL, readonly string params, data and abort signal. Generic data types describe values supplied by the application; they do not validate runtime data. |
 | `GuardResult` | `allow`, `stop`, `redirect` with optional replace behavior, or `void` to continue. |
 | `GuardApp<TData>` | Minimal app shape with data and reactive URL for guard typing. |
 | `GuardFactory<Args,Context>` | Typed factory for producing reusable guards from configuration. |
@@ -52,7 +52,7 @@ package root; treat it as internal.
 | `requireGuard(predicate, fallback)` | Allows when a boolean predicate passes; otherwise returns a stop or configured/context-derived redirect. |
 | `allGuards(...guards)` | Runs guards sequentially and returns the first stop/redirect decision. Checks cancellation around each guard. |
 | `whenGuard(predicate, guard)` | Runs a guard only when its condition passes. |
-| `paramsGuard(validators, fallback)` | Requires each named route parameter to exist and pass its sync/async validator before page fetch. |
+| `paramsGuard(validators, fallback)` | Requires each named route parameter string to exist and pass its sync/async validator before page fetch; it accepts or rejects and does not parse or transform params. |
 | `ContextGuard<Context>` | Guard function type for a chosen context shape. |
 | `GuardPredicate<Context>` | Sync or async predicate used by conditional guard helpers. |
 | `GuardFallback<Context>` | Stop/redirect result or a callback that derives one from guard context. |
@@ -66,7 +66,8 @@ in [guard-design.md](guard-design.md).
 
 | Export | Description |
 | --- | --- |
-| `ServerOptions<TData>` | SSR app options including document root metadata, data defaults and a per-request `dataFactory`. |
+| `ServerOptions<TData>` | SSR app options including document root metadata, data defaults, a per-request `dataFactory`, and an optional inclusive `maxOutputBytes` limit for uncompressed UTF-8 document output. |
+| `ServerOutputLimitError` | Error exported from `yvee` and `yvee/server` when a bounded SSR render exceeds `maxOutputBytes`; it exposes the configured limit. |
 | `ServerRequest<TData>` | One render request: URL, optional data/error, CSP nonce and abort signal. |
 | `ServerStatusResult` | `{ html, status, reason? }` returned by `ServerRenderer.withStatus()`. `reason` is `"guard-stop"` only when a guard stopped the page and the 403 error result was rendered. |
 | `ServerDataContext<TData>` | Request data-factory input with normalized signal and `onDispose` registration. |
@@ -143,14 +144,17 @@ internal helper and is not a supported package export.
 | `StorageWatchOptions` | Abort signal or disposal scope for a storage-event listener. |
 | `IndexedDatabase.open(name, version, schemas, options)` | Opens/upgrades a browser IndexedDB database and returns repositories for registered schema objects. Call `close()` to release the connection. |
 | `OpenOptions` | IndexedDB factory override, blocked-upgrade callback and synchronous upgrade transaction callback. |
-| `Schema<T>` | Typed object-store schema with one primary column, validation defaults and index declarations. |
+| `Schema<T>` | Typed object-store schema with one primary column, write-time validation defaults and index declarations. IndexedDB reads trust records already stored and do not revalidate them. |
 | `Column` / `ColumnType` | IndexedDB field definition and its supported value-type name. |
 | `t` | Column builders: text, safe integer, finite number, boolean, timestamp, structured-clone JSON and generated serial key. |
-| `DbRepository<T>` | Async store operations: insert/put/find/findAll/index query/count/update/delete/clear. Each operation uses its own transaction. |
+| `DbRepository<T>` | Async store operations: insert/put/find/findAll/index query/count/update/delete/clear. Each operation uses its own transaction; read results are typed as `T` without revalidation. |
 | `requestJSON<T>(input, options)` | Fetches and parses JSON, checks HTTP status, validates through a caller type predicate, forwards cancellation and supports bounded safe-method retries. |
 | `JSONRequestOptions<T>` | Fetch options plus required validator and optional retry policy/custom fetch implementation. |
 | `RequestRetry` | Additional-attempt count and fixed retry delay for eligible idempotent methods. |
 | `HTTPError` | Error carrying the non-success `Response` from `requestJSON`. |
+| `requestForm<T>(url, options)` | Submits a JSON or `FormData` body and resolves to a success/error result without throwing. Optional `validate` checks parsed success JSON; without it `T` is a caller assertion. |
+| `FormRequestOptions<T>` | Request body/data, optional type guard, CSRF, fetch override and standard request options. |
+| `FormResult<T>` | Non-throwing form result with status, optional typed success data and optional error text. |
 | `SocketHub` | App-owned WebSocket route loader, reconnect policy, unload and close-all manager. |
 | `SocketController` | Base route controller with lifecycle callbacks, JSON sending and typed/validated message handling. |
 | `SocketLoadOptions` | Socket abort signal and optional bounded reconnect policy. |
@@ -198,7 +202,7 @@ both entries.
 | `renderDom(value, idm?)` | Converts a DOM tree into markup plus deferred browser binding instructions. |
 | `RenderedDOM` / `renderedDom` | Markup, binding instructions and optional root ID returned from rendering. Lowercase alias is retained for compatibility. |
 | `$<Element>(selector, parent?)` | Queries one element and wraps it in `Elem`; returns undefined when no match or when no document exists. It also wraps an existing element directly. |
-| `Elem<Element>` | Chainable browser element wrapper for class, event, content, query, animation and attribute/property operations. `insert().HTML()` and raw property APIs require trusted input. |
+| `Elem<Element>` | Chainable browser element wrapper for class, event, content, query, animation and attribute/property operations. Its `.value` getter and setter access the live DOM property; JSX and reactive `value` attributes update the HTML attribute/default instead. `insert().sanitizedHTML(source, callback)` inserts a sanitizer-produced `DocumentFragment` directly; the application owns the sanitizer and policy. `insert().unsafeHTML()` inserts trusted raw markup, and deprecated `insert().HTML()` is its compatibility alias. Raw property APIs also require trusted input. |
 | `Elements` / `TagNames` | Union types of supported HTML/SVG element instances and tag names. |
 | `_$<Element>` / `$_<Element>` | Optional and required `Elem` wrapper aliases. |
 | `Toggled(condition, value, otherwise?)` | Returns one of two values according to a boolean condition. |

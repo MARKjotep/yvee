@@ -1,0 +1,62 @@
+{
+  "schema": "yvee-framework-comparison-build-v1",
+  "generatedAt": "2026-12-02T07:01:44.258Z",
+  "build": {
+    "runtime": "Bun 1.4.5",
+    "target": "browser",
+    "minified": true,
+    "sourcemaps": false,
+    "splitting": false,
+    "externalDependencies": false,
+    "nodeEnv": "production"
+  },
+  "frameworks": {
+    "preact": "11.2.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "vue": "3.5.46",
+    "svelte": "5.59.2",
+    "yvee": "0.1.7"
+  },
+  "bundles": [
+    {
+      "name": "vanilla-entry",
+      "file": "vanilla-entry.js",
+      "bytes": 378
+    },
+    {
+      "name": "preact-entry",
+      "file": "preact-entry.js",
+      "bytes": 13358
+    },
+    {
+      "name": "react-entry",
+      "file": "react-entry.js",
+      "bytes": 212300
+    },
+    {
+      "name": "vue-entry",
+      "file": "vue-entry.js",
+      "bytes": 68817
+    },
+    {
+      "name": "yvee-entry",
+      "file": "yvee-entry.js",
+      "bytes": 34754
+    },
+    {
+      "name": "svelte-keyed-entry",
+      "file": "svelte-keyed-entry.js",
+      "bytes": 65101
+    },
+    {
+      "name": "svelte-unkeyed-entry",
+      "file": "svelte-unkeyed-entry.js",
+      "bytes": 65094
+    }
+  ],
+  "limitations": [
+    "Solid omitted; see src/solid-blocked.md.",
+    "Yvee exposes keyed list rendering through its actual keyed() descriptor; no unkeyed variant is claimed."
+  ]
+}

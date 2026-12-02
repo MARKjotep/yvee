@@ -23,6 +23,14 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./browser": {
+      "types": "./dist/browser.d.ts",
+      "default": "./dist/browser.js"
+    },
+    "./server": {
+      "types": "./dist/server.d.ts",
+      "default": "./dist/server.js"
+    },
     "./jsx-runtime": {
       "types": "./dist/index.d.ts",
       "default": "./dist/jsx-runtime.js"
@@ -56,13 +64,21 @@
   "homepage": "https://github.com/MARKjotep/yvee#readme",
   "dependencies": {},
   "devDependencies": {
-    "@xyrah/u": "^0.0.2",
-    "@xyrah/oven": "^0.0.3",
     "@axe-core/playwright": "^4.14.1",
-    "@playwright/test": "^1.65.1",
+    "@fontsource/roboto": "^5.3.0",
+    "@playwright/test": "^1.65.2",
     "@types/bun": "^1.4.5",
+    "@xyrah/oven": "^0.0.5",
+    "@xyrah/u": "^0.0.2",
+    "dompurify": "3.5.0",
     "fake-indexeddb": "^6.2.8",
-    "typescript": "5.9.3"
+    "preact": "^11.2.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "solid-js": "^2.0.4",
+    "svelte": "^5.59.2",
+    "typescript": "5.9.3",
+    "vue": "^3.5.46"
   },
   "peerDependencies": {},
   "directories": {

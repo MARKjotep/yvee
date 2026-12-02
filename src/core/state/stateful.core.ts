@@ -35,7 +35,7 @@ export class StateFeedbackError extends Error {
 export { StateHook, StateEffect, StateLoaded, loaded, hook };
 export type { StateHookOptions } from "./hook.stateful.core";
 
-export type statefulValue<T extends any[]> = {
+export type statefulValue<T extends unknown[]> = {
   [K in keyof T]: T[K] extends IStateful<infer U> ? U : T[K];
 };
 
@@ -49,6 +49,7 @@ export class Stateful<T> extends EventTarget {
   private hooks: Mapper<string, (update: StateUpdate) => unknown> = new Mapper();
   private loads: hookM<any> = new Mapper();
   private states: Mapper<string, Mapper<string, (this: Elements, value: T, update: StateUpdate) => unknown>> = new Mapper();
+  private scopedStates = new Map<object, { element: Elements; owner: object; callback: (this: Elements, value: T, update: StateUpdate) => unknown }>();
   protected _value: T;
   private listening = false;
   private controller = new AbortController();
@@ -117,8 +118,8 @@ export class Stateful<T> extends EventTarget {
     this.dispatchEvent(event);
     try {
       if (this.options.onError) this.options.onError(error);
-      else if (!event.defaultPrevented) console.error("Yvee state update failed", error);
-    } catch (reportError) { console.error("Yvee state error handler failed", reportError); }
+      else if (!event.defaultPrevented) console.error("Yvee state update failed");
+    } catch { console.error("Yvee state error handler failed"); }
   }
 
   private async update(value: T, update: StateUpdate) {
@@ -140,6 +141,11 @@ export class Stateful<T> extends EventTarget {
         if (!owned()) continue;
         await attempt(() => binding.call(element, value, { signal: update.signal, isCurrent: owned }));
       }
+    }
+    for (const [key, binding] of [...this.scopedStates]) {
+      if (!update.isCurrent()) return;
+      const owned = () => update.isCurrent() && this.scopedStates.get(key) === binding && binding.owner === key && binding.element.isConnected;
+      if (owned()) await attempt(() => binding.callback.call(binding.element, value, { signal: update.signal, isCurrent: owned }));
     }
     if (!update.isCurrent()) return;
     if (!errors.length) {
@@ -175,17 +181,22 @@ export class Stateful<T> extends EventTarget {
         });
         this.pending.add(job);
       };
-      const abort = () => this.end?.();
+      let end: () => void;
+      const abort = () => end();
       this.options.signal?.addEventListener("abort", abort, { once: true });
       this.addEventListener("updated", handler, this.options);
       this.listening = true;
-      this.end = () => {
+      end = () => {
+        if (this.end !== end) return;
+        const controller = this.controller;
         this.removeEventListener("updated", handler, this.options);
         this.options.signal?.removeEventListener("abort", abort);
-        this.controller.abort();
+        this.controller = new AbortController();
         this.listening = false;
         this.end = undefined;
+        controller.abort();
       };
+      this.end = end;
     }
     return this.end!;
   }
@@ -196,7 +207,7 @@ export class Stateful<T> extends EventTarget {
     }
   }
   private stopListeningWhenUnused() {
-    if (!this.states.size && !this.hooks.size && !this.loads.size) this.end?.();
+    if (!this.states.size && !this.scopedStates.size && !this.hooks.size && !this.loads.size) this.end?.();
   }
   call<Q>(callback: (this: Elements, arg: T, update: StateUpdate) => Q, entry: string) {
     return async (id: string) => {
@@ -210,6 +221,16 @@ export class Stateful<T> extends EventTarget {
       };
     };
   }
+  /** Subscribe a binding to a captured element and owner token, without ID lookup. */
+  callScoped<Q>(element: Elements, owner: object, callback: (this: Elements, value: T, update: StateUpdate) => Q) {
+    const binding = { element, owner, callback };
+    this.scopedStates.set(owner, binding);
+    this.listen();
+    return () => {
+      if (this.scopedStates.get(owner) === binding) this.scopedStates.delete(owner);
+      this.stopListeningWhenUnused();
+    };
+  }
   hook(callback: (update: StateUpdate) => unknown) {
     return async (id: string) => {
       this.hooks.set(id, callback);
@@ -220,7 +241,7 @@ export class Stateful<T> extends EventTarget {
       };
     };
   }
-  loaded<T extends any[]>(callback: hookFN<T>) {
+  loaded<T extends unknown[]>(callback: hookFN<T>) {
     return (id: string) => {
       this.loads.set(id, callback);
       this.listen();
@@ -267,7 +288,16 @@ export class RecStateful<T extends {}> extends Stateful<T> {
   set<X extends keyof T>(t: X, value: T[X]): void {
     const cval = this._value[t];
     if (!Object.hasOwn(this._value, t) || !Object.is(cval, value)) {
-      this._value[t] = value;
+      if (t === "__proto__") {
+        Object.defineProperty(this._value, t, {
+          value,
+          writable: true,
+          enumerable: true,
+          configurable: true,
+        });
+      } else {
+        this._value[t] = value;
+      }
       this.dispatch();
     }
   }

@@ -208,7 +208,7 @@ it('releases every request subscription across overlapping successful and failed
     override async body() {
       await gate();
       if (this.params.result === 'fail') throw new Error('deliberate render failure');
-      return <p>{this.data.user}</p>;
+      return <p>{String(this.data.user)}</p>;
     }
   }
   class BrokenErrorPage extends Page { override body(): never { throw new Error('error view failed'); } }

@@ -1,4 +1,4 @@
-import type { EAttr } from "./base.attr.dom";
+import type { IntrinsicAttr } from "./base.attr.dom";
 import type {
   aAttr,
   areaAttr,
@@ -52,37 +52,37 @@ export interface ElementAttributes {
   meta: metaAttr;
 
   // Basic ----------------------------------
-  p: EAttr;
-  br: EAttr;
-  hr: EAttr;
-  h: EAttr;
-  cmnt: EAttr;
-  root: EAttr;
+  p: IntrinsicAttr;
+  br: IntrinsicAttr;
+  hr: IntrinsicAttr;
+  h: IntrinsicAttr;
+  cmnt: IntrinsicAttr;
+  root: IntrinsicAttr;
 
   // Styles and Semantics ----------------------------------
-  div: EAttr;
-  span: EAttr;
-  header: EAttr;
-  hgroup: EAttr;
-  footer: EAttr;
-  main: EAttr;
-  section: EAttr;
-  search: EAttr;
-  article: EAttr;
-  aside: EAttr;
+  div: IntrinsicAttr;
+  span: IntrinsicAttr;
+  header: IntrinsicAttr;
+  hgroup: IntrinsicAttr;
+  footer: IntrinsicAttr;
+  main: IntrinsicAttr;
+  section: IntrinsicAttr;
+  search: IntrinsicAttr;
+  article: IntrinsicAttr;
+  aside: IntrinsicAttr;
   details: detailsAttr;
   dialog: dialogAttr;
-  summary: EAttr;
+  summary: IntrinsicAttr;
   data: dataAttr;
   // Programming ----------------------------------
-  noscript: EAttr;
+  noscript: IntrinsicAttr;
   object: objectAttr;
   param: paramAttr;
   script: scriptAttr;
   output: outputAttr;
   // Links ----------------------------------
   a: aAttr;
-  nav: EAttr;
+  nav: IntrinsicAttr;
   style: styleAttr;
   // Audio / Video ----------------------------------
   audio: audioAttr;
@@ -94,9 +94,9 @@ export interface ElementAttributes {
   map: mapAttr;
   area: areaAttr;
   canvas: canvasAttr;
-  figcaption: EAttr;
-  figure: EAttr;
-  picture: EAttr;
+  figcaption: IntrinsicAttr;
+  figure: IntrinsicAttr;
+  picture: IntrinsicAttr;
   // IFrame ----------------------------------
   iframe: iframeAttr;
   // Forms and Input ----------------------------------
@@ -109,64 +109,64 @@ export interface ElementAttributes {
   option: optionAttr;
   label: labelAttr;
   fieldset: fieldsetAttr;
-  legend: EAttr;
-  datalist: EAttr;
+  legend: IntrinsicAttr;
+  datalist: IntrinsicAttr;
   // Tables ----------------------------------
-  table: EAttr;
-  caption: EAttr;
+  table: IntrinsicAttr;
+  caption: IntrinsicAttr;
   th: thAttr;
-  tr: EAttr;
+  tr: IntrinsicAttr;
   td: tdAttr;
-  thead: EAttr;
-  tbody: EAttr;
-  tfoot: EAttr;
+  thead: IntrinsicAttr;
+  tbody: IntrinsicAttr;
+  tfoot: IntrinsicAttr;
   col: colAttr;
   colgroup: colgroupAttr;
   // Formatting ----------------------------------
 
-  b: EAttr;
-  i: EAttr;
+  b: IntrinsicAttr;
+  i: IntrinsicAttr;
   q: qAttr;
-  s: EAttr;
-  u: EAttr;
-  em: EAttr;
-  rp: EAttr;
+  s: IntrinsicAttr;
+  u: IntrinsicAttr;
+  em: IntrinsicAttr;
+  rp: IntrinsicAttr;
   del: delAttr;
-  dfn: EAttr;
+  dfn: IntrinsicAttr;
   ins: insAttr;
-  kbd: EAttr;
-  pre: EAttr;
-  sub: EAttr;
-  sup: EAttr;
-  var: EAttr;
-  wbr: EAttr;
-  cite: EAttr;
+  kbd: IntrinsicAttr;
+  pre: IntrinsicAttr;
+  sub: IntrinsicAttr;
+  sup: IntrinsicAttr;
+  var: IntrinsicAttr;
+  wbr: IntrinsicAttr;
+  cite: IntrinsicAttr;
   time: timeAttr;
-  abbr: EAttr;
-  code: EAttr;
-  mark: EAttr;
-  samp: EAttr;
+  abbr: IntrinsicAttr;
+  code: IntrinsicAttr;
+  mark: IntrinsicAttr;
+  samp: IntrinsicAttr;
   meter: meterAttr;
-  small: EAttr;
-  strong: EAttr;
-  address: EAttr;
+  small: IntrinsicAttr;
+  strong: IntrinsicAttr;
+  address: IntrinsicAttr;
   progress: progressAttr;
-  template: EAttr;
+  template: IntrinsicAttr;
   blockquote: blockquoteAttr;
   // List ----------------------------------
   menu: menuAttr;
-  ul: EAttr;
+  ul: IntrinsicAttr;
   ol: olAttr;
   li: liAttr;
-  dl: EAttr;
-  dt: EAttr;
-  dd: EAttr;
+  dl: IntrinsicAttr;
+  dt: IntrinsicAttr;
+  dd: IntrinsicAttr;
 
-  h1: EAttr;
-  h2: EAttr;
-  h3: EAttr;
-  h4: EAttr;
-  h5: EAttr;
-  h6: EAttr;
+  h1: IntrinsicAttr;
+  h2: IntrinsicAttr;
+  h3: IntrinsicAttr;
+  h4: IntrinsicAttr;
+  h5: IntrinsicAttr;
+  h6: IntrinsicAttr;
 }
 

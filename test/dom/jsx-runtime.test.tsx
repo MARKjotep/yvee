@@ -60,4 +60,26 @@ describe("automatic JSX runtime", () => {
 
     expect(rendered.ctx).toBe('<span title="only">single</span>');
   });
+
+  it("preserves the existing child value grammar and serialization", async () => {
+    const nested: DOMContext = [["a", ["b", null]], "c"];
+
+    const rendered = await renderDom(
+      <>
+        <div>{["text", 7, true, false, null, undefined]}</div>
+        <div>{nested}</div>
+        <div>{new Set(["one", "two"])}</div>
+        <div>{{ ok: true, count: 2 }}</div>
+        <div><strong>Yvee DOM child</strong></div>
+      </>,
+    );
+
+    expect(rendered.ctx).toBe(
+      '<div>text7truefalse</div>' +
+        '<div>abc</div>' +
+        '<div>one two</div>' +
+        '<div>{&quot;ok&quot;:true,&quot;count&quot;:2}</div>' +
+        '<div><strong>Yvee DOM child</strong></div>',
+    );
+  });
 });

@@ -1,7 +1,8 @@
 import { spawnSync } from "node:child_process";
-import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import ts from "typescript";
 
 const root = resolve(import.meta.dir, "..");
 const scratch = await mkdtemp(join(tmpdir(), "yvee-packed-consumer-"));
@@ -26,6 +27,152 @@ async function json(path: string, value: unknown): Promise<void> {
   await writeFile(path, `${JSON.stringify(value, null, 2)}\n`);
 }
 
+async function filesBelow(path: string, prefix = ""): Promise<string[]> {
+  const found: string[] = [];
+  for (const item of await readdir(path, { withFileTypes: true })) {
+    const relative = prefix ? `${prefix}/${item.name}` : item.name;
+    if (item.isDirectory()) found.push(...await filesBelow(join(path, item.name), relative));
+    else found.push(relative);
+  }
+  return found.sort();
+}
+
+function moduleSpecifiers(source: string, path: string): string[] {
+  const script = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, path.endsWith(".d.ts") ? ts.ScriptKind.TS : ts.ScriptKind.JS);
+  const found = new Set<string>();
+  const add = (node: ts.Expression | undefined) => {
+    if (node && ts.isStringLiteralLike(node)) found.add(node.text);
+  };
+  const visit = (node: ts.Node) => {
+    if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier) add(node.moduleSpecifier as ts.Expression);
+    if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument) && ts.isStringLiteralLike(node.argument.literal)) found.add(node.argument.literal.text);
+    if (ts.isCallExpression(node) && (node.expression.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(node.expression) && node.expression.text === "require"))) add(node.arguments[0]);
+    ts.forEachChild(node, visit);
+  };
+  visit(script);
+  for (const reference of script.referencedFiles) found.add(reference.fileName);
+  return [...found];
+}
+
+function isSourceAlias(specifier: string): boolean {
+  return specifier.startsWith("@/") || specifier === "src" || specifier.startsWith("src/") || specifier.startsWith("../src/");
+}
+
+function resolveArtifact(all: Set<string>, relative: string, kind: "runtime" | "declaration"): string | undefined {
+  const declarationPeer = relative.replace(/\.(?:mjs|js|cjs)$/, ".d.ts");
+  if (kind === "runtime" && /\.d\.(?:ts|mts|cts)$/.test(relative)) return undefined;
+  const candidates = kind === "runtime"
+    ? [relative, `${relative}.js`, `${relative}.mjs`, `${relative}.cjs`, `${relative}.css`, `${relative}.json`, `${relative}.png`, `${relative}.svg`, `${relative}.woff`, `${relative}.woff2`, `${relative}.wasm`, join(relative, "index.js")]
+    : [/\.(?:mjs|js|cjs)$/.test(relative) ? declarationPeer : undefined, relative.endsWith(".d.ts") || relative.endsWith(".d.mts") || relative.endsWith(".d.cts") ? relative : undefined, `${relative}.d.ts`, `${relative}.d.mts`, `${relative}.d.cts`, join(relative, "index.d.ts")].filter((candidate): candidate is string => candidate !== undefined);
+  return candidates.find(candidate => all.has(candidate));
+}
+
+async function reachableDistFiles(dist: string, roots: string[], kind: "runtime" | "declaration"): Promise<Set<string>> {
+  const all = new Set(await filesBelow(dist));
+  const seen = new Set<string>();
+  const visit = async (relative: string): Promise<void> => {
+    const target = resolveArtifact(all, relative, kind);
+    if (!target) throw new Error(`Unresolved packed ${kind} import ${relative}`);
+    if (seen.has(target)) return;
+    seen.add(target);
+    const source = await readFile(join(dist, target), "utf8");
+    for (const specifier of moduleSpecifiers(source, target)) {
+      if (isSourceAlias(specifier)) throw new Error(`Packed artifact ${target} contains a source alias: ${specifier}`);
+      if (!specifier.startsWith(".")) continue;
+      await visit(join(target, "..", specifier).replaceAll("\\", "/"));
+    }
+  };
+  for (const root of roots) await visit(root);
+  return seen;
+}
+
+function checkGraphNegatives(): void {
+  const comment = moduleSpecifiers('// import "./comment-missing.js";\nconst text = "import(\'./string-missing.js\')";', "fixture.js");
+  if (comment.length) throw new Error(`Comment/string fabricated imports: ${comment.join(", ")}`);
+  for (const source of ['import "@/missing";', 'import("@/missing")', 'import "./peer.js";']) {
+    const specs = moduleSpecifiers(source, "fixture.js");
+    if (!specs.length) throw new Error(`Import scanner missed syntax: ${source}`);
+    if (specs.some(isSourceAlias) !== source.includes("@/")) throw new Error(`Source alias detection failed: ${source}`);
+  }
+  const all = new Set(["entry.js", "entry.d.ts", "peer.d.ts"]);
+  if (resolveArtifact(all, "peer", "runtime")) throw new Error("Runtime resolver accepted a declaration-only peer");
+  if (resolveArtifact(all, "peer.d.ts", "runtime")) throw new Error("Runtime resolver accepted an explicit declaration import");
+  if (resolveArtifact(new Set(["peer.js", "peer.d.ts"]), "peer.js", "declaration") !== "peer.d.ts") throw new Error("Declaration resolver did not select the declaration peer");
+  if (resolveArtifact(new Set(["peer.js"]), "peer.js", "declaration")) throw new Error("Declaration resolver accepted a JavaScript artifact");
+  if (resolveArtifact(new Set(["peer.d.ts"]), "peer.d.ts", "declaration") !== "peer.d.ts") throw new Error("Declaration resolver rejected an explicit declaration import");
+  console.log("Import graph negative checks passed: comments/strings ignored, static/dynamic/side-effect aliases detected, declaration-only runtime peer rejected.");
+}
+
+function sourceMappingUrlReferences(source: string): number {
+  const scanner = ts.createScanner(ts.ScriptTarget.Latest, false, ts.LanguageVariant.Standard, source);
+  let references = 0;
+  while (scanner.scan() !== ts.SyntaxKind.EndOfFileToken) {
+    const token = scanner.getToken();
+    if (token !== ts.SyntaxKind.SingleLineCommentTrivia && token !== ts.SyntaxKind.MultiLineCommentTrivia) continue;
+    if (/^(?:\/\/|\/\*)[#@]\s*sourceMappingURL=/.test(scanner.getTokenText())) references++;
+  }
+  return references;
+}
+
+function cssSourceMappingUrlReferences(source: string): number {
+  let references = 0;
+  let quote: "'" | '"' | undefined;
+  for (let index = 0; index < source.length; index++) {
+    const char = source[index]!;
+    if (quote) {
+      if (char === "\\") index++;
+      else if (char === quote) quote = undefined;
+      continue;
+    }
+    if (char === "'" || char === '"') {
+      quote = char;
+      continue;
+    }
+    if (char !== "/" || source[index + 1] !== "*") continue;
+    const end = source.indexOf("*/", index + 2);
+    const commentEnd = end < 0 ? source.length : end;
+    const comment = source.slice(index, end < 0 ? end : end + 2);
+    if (/^\/\*[\s\S]*?\*\/$/.test(comment) && /^\/\*[#@]\s*sourceMappingURL=/.test(comment)) references++;
+    index = commentEnd + (end < 0 ? 0 : 1);
+  }
+  return references;
+}
+
+function sourceMapGateFailure(mapFiles: string[], referenceCount: number): string | undefined {
+  if (referenceCount === 0 && mapFiles.length === 0) return undefined;
+  return `Packed output contains ${referenceCount} sourceMappingURL references and ${mapFiles.length} .map artifacts${mapFiles.length ? ` (${mapFiles.join(", ")})` : ""}`;
+}
+
+function checkSourceMapAuditNegatives(): void {
+  if (sourceMappingUrlReferences("const text = '//# sourceMappingURL=not-a-comment';")) {
+    throw new Error("Source-map audit counted a sourceMappingURL inside a string");
+  }
+  if (sourceMappingUrlReferences("//# sourceMappingURL=one.map\n/*@ sourceMappingURL=two.map */") !== 2) {
+    throw new Error("Source-map audit did not count each sourceMappingURL reference");
+  }
+  if (sourceMappingUrlReferences("declare const text: '//# sourceMappingURL=not-a-comment';\n//# sourceMappingURL=types.d.ts.map") !== 1) {
+    throw new Error("Declaration source-map audit did not count its comment or ignored a string literal");
+  }
+  if (cssSourceMappingUrlReferences('.icon { content: "/*# sourceMappingURL=not-a-comment */"; }\n/*# sourceMappingURL=styles.css.map */') !== 1) {
+    throw new Error("CSS source-map audit did not count its comment or ignored a string literal");
+  }
+  const syntheticCases: [string[], number][] = [
+    [["index.js.map"], 0],
+    [[], sourceMappingUrlReferences("//# sourceMappingURL=index.js.map")],
+    [[], sourceMappingUrlReferences("//# sourceMappingURL=index.d.ts.map")],
+    [[], cssSourceMappingUrlReferences("/*# sourceMappingURL=index.css.map */")],
+  ];
+  for (const [mapFiles, referenceCount] of syntheticCases) {
+    if (!sourceMapGateFailure(mapFiles, referenceCount)) {
+      throw new Error("Source-map gate accepted a synthetic positive example");
+    }
+  }
+  console.log("Source-map gate checks passed: JS/declaration/CSS references counted; string literals ignored; synthetic .map and sourceMappingURL positives rejected.");
+}
+
+checkGraphNegatives();
+checkSourceMapAuditNegatives();
+
 try {
   await Promise.all([mkdir(build), mkdir(packDir), mkdir(npmConsumer), mkdir(bunConsumer), mkdir(npmCache), mkdir(bunCache)]);
 
@@ -33,7 +180,7 @@ try {
   // of the tracked workspace and the node_modules link provides installed tools.
   for (const path of [
     "package.json", "builder.ts", "tsconfig.json", "tsconfig.build.json",
-    "src", "types", "README.md", "LICENSE", ".npmignore",
+    "src", "README.md", "LICENSE", ".npmignore",
   ]) {
     await cp(join(root, path), join(build, path), { recursive: true });
   }
@@ -44,16 +191,48 @@ try {
     files: Array<{ path: string }>;
   }[];
   const paths = dryRun[0]?.files.map((file) => file.path).sort() ?? [];
-  const expectedPaths = [
-    "LICENSE", "README.md", "dist/assets.d.ts", "dist/index-k6eg1j41.js",
-    "dist/index.d.ts", "dist/index.js", "dist/jsx-runtime.js", "package.json",
-  ].sort();
+  const distFiles = await filesBelow(join(build, "dist"));
+  const javascriptFiles = distFiles.filter((path) => /\.(?:c|m)?js$/.test(path));
+  const declarationFiles = distFiles.filter((path) => /\.d\.(?:ts|mts|cts)$/.test(path));
+  const cssFiles = distFiles.filter((path) => /\.css$/i.test(path));
+  let sourceMapReferenceCount = 0;
+  for (const path of [...javascriptFiles, ...declarationFiles]) {
+    const source = await readFile(join(build, "dist", path), "utf8");
+    sourceMapReferenceCount += sourceMappingUrlReferences(source);
+  }
+  for (const path of cssFiles) {
+    const source = await readFile(join(build, "dist", path), "utf8");
+    sourceMapReferenceCount += cssSourceMappingUrlReferences(source);
+  }
+  const mapFiles = distFiles.filter((path) => /\.map$/.test(path));
+  console.log(`Source-map output audit: ${javascriptFiles.length} JavaScript, ${declarationFiles.length} declaration, and ${cssFiles.length} CSS artifacts scanned; ${sourceMapReferenceCount} sourceMappingURL references; ${mapFiles.length} .map artifacts.`);
+  const sourceMapFailure = sourceMapGateFailure(mapFiles, sourceMapReferenceCount);
+  if (sourceMapFailure) throw new Error(sourceMapFailure);
+  const expectedPaths = ["LICENSE", "README.md", "package.json", ...distFiles.map(path => `dist/${path}`)].sort();
   if (JSON.stringify(paths) !== JSON.stringify(expectedPaths)) {
     throw new Error(`Unexpected package contents. Expected ${expectedPaths.join(", ")}, got ${paths.join(", ")}`);
   }
-  const declarations = await readFile(join(build, "dist", "index.d.ts"), "utf8");
-  if (/from\s+["'](?:@\/|\.\.\/src\/|src\/)/.test(declarations)) {
-    throw new Error("Built declarations contain a source alias or source-tree import");
+  const manifest = JSON.parse(await readFile(join(build, "package.json"), "utf8")) as { exports: Record<string, { default: string; types: string }> };
+  if (![".", "./browser", "./server", "./jsx-runtime", "./jsx-dev-runtime"].every(path => manifest.exports[path])) {
+    throw new Error(`Missing expected package export: ${Object.keys(manifest.exports).join(", ")}`);
+  }
+  const exports = Object.entries(manifest.exports);
+  const exportTargets = exports.flatMap(([, entry]) => [entry.default, entry.types]);
+  for (const target of exportTargets) {
+    if (!target || !target.startsWith("./dist/")) throw new Error(`Invalid export target ${target}`);
+    try { await readFile(join(build, target)); } catch { throw new Error(`Missing export target ${target}`); }
+  }
+  const runtimeRoots = exports.map(([, entry]) => entry.default.slice("./dist/".length));
+  const declarationRoots = exports.map(([, entry]) => entry.types.slice("./dist/".length));
+  const runtimeReachable = await reachableDistFiles(join(build, "dist"), runtimeRoots, "runtime");
+  const declarationReachable = await reachableDistFiles(join(build, "dist"), declarationRoots, "declaration");
+  for (const path of distFiles) {
+    const closure = /\.d\.(?:ts|mts|cts)$/.test(path) ? declarationReachable : runtimeReachable;
+    if (!closure.has(path)) throw new Error(`Stale or unreferenced dist artifact: ${path}`);
+  }
+  for (const path of [...runtimeReachable, ...declarationReachable]) {
+    const source = await readFile(join(build, "dist", path), "utf8");
+    if (moduleSpecifiers(source, path).some(isSourceAlias)) throw new Error(`Packed artifact ${path} contains a source alias or source-tree import`);
   }
   const packed = JSON.parse(run("npm", ["pack", "--ignore-scripts", "--json", "--pack-destination", packDir, "--cache", npmCache], build)) as {
     filename: string;
@@ -72,6 +251,13 @@ try {
   };
   const fixture = `import { DOM, dom, type DOMAttr, type DOMComponent } from "yvee";
 import { Fragment, jsx } from "yvee/jsx-runtime";
+import type { JSX as YveeJSX } from "yvee/jsx-runtime";
+
+declare module "yvee/jsx-runtime" {
+  namespace JSX {
+    interface IntrinsicElements { "automatic-meter": { value: number } }
+  }
+}
 
 type BoxProps<T> = { value: T; ref?: DOMAttr["ref"] };
 function Box<T>(props: BoxProps<T>, ...children: DOMComponent[]) {
@@ -82,12 +268,20 @@ const numberBox = <Box value={42}><button disabled={false} aria-label="OK" /></B
 const text: string = String(numberBox);
 const fragment = <><div id="supported" /><input value="typed" /></>;
 const valid = <button on={{ click: (event: MouseEvent) => event.preventDefault() }} />;
+const custom = <automatic-meter value={10} />;
+const typedAttrs: YveeJSX.IntrinsicElements["div"] = { "data-count": 3, "aria-label": "count" };
 // @ts-expect-error Generic component props retain their value type.
 const wrong = <Box<number> value="nope" />;
 // @ts-expect-error Required component props remain required.
 const missing = <Box<number> />;
+// @ts-expect-error Consumer-augmented automatic elements keep declared prop types.
+const invalidCustom = <automatic-meter value="ten" />;
+// @ts-expect-error Unknown automatic intrinsic tags remain errors.
+const unknownTag = <automatic-unknown any={{}} />;
+// @ts-expect-error Intrinsic data attributes are narrow in typed attribute objects.
+const invalidData = { "data-count": { value: 3 } } satisfies YveeJSX.IntrinsicElements["div"];
 const ref: DOMAttr["ref"] = undefined;
-void [text, fragment, valid, wrong, missing, ref, dom, Fragment, jsx, DOM];
+void [text, fragment, valid, custom, typedAttrs, wrong, missing, invalidCustom, unknownTag, invalidData, ref, dom, Fragment, jsx, DOM];
 `;
   const { jsxImportSource: _automaticSource, ...classicBaseOptions } = tsConfig.compilerOptions;
   const classicConfig = {
@@ -99,24 +293,46 @@ void [text, fragment, valid, wrong, missing, ref, dom, Fragment, jsx, DOM];
     files: ["./consumer.classic.tsx"],
   };
   const classicFixture = `import { DOM, dom, frag, type DOMAttr, type DOMComponent } from "yvee";
+declare module "yvee" {
+  namespace dom {
+    namespace JSX {
+      interface IntrinsicElements { "classic-meter": { value: number } }
+    }
+  }
+}
 type ItemProps<T> = { value: T; ref?: DOMAttr["ref"] };
 function Item<T>(props: ItemProps<T>, ...children: DOMComponent[]) {
   return <p ref={props.ref} data-value={String(props.value)}>{children}</p>;
 }
 const item = <Item<number> value={3}><span title="child" /></Item>;
 const group = <><div data-mode="classic" /></>;
+const custom = <classic-meter value={10} />;
 // @ts-expect-error Generic classic components reject an invalid value type.
 const invalid = <Item<number> value="three" />;
-void [item, group, invalid, dom, frag, DOM];
+// @ts-expect-error Classic custom-element props stay typed.
+const invalidCustom = <classic-meter value="ten" />;
+// @ts-expect-error Undeclared classic intrinsic tags stay rejected.
+const unknown = <classic-unknown value={10} />;
+void [item, group, custom, invalid, invalidCustom, unknown, dom, frag, DOM];
 `;
   for (const consumer of [npmConsumer, bunConsumer]) {
     await writeFile(join(consumer, "consumer.auto.tsx"), fixture);
     await writeFile(join(consumer, "consumer.classic.tsx"), classicFixture);
+    await cp(join(root, "type-tests", "platform-entries", "platform.node.ts.fixture"), join(consumer, "platform.node.mts"));
+    await cp(join(root, "type-tests", "platform-entries", "platform.bundler.ts.fixture"), join(consumer, "platform.bundler.ts"));
     await json(join(consumer, "tsconfig.json"), {
       compilerOptions: { jsx: "react-jsx", jsxImportSource: "yvee" },
     });
     await json(join(consumer, "tsconfig.auto.json"), tsConfig);
     await json(join(consumer, "tsconfig.classic.json"), classicConfig);
+    await json(join(consumer, "tsconfig.platform-node.json"), {
+      compilerOptions: { target: "ES2022", module: "NodeNext", moduleResolution: "NodeNext", strict: true, exactOptionalPropertyTypes: true, noUncheckedIndexedAccess: true, noEmit: true, skipLibCheck: true, lib: ["ES2022", "DOM"] },
+      files: ["./platform.node.mts"],
+    });
+    await json(join(consumer, "tsconfig.platform-bundler.json"), {
+      compilerOptions: { target: "ES2022", module: "ESNext", moduleResolution: "Bundler", strict: true, exactOptionalPropertyTypes: true, noUncheckedIndexedAccess: true, noEmit: true, skipLibCheck: true, lib: ["ES2022", "DOM"] },
+      files: ["./platform.bundler.ts"],
+    });
   }
 
   await json(join(npmConsumer, "package.json"), { name: "yvee-npm-consumer", private: true, type: "module", dependencies: { yvee: `file:${tarball}` } });
@@ -128,11 +344,23 @@ void [item, group, invalid, dom, frag, DOM];
   for (const consumer of [npmConsumer, bunConsumer]) {
     run("bun", ["run", tsc, "--noEmit", "-p", "tsconfig.auto.json"], consumer);
     run("bun", ["run", tsc, "--noEmit", "-p", "tsconfig.classic.json"], consumer);
+    run("bun", ["run", tsc, "--noEmit", "-p", "tsconfig.platform-node.json"], consumer);
+    run("bun", ["run", tsc, "--noEmit", "-p", "tsconfig.platform-bundler.json"], consumer);
   }
 
   const packageJson = JSON.parse(await readFile(join(build, "package.json"), "utf8")) as {
     exports: Record<string, { default: string; types: string }>;
+    dependencies?: Record<string, string>;
+    devDependencies?: Record<string, string>;
   };
+  if (packageJson.dependencies?.dompurify) throw new Error("DOMPurify must not be a packed runtime dependency");
+  if (packageJson.devDependencies?.dompurify !== "3.5.0") throw new Error("The sanitizer fixture must use the reviewed DOMPurify 3.5.0 dev dependency");
+  for (const path of runtimeReachable) {
+    const source = await readFile(join(build, "dist", path), "utf8");
+    if (moduleSpecifiers(source, path).some(specifier => specifier === "dompurify" || specifier.startsWith("dompurify/"))) {
+      throw new Error(`Packed runtime graph unexpectedly imports DOMPurify from ${path}`);
+    }
+  }
   for (const [subpath, entry] of Object.entries(packageJson.exports)) {
     if (!entry.default || !entry.types) throw new Error(`Incomplete export ${subpath}`);
   }
@@ -140,17 +368,54 @@ void [item, group, invalid, dom, frag, DOM];
 import * as root from "yvee";
 import * as runtime from "yvee/jsx-runtime";
 import * as devRuntime from "yvee/jsx-dev-runtime";
+import { BrowserYvee } from "yvee/browser";
+import { ServerYvee } from "yvee/server";
 const [fromRoot, fromRuntime] = await Promise.all([
   root.dom("div", { id: "root" }), runtime.jsx("div", { id: "runtime" }),
 ]);
 assert.ok(fromRoot instanceof root.DOM);
 assert.ok(fromRuntime instanceof root.DOM);
+assert.equal((await import("yvee/browser")).Page, root.Page);
+assert.equal((await import("yvee/server")).Page, root.Page);
+assert.equal((await import("yvee/browser")).State, root.State);
+assert.equal((await import("yvee/server")).State, root.State);
+assert.equal((await import("yvee/browser")).DOM, root.DOM);
+assert.equal((await import("yvee/server")).DOM, root.DOM);
+assert.equal((await import("yvee/browser")).page, root.page);
+assert.equal((await import("yvee/server")).page, root.page);
+assert.equal((await import("yvee/browser")).route, root.route);
+assert.equal((await import("yvee/server")).route, root.route);
+assert.equal((await import("yvee/server")).ServerOutputLimitError, root.ServerOutputLimitError);
+assert.equal(typeof new BrowserYvee().mount, "function");
+assert.equal(typeof new ServerYvee().server, "function");
+const limited = new ServerYvee().server({ maxOutputBytes: 1 });
+await assert.rejects(limited({ url: "/" }), error =>
+  error instanceof root.ServerOutputLimitError &&
+  error.name === "ServerOutputLimitError" &&
+  error.maxOutputBytes === 1,
+);
+class SharedRoute extends root.Page {}
+root.page("/shared")(SharedRoute);
+const browserApp = new BrowserYvee();
+const serverApp = new ServerYvee();
+browserApp.register(SharedRoute);
+serverApp.register(SharedRoute);
+assert.deepEqual(browserApp.listPaths(), ["/shared"]);
+assert.deepEqual(serverApp.listPaths(), ["/shared"]);
 assert.equal(runtime.jsxDEV, devRuntime.jsxDEV);
 assert.equal(typeof runtime.jsxs, "function");
 assert.equal(typeof runtime.Fragment, "function");
 `;
   const bunJsxSmoke = `import assert from "node:assert/strict";
 import { renderDom } from "yvee";
+import { Page, route, ServerYvee } from "yvee/server";
+class Home extends Page { override body() { return <main><h1>packed server JSX</h1><p>platform SSR</p></main>; } }
+route("/")(Home);
+const app = new ServerYvee({ id: "packed-ssr" });
+app.register(Home);
+const html = await app.renderHTML("/");
+assert.match(html, /<h1>packed server JSX<\\/h1>/);
+assert.match(html, /<p>platform SSR<\\/p>/);
 const rendered = await renderDom(<main><h1>packed JSX</h1><p data-mode="bun">works</p></main>);
 assert.match(rendered.ctx, /<h1>packed JSX<\\/h1>/);
 assert.match(rendered.ctx, /<p data-mode="bun">works<\\/p>/);

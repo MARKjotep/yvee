@@ -11,9 +11,14 @@ services.
 
 ## TSX and the DOM renderer
 
-Write markup in `.tsx` files with HTML and SVG tags. Yvee uses the automatic
-JSX runtime, so no import is needed for JSX. Configure TypeScript (and Bun
-1.4+) with:
+Write markup in `.tsx` files with the HTML and SVG intrinsic elements exposed
+by Yvee's JSX types. SVG markup keeps SVG namespace semantics, including the
+HTML integration point inside `foreignObject`; HTML descendants there use the
+HTML namespace, and an SVG subtree nested inside it returns to the SVG
+namespace. The intrinsic element map covers HTML and SVG; MathML elements such
+as `math` are not part of that public TSX surface. Yvee uses the automatic JSX
+runtime, so no import is needed for JSX. Configure TypeScript (and Bun 1.4+)
+with:
 
 ```json
 {
@@ -41,6 +46,14 @@ const view = (
 );
 ```
 
+JSX `on` handlers are registered as direct native listeners when the rendered
+node is staged. The event map stays fixed for that node's lifetime; replacement
+rendering cleans up the old node's listeners. JSX does not provide delegated
+events or capture, passive, or once options. For direct element access, `Elem.on`
+and `Elem.remove_on` accept native event names, including custom names. `on`
+accepts a capture boolean and marks event names containing `touch` as passive;
+`remove_on` accepts the matching capture boolean and the same handler reference.
+
 State values can appear in children and supported attributes. The renderer
 registers bindings so updates change the corresponding browser content. App
 mounting handles rendering and activating those bindings for page content.
@@ -52,9 +65,62 @@ nodes and `frag` groups children; automatic-runtime TSX reaches them through
 `DOMComponent<Props>` is a typed function component. Because TSX elements may be
 promises, the renderer awaits async components during SSR and navigation.
 
+TSX children follow the `DOMContext` grammar: strings, numbers, booleans,
+`null`/`undefined`, promises, recursively nested arrays, state values,
+zero-argument functions, Yvee `DOM` nodes, and objects. Arrays render in order;
+functions are called and their returned values are rendered. Sets render their
+values joined by spaces. Other objects are serialized with `JSON.stringify`
+(through Yvee's `ngify` helper). Yvee `DOM` nodes take the nested-rendering
+path. Native browser `Node` objects have no dedicated insertion path and are
+handled as ordinary objects by that serializer; JSX does not insert them into
+the document as live nodes. `symbol` and `bigint` are outside the declared
+child type.
+
 Classic JSX factories remain supported for existing code. Set
 `"jsx": "react"`, `"jsxFactory": "dom"`, `"jsxFragmentFactory": "frag"`, then
 import the factories with `import { dom, frag } from "yvee"` where JSX is used.
+Automatic JSX resolves types from `yvee/jsx-runtime`; classic JSX resolves them
+from the imported `dom` factory. Yvee declares no global `JSX` namespace, so
+these types can coexist with other JSX runtimes in one TypeScript project.
+Intrinsic refs use the native element type for standard HTML and SVG tags. For
+tag names defined by both namespaces, such as `a`, TypeScript permits either
+corresponding ref because JSX typing cannot infer the namespace from an
+ancestor element.
+
+The coexistence claim is bounded by the fixtures: Yvee automatic JSX,
+factory-scoped classic JSX, and one deliberately incompatible alternate
+automatic runtime compile together without React declarations or a global Yvee
+`JSX`. This does not promise compatibility with every third-party ambient JSX
+declaration combination; test the declarations used by your project.
+
+Consumers can add a typed custom intrinsic tag by augmenting
+`JSX.IntrinsicElements` in `yvee/jsx-runtime` for automatic JSX, or
+`dom.JSX.IntrinsicElements` in `yvee` for classic JSX. Declare each custom tag's
+props there; unregistered names remain errors. Built-in HTML and SVG
+attributes, CSS properties, and the data/ARIA attribute property types use
+Yvee's declared contracts.
+
+TypeScript accepts arbitrary values for hyphenated JSX attributes such as
+`data-count` and `aria-label`, even when their declared property types are
+narrower. TypeScript checks those same property types in a typed attribute
+object or spread. Use typed attribute objects when the value needs static
+checking; validate direct hyphenated JSX values at runtime when they cross a
+trust boundary.
+
+### Static TypeScript checks and runtime behavior
+
+TypeScript checks typed TSX against Yvee's declared intrinsic and component
+props. For example, `<Card title={42} />` is a compile-time error when `Card`
+declares `title: string`. JavaScript and TypeScript `any` can bypass that check;
+Yvee does not inspect a component's prop schema at runtime, so a component may
+receive the wrong value.
+
+Some runtime constraints are checked independently of TypeScript. For example,
+`new DOM("bad tag", {}, [])` throws `TypeError` because the tag name is invalid,
+and the renderer rejects unsafe URL attributes and unsafe inline script/style
+content. These focused checks are not general data validation: validate
+untrusted request, storage, or component data at the boundary where it enters
+the application.
 
 Optional attributes — intrinsic attribute maps and `DOMAttr` alike — are typed
 as `?: T | undefined`. Forwarding a conditionally-present value such as
@@ -62,6 +128,16 @@ as `?: T | undefined`. Forwarding a conditionally-present value such as
 type-checks under `exactOptionalPropertyTypes`; the renderer omits every
 `undefined` attribute, so defined-and-truthy, absent and explicitly-`undefined`
 attributes produce the same markup for the same value.
+
+### Class and style attributes
+
+`class` accepts a string or an array of strings; arrays are joined with spaces.
+`style` accepts a CSS string or an object. Object property names use camelCase
+for standard CSS properties and are serialized as kebab-case; custom properties
+keep their `--name` spelling. Stateful object properties update in the browser,
+and setting a property to an empty or nullish value removes it. Numeric object
+values are serialized as written: Yvee does not append `px`, so dimensional
+values need an explicit unit string (for example, `width: "12px"`).
 
 ### Components and children
 
@@ -98,6 +174,14 @@ compiler.
 `renderDom(value, idm?)` converts a DOM tree into markup plus deferred browser
 binding instructions and returns `RenderedDOM` (`ctx`, `oz`, `id`). Ordinary
 applications should use `Yvee.render` rather than calling the renderer directly.
+
+An element's `ref` is assigned when the mounted tree's OZ bindings are staged,
+after its DOM node exists. Resetting that owner clears the ref only while it
+still points to the element that owner assigned, so cleanup from an older mount
+cannot clear a replacement mount's value. Removing a referenced node directly
+with DOM APIs does not clear the ref immediately; the next OZ staging sweep
+detects the disconnected node and runs its owner cleanup. Use the renderer's
+normal replacement or disposal path when the ref should be released promptly.
 
 ## Browser element helpers (`$`)
 
@@ -186,13 +270,20 @@ export const app = renderer.app;
 registrations the server renders. The default export stays the callable
 renderer, and the named `app` export is the instance associated with it.
 
-The browser renderer can reuse matching server markup; pass `hydrate: false` to
-`app.render` to replace the mount element contents.
+The browser renderer evaluates the page and component code in the browser, then
+reuses matching server-rendered DOM nodes and attaches the client bindings. It
+does not resume the server's JavaScript objects, closures or resource scopes.
+This is DOM adoption with client setup, not a serialized JavaScript heap
+continuation. If the first client markup differs, the mount contents are
+replaced; pass `hydrate: false` to `app.render` to always replace them.
 
 ### Consume-once SSR data
 
 `page.ssrData<T>()` exposes the data seeded for the current document at most
 once, so a view can tell fresh SSR data from re-seeded data:
+
+The optional `T` is a caller-selected type assertion. It is not checked against
+the server payload at runtime; keep it aligned with the app's data contract.
 
 - During server rendering (no `document`) it returns `page.data` on every call,
   so repeated renders stay deterministic.
@@ -214,7 +305,25 @@ The window is per document, not per page instance: a second call in the same
 pass already returns `undefined`, matching the module-level `reconciled` flag it
 replaces.
 
-`ServerOptions` supports `id`, `class`, `data` and a per-request `dataFactory`.
+`ServerOptions` supports `id`, `class`, `data`, a per-request `dataFactory`,
+and an optional `maxOutputBytes` limit, for example
+`app.server({ maxOutputBytes: 1_000_000 })`.
+
+The positive safe integer limit is inclusive and counts uncompressed UTF-8
+bytes in the complete document: doctype, wrappers, body, configured and TSX
+head, attributes, hydration markers, nonce and selected bootstrap JSON. Each
+render invocation gets an independent budget. A render that exceeds it rejects
+with `ServerOutputLimitError` and returns no partial HTML; `withStatus()` uses
+the same rule. The renderer checks the request signal at work boundaries and
+before returning, but cancellation remains cooperative while application code
+or work that ignores the signal is running.
+
+Bootstrap JSON uses native `JSON.stringify`, whose intermediate string and the
+source data are outside this serialized-output bound. The limit covers the
+escaped bootstrap markup retained in the document. It is not a process memory
+limit; descriptors, binding metadata, user-created values and engine scratch
+space are also outside its scope.
+
 `ServerRenderer<T>` is the callable renderer with `withStatus()`.
 The inert `#ssr` JSON script keeps the supplied payload shape and carries a
 `data-yvee-owner` marker matching the rendered root ID. The browser reads it
@@ -227,6 +336,54 @@ match, Yvee replaces the mounted root with the client output. User edits made
 before readiness to nodes that are absent from that output are discarded; put
 interactive controls in the client-rendered tree when their pre-ready values
 must survive.
+
+In Chromium, Firefox and WebKit, a Playwright test blocks the client bundle,
+edits a matching SSR text input and checkbox, then releases hydration. The live
+input value, unchecked checkbox state, focus, selection range and original
+control nodes survive adoption. Post-ready input and checkbox edits still work;
+a reactive value update changes the input's `value` attribute without replacing
+the pre-ready live value. A separate mismatch test confirms that replacement
+discards edits on nodes absent from the client output. These tests automate
+browser-facing edits; they do not exercise operating-system or browser-profile
+autofill, or establish behavior for other control interactions. See the
+[pre-hydration control test](../browser/hydration-inputs.spec.ts), the
+[keyed input adoption test](../browser/keyed.spec.ts), and the
+[mismatch replacement test](../browser/ssr-handoff.spec.ts).
+
+### Deterministic first render
+
+Hydration compares the server markup with the browser's first render. To reuse
+the server nodes, callers need to render the same initial tree with the same
+root ID seed and the same data. Keep the order and conditions that create nodes
+stable too: a conditional branch that differs, or a different number/order of
+rendered nodes, can shift generated IDs and make the markup differ. Use the
+same app/root ID in the server document and browser mount. If the initial
+content depends on a value that is available only in the browser, defer that
+content until after the initial mount instead of letting it choose a different
+SSR branch.
+
+Derive initial conditional markup from the same owner-scoped bootstrap data on
+both sides. The `#ssr` payload is associated with its root and is consumed by
+that owner; a secondary root cannot consume the primary root's payload. Any
+serialized bootstrap value is visible to the browser, so include only values
+intended for the client. Owner scoping prevents cross-root consumption; it does
+not make the payload private.
+
+Locale and time zone are inputs too. Avoid server or browser machine defaults
+when localized output must agree on the first render. Include explicit
+`locale` and `timeZone` values in the request data used to produce the SSR
+markup and the matching initial browser view, and pass them to
+`new Intl.DateTimeFormat(data.locale, { dateStyle: "medium", timeZone: data.timeZone }).format(date)`.
+
+This makes those formatting choices explicit; it does not promise identical
+output across different runtime locale-data versions. If the exact formatted
+text must be identical, provide that text as shared initial data. Alternatively,
+render environment-dependent content only after mount.
+
+These responsibilities follow the renderer's seeded ID sequence and the
+existing SSR checks: [seeded SSR ID isolation](../test/yvee/ssr-isolation.test.tsx),
+[request-local locale and time-zone data under reversed completion](../test/yvee/ssr-locale-context.test.tsx),
+and [browser SSR handoff behavior](../browser/ssr-handoff.spec.ts).
 
 ### Saving route HTML
 
@@ -355,24 +512,76 @@ DOM rendering, reactive attributes, configured head attributes and
   `onload`, etc.) and `srcdoc` are rejected. Register functions with
   `on={{ ... }}`.
 - URL attributes accept relative URLs and HTTP(S). `href`/`xlink:href` also
-  accept `mailto:`, `tel:` and literal `data:` values; browsers block top-level
-  navigation to `data:` URLs, so they are inert as links and pass through
-  unchanged. `src` accepts base64 PNG, GIF, JPEG, WebP and AVIF images. Other
-  explicit schemes, SVG data URLs and non-image `data:` URLs in `src`, and any
-  data URL in `srcset`, are rejected. `srcset` accepts comma-separated
-  URL/descriptor candidates. These checks do not restrict HTTP(S) destinations;
-  use application policy and CSP for that.
+  accept `mailto:` and `tel:`; `data:` links are rejected, including raster
+  images and SVG data. `src` accepts base64 PNG, GIF, JPEG, WebP and AVIF
+  images. Other explicit schemes, SVG data URLs and non-image `data:` URLs in
+  `src`, and any data URL in `srcset`, are rejected. `srcset` accepts
+  comma-separated URL/descriptor candidates. These checks do not restrict
+  HTTP(S) destinations; use application policy and CSP for that. If an
+  application intentionally supported `data:` links before this change,
+  replace them with an ordinary URL or an application-owned download flow.
 - Inline script/style children must be static trusted text. Configured head code
   and TSX code reject HTML closing-tag sequences that could terminate their
   container. Script HTML-comment/open-script sequences are also rejected. Code
   is emitted as code, so JavaScript operators such as `<` and `&&` retain
   meaning.
 
-`Elem.insert(position).HTML(...)` deliberately inserts **trusted raw HTML**.
-`newChild`/`newChildNS` properties and direct DOM APIs also require trusted code.
-Use `insert(...).text(...)` or normal rendered content for untrusted data.
-`inner`, `append` and `appendfirst` use the renderer and escape ordinary strings.
-Raw HTML and arbitrary property assignments bypass the validation rules above.
+`Elem.insert(position).sanitizedHTML(source, sanitize)` is the explicit path for
+untrusted rich text. The application supplies a maintained sanitizer and owns
+its allowlist. Yvee calls it once and inserts the returned `DocumentFragment`
+directly, without serializing or parsing its HTML again. For example, this
+reference policy permits a small set of formatting elements and no attributes:
+
+```ts
+import DOMPurify from "dompurify";
+import { Elem } from "yvee";
+
+const formattingTags = ["p", "strong", "em", "ul", "ol", "li", "blockquote", "br", "code"];
+
+function appendRichText(host: HTMLDivElement, source: string) {
+  new Elem(host).insert("beforeend").sanitizedHTML(source, (value) =>
+    DOMPurify.sanitize(value, {
+      ALLOWED_TAGS: formattingTags,
+      ALLOWED_ATTR: [],
+      ALLOW_DATA_ATTR: false,
+      ALLOW_ARIA_ATTR: false,
+      RETURN_DOM_FRAGMENT: true,
+    }),
+  );
+}
+```
+
+Use this inside a dedicated host whose children the application owns. Keep
+Yvee ownership markers and colliding IDs out of sanitizer output. A framework
+render that replaces the host or its contents follows normal ownership
+behavior; Yvee does not attach bindings to the inserted fragment. Use a fresh
+fragment for each insertion. Sanitizer configuration and updates remain the
+application's responsibility.
+
+Yvee 1.0 does not support enforcing Trusted Types across its framework sinks.
+With `require-trusted-types-for 'script'`, Chromium can reject framework
+string-parser inputs used by mount and hydration, document-head updates,
+keyed rendering, and the legacy `unsafeHTML()` path. A rejection can stop mount
+before the app becomes ready. Yvee creates no Trusted Types policy, including
+no default policy; an application policy that blesses framework strings would
+weaken this boundary and is not a supported workaround.
+
+`sanitizedHTML()` inserts the sanitizer's `DocumentFragment` directly and does
+not pass its HTML through another string parser. That isolated path is not
+evidence of framework-wide Trusted Types support: other rendering and head
+paths still use string-parser sinks. The [Chromium enforcement fixture](../browser/trusted-types.spec.ts)
+demonstrates the current mount failure. Keep the existing CSP nonce checks
+separate: a nonce authorizes selected scripts or styles, but does not satisfy
+Trusted Types enforcement. Treat the directive as unsupported with Yvee 1.0
+and test the complete application before enabling it.
+
+`Elem.insert(position).unsafeHTML(...)` deliberately inserts trusted raw HTML.
+`HTML(...)` remains a deprecated compatibility alias for this operation.
+`newChild`/`newChildNS` properties and direct DOM APIs also require trusted
+code. Use `insert(...).text(...)` or normal rendered content for untrusted data.
+`inner`, `append` and `appendfirst` use the renderer and escape ordinary
+strings. Raw HTML and arbitrary property assignments bypass the validation
+rules above.
 
 For JSON handoff, use `renderJSONScript(payload, { id, nonce })` or
 `serializePayload(payload)` inside a trusted JSON script container. These
@@ -454,6 +663,16 @@ is awaited in reverse order, and all registered cleanups are attempted.
 Combined render/cleanup failures are reported in an `AggregateError` with the
 render error first.
 
+The renderer checks the signal at request-work boundaries, but it cannot
+synchronously interrupt JavaScript or arbitrary rendering work that does not
+observe the signal. A failed or aborted render rejects; it does not return
+success HTML. `ServerRenderer` returns a completed HTML string and has no
+renderer-owned render deadline, output-size limit, streaming response, or
+synchronous cancellation guarantee. A host can enforce request deadlines or
+HTTP response-size policies, but checking the completed string's byte length
+does not limit memory used while producing it. See the
+[SSR failure, abort and cleanup tests](../test/yvee/ssr-isolation.test.tsx).
+
 `Scope.create` returns an independent `use(name)` container. It retains service
 references and seals a top-level copy, like global registration. Create it per
 request and pass it explicitly; it is not resolved by global `Scope.use` or
@@ -474,6 +693,71 @@ the nearest mounted app. Only the primary app should own browser history; mount
 secondary apps with `history: false`. Document title remains shared: the latest
 committed title wins, and disposal restores a prior title only if it still owns
 the current value.
+
+## Keyed lists
+
+Use `keyed` when a list needs to retain the same row element and its local state
+when items move. It is an explicit opt-in; JSX `key` remains an ordinary
+attribute or component prop. The list element owns all of its direct children,
+so keep static siblings outside it and use valid HTML parents such as `tbody`
+for table rows.
+
+```tsx
+import { State, keyed } from "yvee";
+
+const todos = State([
+  { id: "write", title: "Write" },
+  { id: "review", title: "Review" },
+]);
+
+const list = (
+  <ul>
+    {keyed(todos, {
+      key: todo => todo.id,
+      render: ({ item, index }) => (
+        <li>{item.value.title} (position {index})</li>
+      ),
+    })}
+  </ul>
+);
+```
+
+Keys must be unique strings or finite numbers. Keys identify a row only within
+its current list parent. A retained key keeps its row node, local state,
+subscriptions, refs and handlers; its `item` and `index` inputs update
+reactively. A direct read such as `item.value.title` in the factory captures
+the value used when that row was created. Create a derived value from `item` and render that state when a property must
+follow item updates. Inserting a new key
+creates a row. Removing it runs owned cleanup once; inserting it again creates
+a new lifetime with reset local state. Moving a row to another list parent also
+starts a new lifetime.
+
+The source must be a Yvee `Stateful` instance (`State` or an awaited `Derived`)
+whose value is an array. Publish changes by assigning a new array. A plain
+object that only looks like a state source is rejected. Duplicate or invalid
+keys reject the update before changing the last valid DOM. Strings are safe to
+use as keys, including empty strings and unusual Unicode, but key values are
+encoded into server-rendered markers and therefore visible to clients; do not
+put secrets in them. Ordinary non-keyed lists continue to replace their
+children according to the existing renderer behavior.
+
+Key identity is scoped to one keyed list parent. Equal keys in sibling or
+nested lists do not share rows, and moving an item to a different list parent
+creates a new row lifetime. The [nested and sibling list browser test](../browser/keyed.spec.ts)
+checks that their retained nodes and ownership stay separate.
+
+Initial SSR and client rendering await each row factory. Consequently a
+never-resolving factory can delay the initial mount. After the list has mounted,
+a newer source update supersedes pending work from an older generation, so a
+stalled factory for a removed row does not hold the newer commit or `flush()`.
+If a keyed list is replaced by ordinary list rendering, parent markup changes,
+or hydration cannot match the server rows, affected row state resets.
+
+To migrate, first identify a list whose existing rows need to survive reorder.
+Use a stable application ID for `key`, keep durable data above the list, and
+move per-row UI state into the row factory. To roll back, restore the previous
+array expression or per-row state arrangement. The next mount recreates rows
+and their local UI state, so data that must survive belongs outside the list.
 
 ## Related
 

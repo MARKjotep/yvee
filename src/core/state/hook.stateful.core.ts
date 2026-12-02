@@ -3,11 +3,11 @@ import type { StateUpdate } from "./stateful.core";
 import type { Mapper, maybePromise } from "@/utils";
 import { Stateful, type IStateful, type statefulValue } from "./stateful.core";
 
-export type hookFN<T extends any[]> = (
+export type hookFN<T extends unknown[]> = (
   ...args: statefulValue<T>
 ) => maybePromise<void>;
 
-export type hookM<T extends any[]> = Mapper<string, hookFN<T>>;
+export type hookM<T extends unknown[]> = Mapper<string, hookFN<T>>;
 /*
   -------------------------
   dom, ctx, style, etc
@@ -22,7 +22,7 @@ export interface StateHookOptions {
   scope?: DisposalScope;
 }
 
-export async function StateHook<T extends any[]>(
+export async function StateHook<T extends unknown[]>(
   callback: hookFN<T>,
   statefuls: [...{ [K in keyof T]: IStateful<T[K]> }],
   { id = `stateHook:${++nextHook}`, init, signal, scope }: StateHookOptions = {},
@@ -53,7 +53,7 @@ export async function StateHook<T extends any[]>(
   return stop;
 }
 
-export async function StateLoaded<T extends any[]>(
+export async function StateLoaded<T extends unknown[]>(
   callback: hookFN<T>,
   statefuls: [...{ [K in keyof T]: IStateful<T[K]> }],
   { id = `stateLoad:${++nextHook}`, init, signal, scope }: StateHookOptions = {},
@@ -84,7 +84,7 @@ export async function StateLoaded<T extends any[]>(
   return stop;
 }
 
-export function hook<T extends any[]>(
+export function hook<T extends unknown[]>(
   callback: hookFN<T>,
   statefuls: [...{ [K in keyof T]: IStateful<T[K]> }],
   init: boolean = false,
@@ -92,7 +92,7 @@ export function hook<T extends any[]>(
   return [callback, statefuls, init, false];
 }
 
-export function loaded<T extends any[]>(
+export function loaded<T extends unknown[]>(
   callback: hookFN<T>,
   statefuls: [...{ [K in keyof T]: IStateful<T[K]> }],
   init: boolean = false,
@@ -115,7 +115,7 @@ export const handleLoads = async (hooks: hookM<any>) => {
 };
 
 /** Cooperative async effects: a newer update or disposal aborts the previous context. */
-export async function StateEffect<T extends any[]>(
+export async function StateEffect<T extends unknown[]>(
   callback: (update: StateUpdate, ...values: statefulValue<T>) => maybePromise<void>,
   states: [...{ [K in keyof T]: IStateful<T[K]> }],
   options: StateHookOptions = {},

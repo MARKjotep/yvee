@@ -1,4 +1,4 @@
-import { urlKey, type YveeURL } from "../../routing/path";
+import { decodeHash, urlKey, type YveeURL } from "../../routing/path";
 import type { RouteHistory } from "./history";
 import type { ScrollPosition } from "./types";
 
@@ -27,7 +27,8 @@ export class RouteScroll {
     await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
     if (!this.options.isCurrent(revision)) return;
     if (url.hash) {
-      const anchor = document.getElementById(decodeURIComponent(url.hash.slice(1)));
+      const hash = decodeHash(url.hash);
+      const anchor = hash === undefined ? null : document.getElementById(hash);
       if (anchor) {
         routeScroll(() => anchor.scrollIntoView());
         this.options.history.trackDisplayedEntry();

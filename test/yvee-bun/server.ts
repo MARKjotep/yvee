@@ -3,22 +3,30 @@ import { chatPath } from "./chat/room";
 import { clientDirectory, clientName } from "./client-config";
 import { createRequestData, handlePayloadPost } from "./data";
 import type AppEntry from "./index";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 const port = Number(Bun.env.YVEE_BUN_PORT ?? 3847);
+const productionBuild = Bun.env.YVEE_BUN_PRODUCTION === "1";
+const buildDirectory = productionBuild
+  ? await mkdtemp(join(tmpdir(), "yvee-t350-production-"))
+  : `${import.meta.dir}/client`;
 
 // Build from the current source on startup so SSR and hydration use the same runtime.
 const clientBuild = await Bun.build({
   entrypoints: [`${import.meta.dir}/index.tsx`],
-  outdir: `${import.meta.dir}/client`,
+  outdir: buildDirectory,
   target: "browser",
   format: "esm",
   splitting: true,
+  minify: productionBuild,
   naming: { entry: `${clientName}.js`, chunk: "[name]-[hash].js" },
 });
 if (!clientBuild.success)
   throw new AggregateError(clientBuild.logs, "Demo client build failed.");
 const { default: App } = (await import(
-  new URL(`./client/${clientName}.js`, import.meta.url).href
+  new URL(`${buildDirectory}/${clientName}.js`, import.meta.url).href
 )) as { default: typeof AppEntry };
 const clientAssets = new Map(
   clientBuild.outputs.map((asset) => [
@@ -67,6 +75,13 @@ const staticFiles = new Map([
     "/styles/dashboard.css",
     {
       file: `${import.meta.dir}/styles/dashboard.css`,
+      type: "text/css; charset=utf-8",
+    },
+  ],
+  [
+    "/styles/tasks.css",
+    {
+      file: `${import.meta.dir}/styles/tasks.css`,
       type: "text/css; charset=utf-8",
     },
   ],

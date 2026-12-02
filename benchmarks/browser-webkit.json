@@ -12,23 +12,23 @@
     "routeTransitions": 7
   },
   "environment": {
-    "testRunnerFreeBytesAtStart": 349683712
+    "testRunnerFreeBytesAtStart": 1982447616
   },
   "navigation": {
     "status": 200,
-    "handoffMs": 70.76395900000034,
-    "responseStartMs": 12,
-    "domInteractiveMs": 24
+    "handoffMs": 165.45225000000005,
+    "responseStartMs": 9,
+    "domInteractiveMs": 23
   },
   "artifacts": {
-    "responseStartMs": 12,
-    "domInteractiveMs": 24,
-    "transferSizeBytes": 157651,
+    "responseStartMs": 9,
+    "domInteractiveMs": 23,
+    "transferSizeBytes": 233810,
     "resourceSizes": [
       {
         "name": "/client.js",
-        "transferSize": 157331,
-        "encodedBodySize": 157031
+        "transferSize": 233490,
+        "encodedBodySize": 233190
       },
       {
         "name": "/style/a.css",
@@ -76,7 +76,7 @@
             0,
             0,
             0,
-            1,
+            0,
             0
           ]
         },
@@ -84,12 +84,12 @@
           "medianMs": 0,
           "iqrMs": 0,
           "rawMs": [
+            0,
+            0,
+            0,
             1,
             0,
-            0,
             1,
-            0,
-            0,
             0
           ]
         },
@@ -103,7 +103,7 @@
             0,
             0,
             0,
-            0
+            1
           ]
         },
         "remove": {
@@ -111,7 +111,7 @@
           "iqrMs": 0,
           "rawMs": [
             0,
-            0,
+            1,
             0,
             0,
             0,
@@ -120,10 +120,10 @@
           ]
         },
         "clear": {
-          "medianMs": 1,
+          "medianMs": 0,
           "iqrMs": 0,
           "rawMs": [
-            1
+            0
           ]
         }
       },
@@ -168,10 +168,10 @@
       "operationTiming": "Block milliseconds for 50 actions in each of 7 samples; create and clear are single-operation totals.",
       "samples": {
         "create": {
-          "medianMs": 14,
+          "medianMs": 13,
           "iqrMs": 0,
           "rawMs": [
-            14
+            13
           ]
         },
         "update": {
@@ -202,24 +202,24 @@
         },
         "swap": {
           "medianMs": 2,
-          "iqrMs": 1,
+          "iqrMs": 0,
           "rawMs": [
-            4,
             2,
             2,
             2,
             2,
-            3,
+            2,
+            2,
             3
           ]
         },
         "append": {
           "medianMs": 0,
-          "iqrMs": 1,
+          "iqrMs": 0,
           "rawMs": [
             0,
-            1,
-            1,
+            0,
+            0,
             0,
             0,
             0,
@@ -230,7 +230,7 @@
           "medianMs": 0,
           "iqrMs": 0,
           "rawMs": [
-            1,
+            0,
             0,
             0,
             0,
@@ -295,18 +295,18 @@
       "/c",
       "/a"
     ],
-    "medianMs": 122,
-    "iqrMs": 8,
-    "minMs": 32,
-    "maxMs": 140,
+    "medianMs": 125,
+    "iqrMs": 101,
+    "minMs": 16,
+    "maxMs": 148,
     "rawMs": [
-      120,
+      134,
+      122,
+      133,
+      16,
       32,
       125,
-      117,
-      128,
-      122,
-      140
+      148
     ]
   },
   "retention": {

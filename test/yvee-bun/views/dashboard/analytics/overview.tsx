@@ -76,12 +76,12 @@ export default function DashboardAnalyticsOverviewView() {
 
       <section class="dashboard-section">
         <p class="eyebrow">Most requested</p>
-        <h2>Top routes</h2>
+        <h2 id="top-routes-title">Top routes</h2>
         <p>
           Scroll this table, switch tabs and come back: the region restores the
           offset from <code>data-scroll-key</code>.
         </p>
-        <div class="dashboard-scroll" data-scroll-key="analytics-route-table">
+        <div class="dashboard-scroll" data-scroll-key="analytics-route-table" tabindex="0" aria-labelledby="top-routes-title">
           <ul class="dashboard-list">
             {topRoutes.map((row) => (
               <li key={row.path}>

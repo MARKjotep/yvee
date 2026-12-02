@@ -28,6 +28,7 @@ const restore = () => {
 
 install();
 const { State } = await import("../../src/core/state/stateful.core");
+const { StateLoaded } = await import("../../src/core/state/hook.stateful.core");
 const { dom } = await import("../../src/dom/render/node.dom");
 const { renderDom } = await import("../../src/dom/render/render.dom");
 const { Wizard } = await import("../../src/dom/render/oz.dom");
@@ -65,4 +66,67 @@ it("limits writes to changed values and releases bindings when the owning node d
   await state.flush();
   expect(owner.writes).toBe(afterDisconnect);
   Wizard.reset(bindingIds);
+});
+
+it("counts DOM writes for equal and targeted changed state updates", async () => {
+  const primary = State(0);
+  const unrelated = State(10);
+  const primaryRendered = await renderDom(dom("span", {}, primary), new Idm("binding-observability-primary"));
+  const unrelatedRendered = await renderDom(dom("span", {}, unrelated), new Idm("binding-observability-unrelated"));
+  const bindingIds = [...primaryRendered.oz.keys, ...unrelatedRendered.oz.keys];
+  for (const id of bindingIds) elements.set(id, new BindingElement(id));
+  const primaryOwner = elements.get(primaryRendered.id!)!;
+  const unrelatedOwner = elements.get(unrelatedRendered.id!)!;
+
+  try {
+    await Wizard.RPS(primaryRendered.oz);
+    await Wizard.RPS(unrelatedRendered.oz);
+    const beforeEqual = { primary: primaryOwner.writes, unrelated: unrelatedOwner.writes };
+    primary.value = 0;
+    await Promise.all([primary.flush(), unrelated.flush()]);
+    const equalDelta = {
+      primary: primaryOwner.writes - beforeEqual.primary,
+      unrelated: unrelatedOwner.writes - beforeEqual.unrelated,
+    };
+    expect(equalDelta).toEqual({ primary: 0, unrelated: 0 });
+
+    const beforeChanged = { primary: primaryOwner.writes, unrelated: unrelatedOwner.writes };
+    primary.value = 1;
+    await Promise.all([primary.flush(), unrelated.flush()]);
+    const changedDelta = {
+      primary: primaryOwner.writes - beforeChanged.primary,
+      unrelated: unrelatedOwner.writes - beforeChanged.unrelated,
+    };
+    expect(primaryOwner.innerHTML).toContain("1");
+    expect(changedDelta).toEqual({ primary: 1, unrelated: 0 });
+    console.log("DOM binding write counters (equal update / targeted changed update):", { equalDelta, changedDelta });
+  } finally {
+    Wizard.reset(bindingIds);
+  }
+});
+
+it("commits a DOM binding before the state's loaded callback and flush boundary", async () => {
+  const state = State(0);
+  const rendered = await renderDom(dom("span", {}, state), new Idm("binding-commit-order"));
+  const bindingIds = rendered.oz.keys;
+  for (const id of bindingIds) elements.set(id, new BindingElement(id));
+  const owner = elements.get(rendered.id!)!;
+  await Wizard.RPS(rendered.oz);
+  const initialHTML = owner.innerHTML;
+  const loadedHTML: string[] = [];
+  const stopLoaded = await StateLoaded<[number]>(() => { loadedHTML.push(owner.innerHTML); }, [state]);
+
+  try {
+    state.value = 7;
+    expect(owner.innerHTML).toBe(initialHTML);
+    expect(loadedHTML).toEqual([]);
+
+    await state.flush();
+    expect(owner.innerHTML).toContain("7");
+    expect(owner.innerHTML).not.toBe(initialHTML);
+    expect(loadedHTML).toEqual([owner.innerHTML]);
+  } finally {
+    stopLoaded();
+    Wizard.reset(bindingIds);
+  }
 });

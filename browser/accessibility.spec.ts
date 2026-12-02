@@ -13,6 +13,8 @@ test("route content has accessible names, landmarks and contrast, and keyboard f
   await page.keyboard.press(tab);
   await expect(page.getByRole("link", { name: "Continue", exact: true })).toBeFocused();
   await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/accessible-next$/);
+  await expect(page).toHaveTitle("Route accessible-next");
   await expect(page.locator("h1")).toHaveText("accessible-next");
   await expect(page.locator("h1")).toBeFocused();
   const status = page.locator("[data-yvee-route-status]");

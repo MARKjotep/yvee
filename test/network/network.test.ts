@@ -39,6 +39,31 @@ describe('network helper contracts', () => {
     for (const data of ['not json', '{"text":42}', '{"text":"hello"}']) await controller.message(new MessageEvent('message', { data }));
     expect(errors).toEqual(['parse', 'validation', 'handler']);
   });
+  it('keeps socket callback details for explicit handlers and uses fixed default logs', async () => {
+    const sentinel = 'socket-secret-sentinel';
+    const failure = new Error(sentinel);
+    const event = new MessageEvent('message', { data: `{"secret":"${sentinel}"}` });
+    const originalError = console.error;
+    const logged: unknown[][] = [];
+    console.error = (...args: unknown[]) => { logged.push(args); };
+    try {
+      const explicit = new SocketController();
+      let received: unknown;
+      let receivedEvent: MessageEvent | undefined;
+      explicit.onMessage(async () => { throw failure; }, {
+        onError: (error, _phase, messageEvent) => { received = error; receivedEvent = messageEvent; },
+      });
+      await explicit.message(event);
+      expect(received).toBe(failure);
+      expect(receivedEvent).toBe(event);
+
+      const defaults = new SocketController();
+      defaults.onMessage(async () => { throw failure; });
+      await defaults.message(event);
+      expect(logged).toEqual([['Yvee socket message failed']]);
+      expect(JSON.stringify(logged)).not.toContain(sentinel);
+    } finally { console.error = originalError; }
+  });
   it('retries only when requested with bounded attempts and cancels pending backoff', async () => {
     const sockets = hub(); sockets.load('/chat/1', { retry: { attempts: 1, delay: 0 } });
     FakeSocket.all[0]!.close(); await Bun.sleep(5); expect(FakeSocket.all).toHaveLength(2);

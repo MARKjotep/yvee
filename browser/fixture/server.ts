@@ -4,6 +4,12 @@ import { renderJSONScript } from '../../src/yvee';
 const build = await Bun.build({ entrypoints: [`${import.meta.dir}/client.tsx`], target: 'browser', format: 'esm' });
 if (!build.success) throw new AggregateError(build.logs, 'Browser fixture build failed');
 const client = await build.outputs[0]!.text();
+const csrfBuild = await Bun.build({ entrypoints: [`${import.meta.dir}/csrf.ts`], target: 'browser', format: 'esm' });
+if (!csrfBuild.success) throw new AggregateError(csrfBuild.logs, 'CSRF fixture build failed');
+const csrfClient = await csrfBuild.outputs[0]!.text();
+const sanitizedHTMLBuild = await Bun.build({ entrypoints: [`${import.meta.dir}/sanitized-html.ts`], target: 'browser', format: 'esm' });
+if (!sanitizedHTMLBuild.success) throw new AggregateError(sanitizedHTMLBuild.logs, 'Sanitized HTML fixture build failed');
+const sanitizedHTMLClient = await sanitizedHTMLBuild.outputs[0]!.text();
 const interactionBuild = await Bun.build({
   entrypoints: [`${import.meta.dir}/interaction/client.ts`],
   target: 'browser', format: 'iife', write: false,
@@ -24,10 +30,43 @@ const generatedManifest = {
   routeA: { js: 'route-a.js', css: 'route-a.css' },
   routeB: { js: 'route-b.js', css: 'route-b.css' },
 };
+const fixtureSvg = await Bun.file(`${import.meta.dir}/assets/media/fixture.svg`).arrayBuffer();
+const hydrationEffectHits = new Map<string, number>();
 const render = createApp('fixture', true, '/client.js').server();
+const staticPortalRender = createApp(undefined, true, '/portal/client.js', '/portal').server();
 Bun.serve({ hostname: '127.0.0.1', port: Number(process.env.YVEE_FIXTURE_PORT ?? 3851), async fetch(request) {
   const url = new URL(request.url);
   if (url.pathname === '/health') return new Response('ok');
+  if (url.pathname === '/__yvee_fixture__/fixture.svg') {
+    return new Response(fixtureSvg, { headers: { 'content-type': 'image/svg+xml' } });
+  }
+  if (url.pathname === '/csrf-origins/client.js') return new Response(csrfClient, { headers: { 'content-type': 'text/javascript' } });
+  if (url.pathname === '/csrf-origins') return new Response('<!doctype html><html><head><meta charset="utf-8"><title>CSRF origins</title></head><body><script type="module" src="/csrf-origins/client.js"></script></body></html>', { headers: { 'content-type': 'text/html' } });
+  if (url.pathname === '/csrf-ok') return Response.json({ ok: true });
+  if (url.pathname === '/csrf-redirect') return Response.redirect('https://evil.test/collect', 307);
+  if (url.pathname === '/csrf-mint-redirect') return Response.redirect('https://evil.test/mint', 302);
+  if (url.pathname === '/sanitized-html/client.js') return new Response(sanitizedHTMLClient, { headers: { 'content-type': 'text/javascript' } });
+  if (url.pathname === '/sanitized-html') {
+    return new Response('<!doctype html><html><head><meta charset="utf-8"><title>Sanitized HTML fixture</title></head><body><main id="fixture"><div id="host"></div></main><script type="module" src="/sanitized-html/client.js"></script></body></html>', { headers: { 'content-type': 'text/html' } });
+  }
+  if (url.pathname === '/portal/client.js') return new Response(client, { headers: { 'content-type': 'text/javascript' } });
+  if (url.pathname.startsWith('/portal/style/')) return new Response('body { margin: 8px }', { headers: { 'content-type': 'text/css' } });
+  if (url.pathname === '/portal' || url.pathname.startsWith('/portal/')) {
+    // Model a static host's index fallback: every non-asset URL under /portal
+    // receives the same shell while the browser keeps its requested deep URL.
+    const result = await staticPortalRender.withStatus({ url: new URL('/portal/', url.origin) });
+    const html = result.html.replace('</head>', `${renderJSONScript({ text: hostile }, { id: 'bootstrap' })}</head>`);
+    return new Response(html, { status: result.status, headers: { 'content-type': 'text/html' } });
+  }
+  if (url.pathname === '/hydration-effects-hit') {
+    const key = url.searchParams.get('case') ?? 'default';
+    hydrationEffectHits.set(key, (hydrationEffectHits.get(key) ?? 0) + 1);
+    return new Response('counted');
+  }
+  if (url.pathname === '/hydration-effects-count') {
+    const key = url.searchParams.get('case') ?? 'default';
+    return Response.json({ count: hydrationEffectHits.get(key) ?? 0 });
+  }
   if (url.pathname.endsWith('/generated/manifest.json')) {
     return Response.json(generatedManifest, { headers: { 'access-control-allow-origin': '*' } });
   }
@@ -43,7 +82,19 @@ Bun.serve({ hostname: '127.0.0.1', port: Number(process.env.YVEE_FIXTURE_PORT ??
   if (url.pathname === '/interaction.js') return new Response(interactionClient, { headers: { 'content-type': 'text/javascript' } });
   if (url.pathname === '/gate') return new Response('released');
   if (url.pathname.startsWith('/style/')) return new Response('body { margin: 8px }', { headers: { 'content-type': 'text/css' } });
+  if (url.pathname === '/trusted-types') {
+    const result = await render.withStatus({ url });
+    const html = result.html.replace('</head>', `${renderJSONScript({ text: hostile }, { id: 'bootstrap' })}</head>`);
+    return new Response(html, {
+      status: result.status,
+      headers: {
+        'content-type': 'text/html',
+        'content-security-policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; require-trusted-types-for 'script'",
+      },
+    });
+  }
   const nonce = url.searchParams.has('csp') ? crypto.randomUUID() : undefined;
-  const html = await render({ url, ...(nonce ? { nonce } : {}) });
-  return new Response(html.replace('</head>', `${renderJSONScript({ text: hostile }, { id: 'bootstrap', ...(nonce ? { nonce } : {}) })}</head>`), { headers: { 'content-type': 'text/html', ...(nonce ? { 'content-security-policy': `default-src 'self'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; style-src-elem 'self' 'nonce-${nonce}'` } : {}) } });
+  const result = await render.withStatus({ url, ...(nonce ? { nonce } : {}) });
+  const html = result.html.replace('</head>', `${renderJSONScript({ text: hostile }, { id: 'bootstrap', ...(nonce ? { nonce } : {}) })}</head>`);
+  return new Response(html, { status: result.status, headers: { 'content-type': 'text/html', ...(nonce ? { 'content-security-policy': `default-src 'self'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; style-src-elem 'self' 'nonce-${nonce}'` } : {}) } });
 } });

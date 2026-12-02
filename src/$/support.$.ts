@@ -52,13 +52,15 @@ const booleanAttributes = new Set([
 export const isBooleanAttribute = (name: string) =>
   booleanAttributes.has(name.toLowerCase());
 
-export const toAttributeValue = (value: unknown): string => {
+export const toAttributeValue = (value: unknown, attributeName?: string): string => {
   if (Array.isArray(value)) {
     return value.filter((item) => item !== undefined).join(" ");
   }
-  if (typeof value === "function") return toAttributeValue(value());
+  if (typeof value === "function") return toAttributeValue(value(), attributeName);
   if (value === undefined || value === null) return "";
-  if (typeof value === "boolean") return value ? "" : "false";
+  if (typeof value === "boolean") {
+    return isBooleanAttribute(attributeName ?? "") && value ? "" : String(value);
+  }
   if (typeof value === "object") {
     try {
       return JSON.stringify(value) ?? "";

@@ -1,7 +1,11 @@
-import { createApp, metrics, counter, reactiveText, reactiveURL, stateErrors, largeItems, replaceLargeItems, largeFineRows, replaceFineItem } from './app';
+import { createApp, metrics, counter, reactiveText, reactiveURL, stateErrors, largeItems, replaceLargeItems, largeFineRows, replaceFineItem, attributeEditable, attributeValue, attributeChecked, styleBackground, styleAccent, refTarget, refBranch } from './app';
 import { IndexedDatabase, Schema, t, local, session } from '../../src';
+import { Elem } from '../../src/$/element/element.$';
+import { runReactiveBenchmark } from './reactive-benchmark';
 
-const app = createApp();
+const historyDisabled = new URLSearchParams(location.search).has('history-disabled');
+const deployedBase = location.pathname === '/portal' || location.pathname.startsWith('/portal/') ? '/portal' : '/';
+const app = createApp(undefined, !historyDisabled, deployedBase === '/' ? '/client.js' : '/portal/client.js', deployedBase);
 const original = document.querySelector('button');
 if (location.search.includes('mismatch')) original?.setAttribute('data-mismatch', 'yes');
 const nonce = document.querySelector<HTMLScriptElement>("script[src='/client.js']")?.nonce;
@@ -9,6 +13,27 @@ let dispose = await app.render(nonce ? { nonce } : {});
 const fixture = {
   storage: { IndexedDatabase, Schema, t, local, session },
   app, metrics, counter, reactiveText, reactiveURL, stateErrors, largeItems, replaceLargeItems, largeFineRows, replaceFineItem,
+  attributeEditable, attributeValue, attributeChecked,
+  styleBackground, styleAccent, refTarget,
+  childPropsPrototypeRegression: () => {
+    const host = document.createElement('div');
+    document.body.append(host);
+    const props = Object.defineProperty({ id: 'child-props', value: 'assigned value' }, '__proto__', {
+      value: { polluted: true }, enumerable: true, writable: true, configurable: true,
+    });
+    const parent = new Elem(host);
+    const html = parent.newChild('input', props);
+    const svg = parent.newChildNS('svg', props);
+    return { html: html.e, svg: svg.e };
+  },
+  replaceRefTarget: async () => {
+    refBranch.value = <button id="ref-target" ref={refTarget}>Replacement target</button>;
+    await refBranch.flush();
+  },
+  setAttributeValueProperty(value: string) { new Elem(document.querySelector<HTMLInputElement>('#attribute-value')!).value = value; },
+  setAttribute(element: Element, name: string, value: unknown) {
+    new Elem(element).attr.set({ [name]: value });
+  },
   reused: original === document.querySelector('button'),
   dispose: () => dispose(),
   remount: async () => { dispose = await app.render(nonce ? { nonce } : {}); },
@@ -21,4 +46,5 @@ const fixture = {
   },
 };
 Object.assign(window, { fixture });
+Object.assign(window, { runReactiveBenchmark });
 document.documentElement.dataset.ready = 'yes';

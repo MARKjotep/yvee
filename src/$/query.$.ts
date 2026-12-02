@@ -7,6 +7,21 @@ export type Elements =
 export type TagNames = keyof HTMLElementTagNameMap | keyof SVGElementTagNameMap;
 
 const ElementIds = new Map<string, Elements>();
+const ScopedElementIds = new Map<string, Elements>();
+const ScopedElementKeys = new Set<string>();
+
+export function registerScopedElement(key: string, element: Elements) {
+  ScopedElementKeys.add(key);
+  ScopedElementIds.set(key, element);
+}
+
+export function reserveScopedElement(key: string) { ScopedElementKeys.add(key); }
+export function clearScopedElement(key: string) { ScopedElementIds.delete(key); }
+
+export function unregisterScopedElement(key: string) {
+  ScopedElementIds.delete(key);
+  ScopedElementKeys.delete(key);
+}
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> => {
   if (value === null || typeof value !== "object") return false;
@@ -16,6 +31,12 @@ const isPlainObject = (value: unknown): value is Record<string, unknown> => {
 
 export const getElementById = (key: string): Elements | undefined => {
   if (typeof document === "undefined") return;
+  if (ScopedElementKeys.has(key)) {
+    const scoped = ScopedElementIds.get(key);
+    if (scoped?.isConnected && scoped.getAttribute("data-yv-node") === key) return scoped;
+    ScopedElementIds.delete(key);
+    return;
+  }
   const cached = ElementIds.get(key);
   if (cached?.isConnected && cached.id === key) return cached;
   ElementIds.delete(key);

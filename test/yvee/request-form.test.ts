@@ -90,7 +90,14 @@ describe("requestForm", () => {
 
   it("forwards CSRF options", async () => {
     const previousDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
-    Object.defineProperty(globalThis, "document", { configurable: true, value: { cookie: "csrf_token=form-token" } });
+    Object.defineProperty(globalThis, "document", {
+      configurable: true,
+      value: {
+        cookie: "csrf_token=form-token",
+        location: { origin: "https://app.test" },
+        baseURI: "https://app.test/",
+      },
+    });
     const seen: { header: string | null } = { header: null };
     const fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
       seen.header = new Headers(init?.headers).get("x-csrf-token");

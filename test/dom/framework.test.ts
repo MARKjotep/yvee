@@ -77,6 +77,30 @@ describe("framework basics", () => {
     expect(count.value).toBe(1);
   });
 
+  it("updates every live binding that shares one State instance", async () => {
+    const shared = new Stateful(0);
+    const first: number[] = [];
+    const second: number[] = [];
+    connectRenderedElements(["shared-root-a", "shared-root-b"]);
+
+    const stopFirst = await shared.call(function (value: number) { first.push(value); }, "shared")("shared-root-a");
+    const stopSecond = await shared.call(function (value: number) { second.push(value); }, "shared")("shared-root-b");
+    try {
+      shared.value = 1;
+      await shared.flush();
+      expect(first).toEqual([1]);
+      expect(second).toEqual([1]);
+    } finally {
+      stopFirst();
+      stopSecond();
+    }
+
+    shared.value = 2;
+    await shared.flush();
+    expect(first).toEqual([1]);
+    expect(second).toEqual([1]);
+  });
+
   it("unloads state event subscriptions when their owning element is reset", async () => {
     const state = new Stateful(0);
     const seen: number[] = [];
@@ -95,6 +119,61 @@ describe("framework basics", () => {
     state.value = 2;
     await state.flush();
     expect(seen).toEqual([1]);
+  });
+
+  it("rolls back partial RPS staging and keeps cleanup running after a cleanup throws", async () => {
+    const broken = new OZ();
+    const first = new CATT("rollback-first");
+    first.setId("rollback-first");
+    let firstCleanup = 0;
+    first.events.set("ready", () => () => {
+      firstCleanup++;
+      throw new Error("cleanup failed");
+    });
+    broken.set(first);
+
+    const second = new CATT("rollback-second");
+    second.setId("rollback-second");
+    let secondCleanup = 0;
+    second.events.set("ready", () => () => { secondCleanup++; });
+    broken.set(second);
+
+    const setupFailure = new Error("later setup failed");
+    const third = new CATT("rollback-third");
+    third.setId("rollback-third");
+    third.events.set("ready", () => { throw setupFailure; });
+    broken.set(third);
+
+    for (const id of ["rollback-first", "rollback-second", "rollback-third"]) {
+      mountedElements.set(id, new TestElement(id));
+    }
+    broken.addOwner("rollback-list-owner", () => {
+      throw new Error("failed render owner must not be activated");
+    });
+
+    try {
+      let failure: unknown;
+      try { await Wizard.RPS(broken); } catch (error) { failure = error; }
+      expect(failure).toBeInstanceOf(AggregateError);
+      const errors = (failure as AggregateError).errors;
+      expect(errors[0]).toBe(setupFailure);
+      expect(errors[1]).toBeInstanceOf(AggregateError);
+      expect((errors[1] as AggregateError).errors).toHaveLength(1);
+      expect(firstCleanup).toBe(1);
+      expect(secondCleanup).toBe(1);
+
+      const valid = new OZ();
+      const recovered = new CATT("rollback-recovered");
+      recovered.setId("rollback-recovered");
+      let recoveredReady = 0;
+      recovered.events.set("ready", () => { recoveredReady++; });
+      valid.set(recovered);
+      mountedElements.set("rollback-recovered", new TestElement("rollback-recovered"));
+      await expect(Wizard.RPS(valid)).resolves.toBe(Wizard);
+      expect(recoveredReady).toBe(1);
+    } finally {
+      Wizard.reset(["rollback-first", "rollback-second", "rollback-third", "rollback-recovered"]);
+    }
   });
 
   it("deletes falsey values from record state", () => {
@@ -188,6 +267,20 @@ describe("framework basics", () => {
     target.dispatchEvent(new Event("click"));
 
     expect(received).toBe(true);
+  });
+
+  it("attaches and removes a custom event through Elem", () => {
+    const target = new EventTarget();
+    const element = new Elem(target as unknown as HTMLElement);
+    let received = 0;
+    const handler = () => { received++; };
+
+    element.on("yvee-custom", handler, true);
+    target.dispatchEvent(new Event("yvee-custom"));
+    element.remove_on("yvee-custom", handler, true);
+    target.dispatchEvent(new Event("yvee-custom"));
+
+    expect(received).toBe(1);
   });
 
   it("wraps an element passed directly to the selector", () => {
@@ -303,5 +396,33 @@ describe("framework basics", () => {
     await Wizard.RPS();
     element.dispatchEvent(new Event("click"));
     expect(clicks).toBe(1);
+  });
+
+  it("releases listeners from a detached element when a replacement reuses its ID", async () => {
+    let oldClicks = 0;
+    let replacementClicks = 0;
+    const oldCatt = new CATT("reused-listener-id");
+    oldCatt.setId("reused-listener-id");
+    oldCatt.events.set("click", () => { oldClicks++; });
+    const oldOZ = new OZ().set(oldCatt);
+    const oldElement = new TestElement("reused-listener-id");
+    mountedElements.set("reused-listener-id", oldElement);
+
+    await oldOZ.stage();
+    oldElement.dispatchEvent(new Event("click"));
+    expect(oldClicks).toBe(1);
+
+    oldElement.isConnected = false;
+    const replacement = new TestElement("reused-listener-id");
+    mountedElements.set("reused-listener-id", replacement);
+    const replacementCatt = new CATT("reused-listener-id");
+    replacementCatt.setId("reused-listener-id");
+    replacementCatt.events.set("click", () => { replacementClicks++; });
+
+    await new OZ().set(replacementCatt).stage();
+    oldElement.dispatchEvent(new Event("click"));
+    replacement.dispatchEvent(new Event("click"));
+    expect(oldClicks).toBe(1);
+    expect(replacementClicks).toBe(1);
   });
 });

@@ -1,0 +1,13 @@
+{
+  "extends": "./tsconfig.json",
+  "include": [
+    "src/**/*.ts",
+    "src/**/*.tsx",
+    "index.ts",
+    "browser.ts",
+    "server.ts",
+    "jsx-runtime.ts",
+    "builder.ts"
+  ],
+  "exclude": ["node_modules", "dist", "type-tests", "types"]
+}

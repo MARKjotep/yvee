@@ -188,15 +188,12 @@ describe("head asset resolution during server rendering", () => {
     expect(html).toContain('href="//cdn.example.com/font.woff2"');
   });
 
-  it("passes data: hrefs through byte-identically in SSR", async () => {
+  it("rejects data: hrefs in SSR according to ADR-11", async () => {
     const app = new Yvee({ history: false });
     app.register(AboutPage);
-    const href = "data:image/svg+xml;base64,PHN2Zy8+";
-    app.head({ link: [{ rel: "icon", href }] });
+    app.head({ link: [{ rel: "icon", href: "data:image/svg+xml;base64,PHN2Zy8+" }] });
 
-    const html = await app.renderHTML("/about");
-
-    expect(html).toContain(`href="${href}"`);
+    await expect(app.renderHTML("/about")).rejects.toThrow("URL scheme");
   });
 
   it("still rejects executable hrefs during SSR", async () => {

@@ -34,17 +34,37 @@ describe('rendering trust boundaries', () => {
     await expect(renderDom(new DOM('img', { onload: { x: 'x' } }, []))).rejects.toThrow('Executable attribute');
   });
 
-  it('allows documented URL schemes and raster image data while rejecting SVG and data srcsets', () => {
-    for (const value of ['/relative', '#anchor', '//example.com/x', 'https://example.com', 'mailto:a@b', 'tel:123', 'data:image/svg+xml,<svg/>', 'data:text/html,<p>x</p>']) {
-      expect(() => validateAttribute('href', value)).not.toThrow();
-      expect(() => validateAttribute('xlink:href', value)).not.toThrow();
+  it('applies URL scheme policy by attribute context', () => {
+    const links = ['href', 'xlink:href'];
+    const safeLinks = ['/relative', '#anchor', '//example.com/x', 'https://example.com', 'mailto:a@b', 'tel:123'];
+    for (const attribute of links) {
+      for (const value of safeLinks) expect(() => validateAttribute(attribute, value), `${attribute} ${value}`).not.toThrow();
+      for (const value of ['data:image/png;base64,YQ==', 'data:image/svg+xml,<svg/>', 'data:text/html,<p>x</p>', 'javascript:alert(1)', 'JaVa\nScRiPt:alert(1)', 'java\u0000script:alert(1)']) {
+        expect(() => validateAttribute(attribute, value), `${attribute} ${value}`).toThrow();
+      }
     }
-    expect(() => validateAttribute('src', 'data:text/plain,hi')).toThrow();
-    expect(() => validateAttribute('src', 'data:image/png;base64,YQ==')).not.toThrow();
-    expect(() => validateAttribute('src', 'data:image/svg+xml;base64,YQ==')).toThrow();
+    for (const value of ['/relative.png', 'https://example.com/image.png', 'data:image/png;base64,YQ==', 'data:image/gif;base64,YQ==', 'data:image/jpeg;base64,YQ==', 'data:image/webp;base64,YQ==', 'data:image/avif;base64,YQ==']) {
+      expect(() => validateAttribute('src', value), value).not.toThrow();
+    }
+    for (const value of ['mailto:a@b', 'tel:123', 'data:text/plain,hi', 'data:image/svg+xml;base64,YQ==', 'javascript:alert(1)', 'data:image/png;base64,not+valid!']) {
+      expect(() => validateAttribute('src', value), value).toThrow();
+    }
+    for (const attribute of ['action', 'formaction', 'poster', 'cite', 'background', 'data']) {
+      for (const value of ['https://example.com/resource', '/relative', '#anchor']) expect(() => validateAttribute(attribute, value)).not.toThrow();
+      expect(() => validateAttribute(attribute, 'data:image/png;base64,YQ==')).toThrow();
+      expect(() => validateAttribute(attribute, 'mailto:a@b')).toThrow();
+    }
     expect(() => validateAttribute('srcset', '/a.png 1x, https://example.com/b.png 2x')).not.toThrow();
-    expect(() => validateAttribute('srcset', '/a.png 1x, javascript:alert(1) 2x')).toThrow();
-    expect(() => validateAttribute('srcset', 'data:image/png;base64,YQ==')).toThrow();
+    for (const value of ['/a.png 1x, javascript:alert(1) 2x', 'data:image/png;base64,YQ==', '/a.png 1x, data:image/png;base64,YQ== 2x']) {
+      expect(() => validateAttribute('srcset', value)).toThrow();
+    }
+  });
+
+  it('uses the strict URL scheme check for ASCII controls and malformed scheme-like values', () => {
+    for (const value of ['java\tscript:alert(1)', 'java\nscript:alert(1)', 'java\rscript:alert(1)', 'java\u0000script:alert(1)']) {
+      expect(() => validateAttribute('href', value), value).toThrow();
+      expect(() => validateAttribute('src', value), value).toThrow();
+    }
   });
 
   it('rejects HTML parser breakouts in both configured and TSX inline code', async () => {
@@ -133,4 +153,76 @@ it('uses the same attribute policy in browser helpers and keeps insert.text lite
   expect(() => element.attr.set({ onclick: 'alert(1)' })).toThrow();
   element.insert('beforeend').text('<img src=x>');
   expect(literal).toBe('<img src=x>');
+});
+
+it('inserts sanitized fragments directly and preserves the raw HTML alias', async () => {
+  const { Elem } = await import('../../src/$/element/element.$');
+  class Fragment {
+    readonly nodeType = 11;
+  }
+  class ShadowRoot extends Fragment {}
+  const view = { DocumentFragment: Fragment, ShadowRoot };
+  const calls: Array<{ fragment: Node; anchor: Node | null }> = [];
+  const anchor = {} as Node;
+  const destination = {
+    namespaceURI: 'http://www.w3.org/1999/xhtml',
+    localName: 'section',
+    ownerDocument: { defaultView: view },
+    firstChild: anchor,
+    insertBefore(fragment: Node, before: Node | null) {
+      calls.push({ fragment, anchor: before });
+      return fragment;
+    },
+  } as unknown as HTMLElement;
+  const target = new Elem(destination);
+  const fragment = new Fragment();
+  expect(target.insert('afterbegin').sanitizedHTML('<b>safe</b>', (source) => {
+    expect(source).toBe('<b>safe</b>');
+    return fragment as unknown as DocumentFragment;
+  })).toBe(target);
+  expect(calls).toEqual([{ fragment, anchor }]);
+
+  const raw: string[] = [];
+  const rawTarget = new Elem({
+    insertAdjacentHTML(position: string, markup: string) { raw.push(`${position}:${markup}`); },
+  } as unknown as HTMLElement);
+  expect(rawTarget.insert('beforeend').unsafeHTML('<b>', 'safe</b>')).toBe(rawTarget);
+  expect(rawTarget.insert('beforeend').HTML('<i>legacy</i>')).toBe(rawTarget);
+  expect(raw).toEqual(['beforeend:<b>', 'beforeend:safe</b>', 'beforeend:<i>legacy</i>']);
+});
+
+it('validates sanitized HTML arguments, destinations, fragments and callback mutations before insertion', async () => {
+  const { Elem } = await import('../../src/$/element/element.$');
+  class Fragment {
+    readonly nodeType = 11;
+  }
+  class ShadowRoot extends Fragment {}
+  const view = { DocumentFragment: Fragment, ShadowRoot };
+  let insertions = 0;
+  const makeDestination = (localName = 'div') => ({
+    namespaceURI: 'http://www.w3.org/1999/xhtml',
+    localName,
+    ownerDocument: { defaultView: view },
+    insertBefore() { insertions++; },
+  }) as unknown as HTMLElement;
+  const valid = new Elem(makeDestination());
+  let callbacks = 0;
+  const sanitize = () => { callbacks++; return new Fragment() as unknown as DocumentFragment; };
+
+  expect(() => valid.insert('beforeend').sanitizedHTML('input', undefined as never)).toThrow(TypeError);
+  expect(() => valid.insert('beforeend').sanitizedHTML('input', (() => '<b>x</b>') as never)).toThrow(TypeError);
+  expect(() => valid.insert('beforeend').sanitizedHTML('input', (() => Promise.resolve(new Fragment())) as never)).toThrow(TypeError);
+  expect(() => valid.insert('beforeend').sanitizedHTML('input', (() => new ShadowRoot()) as never)).toThrow(TypeError);
+  expect(() => new Elem(makeDestination('script')).insert('beforeend').sanitizedHTML('input', sanitize)).toThrow(TypeError);
+  expect(callbacks).toBe(0);
+
+  const target = makeDestination();
+  const parent = makeDestination();
+  Object.defineProperty(target, 'parentElement', { value: parent, configurable: true });
+  const outer = new Elem(target);
+  expect(() => outer.insert('beforebegin').sanitizedHTML('input', () => {
+    Object.defineProperty(target, 'parentElement', { value: null, configurable: true });
+    return new Fragment() as unknown as DocumentFragment;
+  })).toThrow(TypeError);
+  expect(insertions).toBe(0);
 });

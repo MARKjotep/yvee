@@ -1,0 +1,9 @@
+.tasks-page { max-width: 880px; margin: 0 auto; padding: 2rem; }
+.tasks-page header { margin-bottom: 1.5rem; }
+.tasks-page h1 { margin: .25rem 0; font-size: clamp(2rem, 5vw, 3rem); }
+.tasks-page header > p:last-child { color: #61746d; }
+.task-list { display: grid; gap: .75rem; margin: 0; padding: 0; list-style: none; }
+.task-row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1rem 1.15rem; border: 1px solid #dce6df; border-radius: 1rem; background: #fff; }
+.task-row > div { display: grid; gap: .25rem; }
+.task-row > div span, .task-status { color: #64756e; font-size: .9rem; }
+.task-row button { border: 0; border-radius: .65rem; padding: .65rem .85rem; background: #246354; color: white; font: inherit; cursor: pointer; }

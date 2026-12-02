@@ -67,3 +67,4 @@ export { requireGuard, allGuards, whenGuard, paramsGuard } from "./guards";
 export type { ContextGuard, GuardPredicate, GuardFallback, GuardRejection } from "./guards";
 
 export { serializePayload, renderJSONScript } from "../dom/render/trust.dom";
+export { ServerOutputLimitError } from "../dom/render/output-budget.dom";

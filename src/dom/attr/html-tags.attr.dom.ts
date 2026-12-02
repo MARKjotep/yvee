@@ -1,7 +1,7 @@
-import type { EAttr } from "./base.attr.dom";
+import type { IntrinsicAttr } from "./base.attr.dom";
 import type { DVal } from "./value-types.attr.dom";
 
-export interface aAttr<T = DVal> extends EAttr {
+export interface aAttr<T = DVal> extends IntrinsicAttr<T> {
   download?: T | undefined;
   href?: T | undefined;
   hreflang?: T | undefined;
@@ -13,7 +13,7 @@ export interface aAttr<T = DVal> extends EAttr {
   target?: T | undefined;
 }
 
-export interface areaAttr<T = DVal> extends EAttr {
+export interface areaAttr<T = DVal> extends IntrinsicAttr<T> {
   alt?: T | undefined;
   coords?: T | undefined;
   download?: T | undefined;
@@ -26,7 +26,7 @@ export interface areaAttr<T = DVal> extends EAttr {
   target?: T | undefined;
 }
 
-export interface audioAttr<T = DVal> extends EAttr {
+export interface audioAttr<T = DVal> extends IntrinsicAttr<T> {
   autoplay?: T | undefined;
   controls?: T | undefined;
   crossorigin?: T | undefined;
@@ -36,16 +36,16 @@ export interface audioAttr<T = DVal> extends EAttr {
   src?: T | undefined;
 }
 
-export interface baseAttr<T = DVal> extends EAttr {
+export interface baseAttr<T = DVal> extends IntrinsicAttr<T> {
   href?: T | undefined;
   target?: T | undefined;
 }
 
-export interface blockquoteAttr<T = DVal> extends EAttr {
+export interface blockquoteAttr<T = DVal> extends IntrinsicAttr<T> {
   cite?: T | undefined;
 }
 
-export interface buttonAttr<T = DVal> extends EAttr {
+export interface buttonAttr<T = DVal> extends IntrinsicAttr<T> {
   disabled?: T | undefined;
   form?: T | undefined;
   formaction?: T | undefined;
@@ -58,50 +58,50 @@ export interface buttonAttr<T = DVal> extends EAttr {
   value?: T | undefined;
 }
 
-export interface canvasAttr<T = DVal> extends EAttr {
+export interface canvasAttr<T = DVal> extends IntrinsicAttr<T> {
   height?: T | undefined;
   width?: T | undefined;
 }
 
-export interface colAttr<T = DVal> extends EAttr {
+export interface colAttr<T = DVal> extends IntrinsicAttr<T> {
   span?: T | undefined;
 }
 
-export interface colgroupAttr<T = DVal> extends EAttr {
+export interface colgroupAttr<T = DVal> extends IntrinsicAttr<T> {
   span?: T | undefined;
 }
 
-export interface dataAttr<T = DVal> extends EAttr {
+export interface dataAttr<T = DVal> extends IntrinsicAttr<T> {
   value?: T | undefined;
 }
 
-export interface delAttr<T = DVal> extends EAttr {
+export interface delAttr<T = DVal> extends IntrinsicAttr<T> {
   cite?: T | undefined;
   datetime?: T | undefined;
 }
 
-export interface detailsAttr<T = DVal> extends EAttr {
+export interface detailsAttr<T = DVal> extends IntrinsicAttr<T> {
   open?: T | undefined;
 }
 
-export interface dialogAttr<T = DVal> extends EAttr {
+export interface dialogAttr<T = DVal> extends IntrinsicAttr<T> {
   open?: T | undefined;
 }
 
-export interface embedAttr<T = DVal> extends EAttr {
+export interface embedAttr<T = DVal> extends IntrinsicAttr<T> {
   height?: T | undefined;
   src?: T | undefined;
   type?: T | undefined;
   width?: T | undefined;
 }
 
-export interface fieldsetAttr<T = DVal> extends EAttr {
+export interface fieldsetAttr<T = DVal> extends IntrinsicAttr<T> {
   disabled?: T | undefined;
   form?: T | undefined;
   name?: T | undefined;
 }
 
-export interface formAttr<T = DVal> extends EAttr {
+export interface formAttr<T = DVal> extends IntrinsicAttr<T> {
   accept?: T | undefined;
   "accept-charset"?: T | undefined;
   action?: T | undefined;
@@ -113,7 +113,7 @@ export interface formAttr<T = DVal> extends EAttr {
   target?: T | undefined;
 }
 
-export interface iframeAttr<T = DVal> extends EAttr {
+export interface iframeAttr<T = DVal> extends IntrinsicAttr<T> {
   allow?: T | undefined;
   csp?: T | undefined;
   loading?: T | undefined;
@@ -126,7 +126,7 @@ export interface iframeAttr<T = DVal> extends EAttr {
   width?: T | undefined;
 }
 
-export interface imgAttr<T = DVal> extends EAttr {
+export interface imgAttr<T = DVal> extends IntrinsicAttr<T> {
   alt?: T | undefined;
   crossorigin?: T | undefined;
   decoding?: T | undefined;
@@ -141,7 +141,7 @@ export interface imgAttr<T = DVal> extends EAttr {
   width?: T | undefined;
 }
 
-export interface inputAttr<T = DVal> extends EAttr {
+export interface inputAttr<T = DVal> extends IntrinsicAttr<T> {
   accept?: T | undefined;
   alt?: T | undefined;
   autocomplete?: T | undefined;
@@ -176,21 +176,21 @@ export interface inputAttr<T = DVal> extends EAttr {
   width?: T | undefined;
 }
 
-export interface insAttr<T = DVal> extends EAttr {
+export interface insAttr<T = DVal> extends IntrinsicAttr<T> {
   cite?: T | undefined;
   datetime?: T | undefined;
 }
 
-export interface labelAttr<T = DVal> extends EAttr {
+export interface labelAttr<T = DVal> extends IntrinsicAttr<T> {
   for?: T | undefined;
   form?: T | undefined;
 }
 
-export interface liAttr<T = DVal> extends EAttr {
+export interface liAttr<T = DVal> extends IntrinsicAttr<T> {
   value?: T | undefined;
 }
 
-export interface linkAttr<T = DVal> extends EAttr {
+export interface linkAttr<T = DVal> extends IntrinsicAttr<T> {
   as?: T | undefined;
   crossorigin?: T | undefined;
   href?: T | undefined;
@@ -203,22 +203,23 @@ export interface linkAttr<T = DVal> extends EAttr {
   type?: T | undefined;
 }
 
-export interface mapAttr<T = DVal> extends EAttr {
+export interface mapAttr<T = DVal> extends IntrinsicAttr<T> {
   name?: T | undefined;
 }
 
-export interface menuAttr<T = DVal> extends EAttr {
+export interface menuAttr<T = DVal> extends IntrinsicAttr<T> {
   type?: T | undefined;
 }
 
-export interface metaAttr<T = DVal> extends EAttr {
+export interface metaAttr<T = DVal> extends IntrinsicAttr<T> {
   charset?: T | undefined;
   content?: T | undefined;
   "http-equiv"?: T | undefined;
   name?: T | undefined;
+  property?: T | undefined;
 }
 
-export interface meterAttr<T = DVal> extends EAttr {
+export interface meterAttr<T = DVal> extends IntrinsicAttr<T> {
   form?: T | undefined;
   high?: T | undefined;
   low?: T | undefined;
@@ -228,7 +229,7 @@ export interface meterAttr<T = DVal> extends EAttr {
   value?: T | undefined;
 }
 
-export interface objectAttr<T = DVal> extends EAttr {
+export interface objectAttr<T = DVal> extends IntrinsicAttr<T> {
   data?: T | undefined;
   form?: T | undefined;
   name?: T | undefined;
@@ -238,46 +239,46 @@ export interface objectAttr<T = DVal> extends EAttr {
   width?: T | undefined;
 }
 
-export interface olAttr<T = DVal> extends EAttr {
+export interface olAttr<T = DVal> extends IntrinsicAttr<T> {
   reversed?: T | undefined;
   start?: T | undefined;
   type?: T | undefined;
 }
 
-export interface optgroupAttr<T = DVal> extends EAttr {
+export interface optgroupAttr<T = DVal> extends IntrinsicAttr<T> {
   disabled?: T | undefined;
   label?: T | undefined;
 }
 
-export interface optionAttr<T = DVal> extends EAttr {
+export interface optionAttr<T = DVal> extends IntrinsicAttr<T> {
   disabled?: T | undefined;
   label?: T | undefined;
   selected?: T | undefined;
   value?: T | undefined;
 }
 
-export interface outputAttr<T = DVal> extends EAttr {
+export interface outputAttr<T = DVal> extends IntrinsicAttr<T> {
   for?: T | undefined;
   form?: T | undefined;
   name?: T | undefined;
 }
 
-export interface paramAttr<T = DVal> extends EAttr {
+export interface paramAttr<T = DVal> extends IntrinsicAttr<T> {
   name?: T | undefined;
   value?: T | undefined;
 }
 
-export interface progressAttr<T = DVal> extends EAttr {
+export interface progressAttr<T = DVal> extends IntrinsicAttr<T> {
   form?: T | undefined;
   max?: T | undefined;
   value?: T | undefined;
 }
 
-export interface qAttr<T = DVal> extends EAttr {
+export interface qAttr<T = DVal> extends IntrinsicAttr<T> {
   cite?: T | undefined;
 }
 
-export interface scriptAttr<T = DVal> extends EAttr {
+export interface scriptAttr<T = DVal> extends IntrinsicAttr<T> {
   async?: T | undefined;
   crossorigin?: T | undefined;
   defer?: T | undefined;
@@ -287,7 +288,7 @@ export interface scriptAttr<T = DVal> extends EAttr {
   type?: T | undefined;
 }
 
-export interface selectAttr<T = DVal> extends EAttr {
+export interface selectAttr<T = DVal> extends IntrinsicAttr<T> {
   autocomplete?: T | undefined;
   disabled?: T | undefined;
   form?: T | undefined;
@@ -297,7 +298,7 @@ export interface selectAttr<T = DVal> extends EAttr {
   size?: T | undefined;
 }
 
-export interface sourceAttr<T = DVal> extends EAttr {
+export interface sourceAttr<T = DVal> extends IntrinsicAttr<T> {
   media?: T | undefined;
   sizes?: T | undefined;
   src?: T | undefined;
@@ -305,18 +306,18 @@ export interface sourceAttr<T = DVal> extends EAttr {
   type?: T | undefined;
 }
 
-export interface styleAttr<T = DVal> extends EAttr {
+export interface styleAttr<T = DVal> extends IntrinsicAttr<T> {
   media?: T | undefined;
   type?: T | undefined;
 }
 
-export interface tdAttr<T = DVal> extends EAttr {
+export interface tdAttr<T = DVal> extends IntrinsicAttr<T> {
   colspan?: T | undefined;
   headers?: T | undefined;
   rowspan?: T | undefined;
 }
 
-export interface textareaAttr<T = DVal> extends EAttr {
+export interface textareaAttr<T = DVal> extends IntrinsicAttr<T> {
   autocomplete?: T | undefined;
   cols?: T | undefined;
   dirname?: T | undefined;
@@ -334,18 +335,18 @@ export interface textareaAttr<T = DVal> extends EAttr {
   wrap?: T | undefined;
 }
 
-export interface thAttr<T = DVal> extends EAttr<T> {
+export interface thAttr<T = DVal> extends IntrinsicAttr<T> {
   colspan?: T | undefined;
   headers?: T | undefined;
   rowspan?: T | undefined;
   scope?: T | undefined;
 }
 
-export interface timeAttr<T = DVal> extends EAttr {
+export interface timeAttr<T = DVal> extends IntrinsicAttr<T> {
   datetime?: T | undefined;
 }
 
-export interface trackAttr<T = DVal> extends EAttr {
+export interface trackAttr<T = DVal> extends IntrinsicAttr<T> {
   default?: T | undefined;
   kind?: T | undefined;
   label?: T | undefined;
@@ -353,7 +354,7 @@ export interface trackAttr<T = DVal> extends EAttr {
   srclang?: T | undefined;
 }
 
-export interface videoAttr<T = DVal> extends EAttr {
+export interface videoAttr<T = DVal> extends IntrinsicAttr<T> {
   autoplay?: T | undefined;
   controls?: T | undefined;
   crossorigin?: T | undefined;
@@ -367,7 +368,7 @@ export interface videoAttr<T = DVal> extends EAttr {
   width?: T | undefined;
 }
 
-export interface contenteditableAttr<T = DVal> extends EAttr {
+export interface contenteditableAttr<T = DVal> extends IntrinsicAttr<T> {
   enterkeyhint?: T | undefined;
   inputmode?: T | undefined;
 }

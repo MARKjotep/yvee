@@ -49,7 +49,7 @@ export class Eget<T extends Elements = HTMLElement> {
       set: (attrs: Record<string, unknown>): Eget<T> => {
         for (const [name, value] of Object.entries(attrs)) {
           if (value === undefined) continue;
-          const text = toAttributeValue(value);
+          const text = toAttributeValue(value, name);
           validateAttribute(name, text);
           if (isBooleanAttribute(name) && typeof value === "boolean") {
             lat.toggleAttribute(name, value);

@@ -13,7 +13,17 @@ for DOM bindings, and [Routing](routing.md) for page lifecycle.
 structured copy. By default, assignments compare with `Object.is`: the same
 object reference does not notify, while a new reference does. `NaN` equals
 itself and positive and negative zero are different. Direct mutation of a
-stored object does not notify; replace the value or use record methods.
+stored object or array does not notify; replace the value or use record methods.
+
+### Arrays
+
+Ordinary arrays stored in `State` are not proxied or deeply observed. Methods
+such as `push`, `splice`, `sort` and `reverse`, indexed writes, and iteration
+read or change the array immediately but do not notify subscribers by
+themselves. Iterating an array also does not create an implicit dependency;
+`Derived` subscribes only to the states listed explicitly. To notify subscribers
+after changing array contents, assign a new array reference, for example
+`items.value = [...items.value, nextItem]`.
 
 ```ts
 import { State, RecState, SetState, shallowEqual } from "yvee";
@@ -42,7 +52,13 @@ serialization. Nested objects must retain their references to compare equal.
 Special objects such as dates and maps compare by identity.
 
 `StateOptions` also accepts an `onError` callback, event-listener options and a
-`signal`. Set `feedbackLimit` to a finite positive integer to diagnose runaway
+`signal`. State subscriber failures are also dispatched in a cancelable `error`
+event with the original error in `detail`; an explicit `onError` callback
+receives that same value. Without either handler, Yvee's default console output
+uses a fixed label and omits the error. Treat callback and event errors as
+caller-owned data: exceptions can include state or other sensitive application
+details, so redact them before forwarding to an external reporter or log.
+Set `feedbackLimit` to a finite positive integer to diagnose runaway
 updates for this state. It caps subscriber notifications during one active
 update drain; after reaching the limit, further notifications for this drain
 are suppressed and a `StateFeedbackError` is reported through `onError` and
@@ -114,18 +130,29 @@ signal removes input subscriptions; the last output remains readable.
 
 ## Async updates and `flush`
 
-State values change synchronously. Assignments outside `batch` publish an
-`updated` event immediately; framework hooks, DOM bindings and loaded callbacks
-may finish asynchronously. `await state.flush()` waits for current framework
-work on that state, including loaded callbacks and any updates they schedule.
-It does not wait for arbitrary native event listeners, unrelated states, or
-work a callback starts without returning its promise. Do not await a state's
-`flush()` from inside that same state's subscriber.
+State values change synchronously, including inside a batch. Outside a batch,
+assignment dispatches `updated` immediately. For each state update, registered
+`StateHook` callbacks run in registration order, followed by DOM bindings,
+`StateLoaded` callbacks, and the `loaded` event. Each framework callback is
+awaited before the next one; therefore a loaded callback observes the committed
+DOM. If a newer assignment supersedes an async update, the older update becomes
+stale and skips later work. A pending `StateHook` promise can continue on its
+own; use `StateEffect` to receive an abort signal for cancellable async work.
+
+`await state.flush()` waits for current framework hooks, DOM bindings and loaded
+callbacks on that state, including further updates they schedule. It does not
+wait for arbitrary native event-listener promises, callbacks' detached work, or
+other states. In a batch, changed states publish once each when the outermost
+batch exits, in the order each state was first changed; nested batches do not
+dispatch separately. This is per-state scheduling, not a global transaction.
+Do not await a state's `flush()` from inside that same state's subscriber.
 
 ```ts
 import { State, batch } from "yvee";
 
-const count = State(0, { onError: (error) => console.error(error) });
+const count = State(0, {
+  onError: (_error) => console.error("State subscriber failed."),
+});
 
 batch(() => {
   count.value = 1;
@@ -135,6 +162,11 @@ batch(() => {
 await count.flush();
 ```
 
+For an asynchronous subscriber, assign first, capture the boundary with
+`const settled = count.flush()`, allow the subscriber's work to finish, then
+`await settled`. That promise resolves when the current framework callbacks
+and any updates they schedule have settled.
+
 `batch` is synchronous and nestable. Each changed state publishes once when the
 outer batch exits; reads inside it see the new values immediately. Notification
 still occurs if the callback throws. Async callbacks are rejected; batching does
@@ -143,7 +175,9 @@ changed dependency. There is no implicit global batching or cross-state flush.
 
 Subscriber failures are reported through `StateOptions.onError`, or a
 cancelable `error` event on `Stateful`, with `console.error` as the default
-reporter. They also reject `flush()`; observed errors are drained by that flush.
+reporter. The default reporter uses a fixed label and omits the error; callbacks
+and events retain the raw value. Redact it before external reporting. Failures
+also reject `flush()`; observed errors are drained by that flush.
 Multiple errors use `AggregateError`. Other registered subscribers are still
 attempted. Native DOM event handlers follow browser error semantics and are
 outside this channel.
@@ -159,6 +193,10 @@ callback like the function returned from React's `useEffect`.
 `StateLoaded(callback, states, options)` runs after current framework binding
 work has completed. Keep and call cleanup functions when their owner is
 disposed. A failed commit does not announce a successful load.
+
+Hook subscriptions are fixed to the supplied state list. They do not collect
+dependencies from callback reads or clean up subscriptions as conditional
+branches change; `Derived` uses the same declared-source model.
 
 Use `StateEffect` when the callback starts asynchronous or otherwise
 long-running work that should become stale when a newer state update arrives.
@@ -199,6 +237,23 @@ cooperate with cancellation to release their own external work.
 `hook(...)` and `loaded(...)` are legacy tuple helpers for registering ordinary
 or post-load hooks.
 
+### Async status belongs to the application
+
+`app.loading` is a boolean for browser startup and route navigation. It does
+not describe arbitrary requests or `StateEffect` runs. `StateEffect` is
+cooperative async work attached to states: each run receives an `AbortSignal`
+and `isCurrent()` check, and a newer update or cleanup can make that run stale.
+The callback must pass the signal to cancellable work and check `isCurrent()`
+before applying a result. See the [app loading wiring](../src/yvee/app.ts),
+[navigation runtime](../src/yvee/client/runtime/client.ts),
+[effect implementation](../src/core/state/hook.stateful.core.ts), and
+[async state tests](../test/core/state-async.test.ts).
+
+These pieces do not define one shared async-resource lifecycle. An application
+owns whether it exposes idle, success, error or refresh states, and whether it
+keeps a previous result while work is pending or after a failure. Model those
+choices with application state and the operation being performed.
+
 ## Resource ownership
 
 `DisposalScope` owns synchronous cleanups. `defer(fn)` registers a cleanup and
@@ -208,6 +263,22 @@ listeners and timers. `scope.signal` aborts on disposal. All cleanups are
 attempted in reverse order; failures are collected in `AggregateError`. Adding
 a cleanup after disposal executes it immediately. Async cleanup belongs in
 server `onDispose`, or must be managed and awaited by application code.
+
+### Nested component lifecycle order
+
+Function components run while the TSX tree is constructed. In a nested
+`<Parent><Child /></Parent>` expression, the child function runs before the
+parent function. During activation, the nested child's `ready` callback runs
+before its `element` callback, followed by the parent's `ready` and `element`
+callbacks. Each callback may return a cleanup; when the rendered tree is
+replaced or removed, cleanups run once in the same child-before-parent order,
+with `ready` cleanup before `element` cleanup for each component.
+
+If a child `ready` callback throws, staging stops before the parent's lifecycle
+callbacks run. The failed child's partial staging is rolled back, so no parent
+resource was acquired by those callbacks; a later replacement can activate
+normally. These observed orders and recovery behavior are covered by
+[`lifecycle-order.test.tsx`](../test/dom/lifecycle-order.test.tsx).
 
 Every `Page` owns `page.resources`; its fetch context also supplies `resources`
 and a signal that ends with that page. Resources close after replacement, on

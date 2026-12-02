@@ -84,6 +84,7 @@ export class StoredValue<T = unknown> {
     int: () => Number.parseInt(String(this.current), 10),
     float: () => Number.parseFloat(String(this.current)),
     bool: () => this.current === true || this.current === "true" || this.current === 1,
+    /** Caller-selected assertion; this conversion does not validate JSON. */
     json: <R = unknown>() => this.current as unknown as R,
   };
 
@@ -124,6 +125,11 @@ export class BrowserStore {
    * is always treated as a validator.
    */
   get<T>(key: string, validate: (value: unknown) => value is T): StoredValue<T | undefined>;
+  /**
+   * Trusts the fallback's generic type for parsed JSON; it does not validate
+   * stored data. An explicit type argument is a caller assertion. Use the
+   * validator overload for untrusted values.
+   */
   get<T = unknown>(key: string, fallback?: T): StoredValue<T | undefined>;
   get<T = unknown>(key: string, fallbackOrValidate?: T | ((value: unknown) => value is T)): StoredValue<T | undefined> {
     const validate = typeof fallbackOrValidate === "function"

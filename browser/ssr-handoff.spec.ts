@@ -10,8 +10,22 @@ test('JavaScript-disabled SSR keeps rendered content and the error status marker
     await expect(page.locator('#ssr')).toHaveAttribute('type', 'application/json');
     await expect(page.locator('body')).not.toHaveAttribute('data-error', /.+/);
 
-    await page.goto('/missing/nested');
+    const accessible = await page.goto('/accessible');
+    expect(accessible?.status()).toBe(200);
+    await expect(page).toHaveTitle('Route accessible');
+    await expect(page.locator('meta[name="description"]')).toHaveAttribute('content', 'accessible');
+    await expect(page.locator('link[rel="stylesheet"][href="/style/accessible.css"]')).toHaveCount(1);
+    await expect(page.getByRole('heading', { name: 'accessible', level: 1 })).toBeVisible();
+    await expect(page.getByRole('navigation', { name: 'Pages' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Next page', exact: true })).toHaveAttribute('href', '/accessible-next');
+    await expect(page.getByRole('button', { name: 'Save draft', exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Continue', exact: true })).toBeVisible();
+    await expect(page.locator('body')).not.toHaveAttribute('data-error', /.+/);
+
+    const missing = await page.goto('/missing/nested');
+    expect(missing?.status()).toBe(404);
     await expect(page.locator('body')).toHaveAttribute('data-error', '404');
+    await expect(page.getByRole('status')).toHaveText('Page not found: /missing/nested');
   } finally {
     await page.close();
   }
@@ -81,6 +95,8 @@ test('a secondary root cannot consume the primary root bootstrap payload', async
   });
   await page.goto('/a');
   await expect(page.locator('html')).toHaveAttribute('data-ready', 'yes');
+  expect(await page.evaluate(() => window.fixture.app.id)).not.toBe('fixture');
+  expect(await page.evaluate(() => document.body.id)).toBe('fixture');
   expect(await page.evaluate(() => window.fixture.app.data.private)).toBe('primary-only');
   const secondary = await page.evaluate(async () => {
     const result = await window.fixture.secondary();

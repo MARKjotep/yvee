@@ -1,4 +1,6 @@
 import { escapeHTML } from './escape.dom';
+import { writeEscapedHTML } from './escape.dom';
+import type { OutputBudget } from './output-budget.dom';
 
 /** Attribute definitions and CSS/code are application-authored; values may be untrusted. */
 export function validateAttribute(name: string, value: unknown): void {
@@ -25,9 +27,9 @@ function validateURL(value: string, attribute: string) {
   const normalized = value.replace(/[\u0000-\u0020\u007f]/g, '');
   const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(normalized)?.[1]?.toLowerCase();
   if (!scheme || ['http', 'https'].includes(scheme)) return;
-  // Top-level navigation ignores data: URLs, so they are inert as links and
-  // may pass through literally; src and srcset keep their stricter rules.
-  if ((attribute === 'href' || attribute === 'xlink:href') && ['mailto', 'tel', 'data'].includes(scheme)) return;
+  // Data URLs are rejected for link and other URL attributes. Only raster
+  // base64 image data is supported as an image source.
+  if ((attribute === 'href' || attribute === 'xlink:href') && ['mailto', 'tel'].includes(scheme)) return;
   if (attribute === 'src' && /^data:image\/(?:png|gif|jpeg|webp|avif);base64,[a-z0-9+/=]*$/i.test(normalized)) return;
   throw new TypeError(`Unsupported URL scheme in ${attribute}: ${scheme}`);
 }
@@ -55,4 +57,47 @@ export function serializePayload(value: unknown): string {
 
 export function renderJSONScript(value: unknown, options: { id: string; nonce?: string; owner?: string }): string {
   return `<script type="application/json" id="${escapeHTML(options.id)}"${options.nonce === undefined ? '' : ` nonce="${escapeHTML(options.nonce)}"`}${options.owner === undefined ? '' : ` data-yvee-owner="${escapeHTML(options.owner)}"`}>${serializePayload(value)}</script>`;
+}
+
+/** SSR-only variant that charges each retained output span before appending it. */
+export function renderJSONScriptBounded(
+  value: unknown,
+  options: { id: string; nonce?: string; owner?: string },
+  budget: OutputBudget,
+): string {
+  const json = JSON.stringify(value, (_key, item: unknown) => {
+    if (typeof item === 'bigint' || typeof item === 'function' || typeof item === 'symbol' || item === undefined || (typeof item === 'number' && !Number.isFinite(item))) {
+      throw new TypeError('Bootstrap payload must contain JSON-serializable values.');
+    }
+    return item;
+  });
+  if (json === undefined) throw new TypeError('Bootstrap payload must be JSON-serializable.');
+
+  const output: string[] = [];
+  const append = (span: string) => { budget.reserveSpan(span); output.push(span); };
+  append('<script type="application/json" id="');
+  writeEscapedHTML(options.id, append);
+  append('"');
+  if (options.nonce !== undefined) {
+    append(' nonce="');
+    writeEscapedHTML(options.nonce, append);
+    append('"');
+  }
+  if (options.owner !== undefined) {
+    append(' data-yvee-owner="');
+    writeEscapedHTML(options.owner, append);
+    append('"');
+  }
+  append('>');
+  let start = 0;
+  for (let index = 0; index < json.length; index++) {
+    const char = json[index]!;
+    if (char !== '<' && char !== '>' && char !== '&' && char !== '\u2028' && char !== '\u2029') continue;
+    if (start < index) append(json.slice(start, index));
+    append(`\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`);
+    start = index + 1;
+  }
+  if (start < json.length) append(json.slice(start));
+  append('</script>');
+  return output.join('');
 }

@@ -2,6 +2,7 @@ import { dom, frag } from "../dom/render/node.dom";
 import type { DOM } from "../dom/render/node.dom";
 import type { DOMAttr, DOMContext } from "../dom/render/contracts.dom";
 import type { ElementAttributes, SVGAttributes } from "../dom/attr/types.dom";
+import type { IntrinsicRefAttributes } from "../dom/attr/intrinsic-ref.attr.dom";
 import type { maybePromise } from "@/utils";
 
 /**
@@ -18,7 +19,7 @@ import type { maybePromise } from "@/utils";
 
 type JsxType = Parameters<typeof dom>[0];
 type JsxProps = Record<string, unknown> & {
-  children?: DOMContext | DOMContext[] | undefined;
+  children?: DOMContext | undefined;
 };
 
 /**
@@ -90,11 +91,24 @@ export function Fragment(attr?: DOMAttr | null, ...ctx: DOMContext[]): Promise<D
  * JSX types resolved by TypeScript from the `jsxImportSource` module when the
  * automatic runtime is enabled.
  *
- * Mirrors the global `JSX` namespace declared by the renderer.
+ * This namespace is scoped to the automatic runtime module. The classic
+ * `dom` factory exposes its own scoped `JSX` namespace; Yvee adds no global
+ * `JSX` declaration, so other JSX libraries can coexist in the same project.
  */
 export namespace JSX {
   export type Element = maybePromise<DOM>;
-  export interface IntrinsicElements extends ElementAttributes, SVGAttributes {}
+  type IntrinsicAttributeMap = ElementAttributes & SVGAttributes;
+  type IntrinsicElementProps = IntrinsicRefAttributes<IntrinsicAttributeMap> & {
+    [Tag in keyof IntrinsicAttributeMap]: {
+      children?: DOMContext | undefined;
+    };
+  };
+  /**
+   * Intrinsic tags can be extended by consumers through module augmentation:
+   * `declare module "yvee/jsx-runtime" { namespace JSX { interface
+   * IntrinsicElements { "my-tag": MyTagProps } } }`.
+   */
+  export interface IntrinsicElements extends IntrinsicElementProps {}
   /**
    * Allows JSX children on components whose props type does not declare
    * `children`.
@@ -104,6 +118,6 @@ export namespace JSX {
    * `props`, so this only satisfies the attribute merge.
    */
   export interface IntrinsicAttributes {
-    children?: unknown;
+    children?: DOMContext | undefined;
   }
 }

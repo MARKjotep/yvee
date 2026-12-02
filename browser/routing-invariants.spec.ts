@@ -2,10 +2,17 @@ import { test, expect, type Page, type Request } from '@playwright/test';
 
 interface FixtureWindow {
   fixture: {
-    app: { history: { navigate(path: string): void }; loading: { value: boolean } };
+    app: {
+      history: { navigate(path: string): void };
+      loading: { value: boolean };
+      use(guard: (context: { url: { path: string } }) => unknown): unknown;
+      onError?: (error: unknown, url: { path: string }) => void;
+    };
     metrics: { delayedLoaderDisposed: number; delayedLoaderReturned: number };
   };
   __staleBHeadCleanup?: Promise<void>;
+  __guardErrors?: Array<{ message: string; path: string }>;
+  __rejectStaleGuard?: () => void;
 }
 
 async function ready(page: Page) {
@@ -116,5 +123,96 @@ test('a stale stylesheet completion cannot replace the latest route metadata', a
   await expect(page).toHaveURL(/\/c$/);
   await expect(page.locator('h1').first()).toHaveText('c');
   await expect(page).toHaveTitle('Route c');
+});
+
+test('a rejected stale route guard cannot replace or report over the newest route', async ({ page }) => {
+  await ready(page);
+  await page.evaluate(() => {
+    const fixtureWindow = window as unknown as FixtureWindow;
+    const errors: Array<{ message: string; path: string }> = [];
+    let rejectGuard!: (error: Error) => void;
+    const blocked = new Promise<void>((_, reject) => { rejectGuard = reject; });
+    fixtureWindow.__guardErrors = errors;
+    fixtureWindow.__rejectStaleGuard = () => rejectGuard(new Error('stale B guard failure'));
+    fixtureWindow.fixture.app.onError = (error, url) => {
+      errors.push({ message: error instanceof Error ? error.message : String(error), path: url.path });
+    };
+    fixtureWindow.fixture.app.use(async ({ url }) => {
+      if (url.path === '/b') {
+        window.dispatchEvent(new Event('fixture-b-guard-started'));
+        try { await blocked; }
+        finally { window.dispatchEvent(new Event('fixture-b-guard-settled')); }
+      }
+    });
+  });
+  const waitingB = page.evaluate(() => new Promise<void>(resolve => {
+    window.addEventListener('fixture-b-guard-started', () => resolve(), { once: true });
+  }));
+  const guardFinished = page.evaluate(() => new Promise<void>(resolve => {
+    window.addEventListener('fixture-b-guard-settled', () => resolve(), { once: true });
+  }));
+  try {
+    await page.evaluate(() => (window as unknown as FixtureWindow).fixture.app.history.navigate('/b'));
+    await waitingB;
+    await page.evaluate(() => (window as unknown as FixtureWindow).fixture.app.history.navigate('/c?tab=two#fixture-anchor'));
+    await settled(page, 'c');
+    await page.evaluate(() => (window as unknown as FixtureWindow).__rejectStaleGuard?.());
+    await guardFinished;
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())));
+
+    await expect(page).toHaveURL(/\/c\?tab=two#fixture-anchor$/);
+    await expect(page).toHaveTitle('Route c');
+    await expect(page.locator('meta[name="description"]')).toHaveAttribute('content', 'c');
+    await expect(page.locator('link[rel="stylesheet"]')).toHaveAttribute('href', '/style/c.css');
+    await expect(page.locator('h1').first()).toHaveText('c');
+    expect(await page.evaluate(() => (window as unknown as FixtureWindow).__guardErrors)).toEqual([]);
+
+  } finally {
+    await page.evaluate(() => (window as unknown as FixtureWindow).__rejectStaleGuard?.());
+  }
+});
+
+test('a cyclic guard redirect reports the bound and keeps the last committed route', async ({ page }) => {
+  await ready(page);
+  await page.evaluate(() => {
+    const fixtureWindow = window as unknown as FixtureWindow;
+    const errors: Array<{ message: string; path: string }> = [];
+    fixtureWindow.__guardErrors = errors;
+    fixtureWindow.fixture.app.onError = (error, url) => {
+      errors.push({ message: error instanceof Error ? error.message : String(error), path: url.path });
+    };
+    fixtureWindow.fixture.app.use(({ url }) => {
+      if (url.path === '/cycle-a') return { kind: 'redirect', to: '/cycle-b' };
+      if (url.path === '/cycle-b') return { kind: 'redirect', to: '/cycle-a' };
+    });
+    fixtureWindow.fixture.app.history.navigate('/cycle-a');
+  });
+
+  await expect.poll(() => page.evaluate(() => (window as unknown as FixtureWindow).__guardErrors)).toContainEqual({
+    message: 'Yvee redirect limit exceeded.',
+    path: '/cycle-a',
+  });
+  await expect(page).toHaveURL(/\/a$/);
+  await expect(page.locator('h1').first()).toHaveText('a');
+  await expect(page).toHaveTitle('Route a');
+  await expect(page.locator('meta[name="description"]')).toHaveAttribute('content', 'a');
+});
+
+test('an absolute external guard destination resolves on the current origin', async ({ page }) => {
+  await ready(page);
+  const currentOrigin = new URL(page.url()).origin;
+  await page.evaluate(() => {
+    const app = (window as unknown as FixtureWindow).fixture.app;
+    app.use(({ url }) => url.path === '/external-redirect'
+      ? { kind: 'redirect', to: 'https://example.com/external-target?from=guard#target' }
+      : undefined);
+    app.history.navigate('/external-redirect');
+  });
+
+  await expect(page).toHaveURL(url =>
+    url.origin === currentOrigin && url.pathname === '/external-target' &&
+    url.search === '?from=guard' && url.hash === '#target');
+  await settled(page, 'external-target');
+  await expect(page.locator('h1').first()).toHaveText('external-target');
 });
 

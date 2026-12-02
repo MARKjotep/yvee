@@ -9,8 +9,28 @@ shared services, and [Rendering](rendering.md) for request-owned data.
 ## Browser storage
 
 `local` and `session` are `BrowserStore` instances backed by `localStorage` and
-`sessionStorage`. Values are stored as JSON. Missing or unreadable entries use
-the fallback; a stored `null` remains `null`.
+`sessionStorage`. Values are stored as JSON. They access the browser storage
+area when an operation runs; they do not probe it at import time. Without
+`window`, reads return their fallback (or `undefined` when none was supplied),
+while writes and removals are no-ops. This does not provide server-side
+persistence.
+
+Browser storage is not automatically merged into server-rendered state during
+hydration. Derive initial markup from request/URL data or an explicit server
+bootstrap value, then let application code decide when browser-only preferences
+should affect the UI. For an initial region, a URL selector wins; without one,
+the route's default region is rendered even if the current tab has an older
+remembered region in `sessionStorage`.
+
+Both storage areas are readable and changeable by JavaScript running on the
+same origin. Validation can reject malformed values, but it does not make stored
+data confidential or protect it from modification. Do not store secrets,
+long-lived session credentials or sensitive personal data there by default. A
+server-managed secure cookie may be an option for session credentials; cookie
+authentication and its settings belong to your application and server, not
+Yvee. Your application must also partition data by account or tenant and clear
+the appropriate entries when users switch accounts or log out. Yvee does not
+provide account isolation or automatic storage cleanup.
 
 ```ts
 import { local, session } from "yvee";
@@ -39,10 +59,57 @@ session.remove("draft");
 changes memory; `.save()` persists and `.remove()` deletes its key. `.as`
 provides `str()`, `int()`, `float()`, `bool()` and `json()` conversions.
 
-Writes and removals are explicit and propagate storage errors to the caller.
-Without a browser, writes do nothing and reads use the fallback. Types are
-compile-time hints; pass a type predicate as the second argument to validate
-untrusted stored JSON:
+Fallbacks and failures depend on the operation:
+
+- `get(key, fallback)` returns the fallback for an absent key, denied or failed
+  reads, or malformed JSON. A stored `null` is a value, so it does not select
+  the fallback. The fallback is not written.
+- `get(key, validate)` returns a `StoredValue` whose `.value` is `undefined`
+  for an absent or unreadable key, malformed JSON, a rejected value, or a
+  validator that throws. It leaves the entry in storage; call `.remove()` on
+  the returned value to discard it. The fallback overload trusts its generic
+  type for parsed data; it does not validate it.
+- Changing a returned value with `.value = ...` or `.set(...)` only stages it in
+  memory. `.save()` writes the staged JSON value. `local.set()` and
+  `session.set()` write immediately.
+- `save()`, `local.set()`, `session.set()`, and `remove()` propagate storage
+  access and operation errors when `window` is available. JSON serialization
+  errors during a save also propagate. A failed save does not mean the value
+  was persisted. With no `window`, staged saves, immediate writes, and removes
+  are no-ops.
+- `has()` returns `false` without `window`; in a browser it can throw if storage
+  access or `getItem()` fails. `watch()` is a no-op without `window` or when its
+  signal/scope is already inactive; in a browser, storage access or its initial
+  read can throw before the listener is attached.
+
+In a browser, storage can be unavailable or restricted, and writes can fail
+because access is denied, quota is exhausted, or a value cannot be serialized.
+These failures do not trigger an automatic alternate backend or cleanup.
+Catch propagated failures when the application needs to tell the user whether
+data was saved or offer another action; a successful in-memory update does not
+establish persistence. Private browsing, third-party iframe, and WebView
+policies vary by browser and configuration. The focused storage tests use
+deterministic simulated `Storage` objects to exercise quota/access errors,
+malformed JSON and validation behavior; they do not reproduce actual browser
+quota, private-mode, iframe or WebView behavior. See [storage fallback tests](../test/storage/browser-storage.test.ts),
+[validation tests](../test/yvee/storage-validate.test.ts), and
+[versioned storage tests](../test/storage/migrations.test.ts).
+
+Yvee uses the browser's origin storage and does not create a separate storage
+partition for embedded content. When browser policy permits access, a
+third-party iframe can share that origin's storage with first-party documents;
+some browsers or privacy configurations may instead block or partition it.
+Do not rely on embedding context to isolate account or tenant data. The
+cross-site Playwright fixture observed shared storage in its tested browser
+versions; this is not a guarantee for every browser or private-browsing mode.
+
+Types are compile-time hints; pass a type predicate as the second argument to
+validate untrusted stored JSON:
+
+The fallback overload trusts its generic type for parsed values; an explicit
+type argument is a caller assertion and does not validate stored JSON.
+`StoredValue.as.json<R>()` is also a caller assertion. Use the validator
+overload or a versioned schema when values may be untrusted.
 
 ```ts
 import { local } from "yvee";
@@ -91,11 +158,24 @@ const stop = theme.watch(
 This reads `theme:v2`, or migrates `theme:v1` and saves `theme:v2`. Versions
 start at 1. Migration entries are destination versions and run in sequence from
 the newest existing older key. The final result must validate before it is
-saved. Missing steps, invalid data and failed writes throw; older keys remain
-available. Existing unversioned keys require an explicit application migration
-to `key:v1`. Fallbacks are validated and are not automatically saved. `remove()`
-removes only the current version; remove old keys too when permanently
-discarding a migrated value, since a later `get()` can migrate them again.
+saved. Missing steps, final values rejected by `validate`, and failed storage
+access or writes throw; older keys remain available. Existing unversioned keys
+require an explicit application migration to `key:v1`. Fallbacks are validated
+and are not automatically saved. `remove()` removes only the current version;
+remove old keys too when permanently discarding a migrated value, since a later
+`get()` can migrate them again. Versioning is an application schema convention:
+it does not make browser storage secure, durable, or exempt from browser quota
+and access policies.
+
+### Remembered region state
+
+Pages can opt in to remembering the last active region. Yvee keeps a copy in
+memory for the current document and attempts to write it to `sessionStorage` so
+it can be restored later in that tab. If session storage is missing, blocked,
+or full, the in-memory copy still works for the current document but is lost
+when that document goes away. This is best-effort navigation state, not durable
+application data. Region `keepAlive` values are also held in memory and are not
+persisted. See [Routing](routing.md) for the page options.
 
 ### Watching storage events
 
@@ -104,8 +184,13 @@ native `storage` events, including a `key: null` event for another document's
 clear. Changes contain raw `oldValue`/`newValue` strings. They do not update
 local state or notify for same-document writes. Local storage events reach other
 same-origin tabs; session storage events are limited to documents sharing the
-tab's session storage area. Stop the watcher explicitly or give it a scope or
-signal.
+tab's session storage area. These notifications do not synchronize a `State`,
+merge concurrent writes or resolve conflicts; Yvee does not add a
+`BroadcastChannel` layer. If multiple tabs update application data, the
+application defines which tab/value wins and how to prevent feedback loops.
+Stop the watcher explicitly or give it a scope or signal. Unit coverage is in
+[storage migrations](../test/storage/migrations.test.ts); the cross-tab browser
+fixture is [storage.spec.ts](../browser/storage.spec.ts).
 
 ## IndexedDB
 
@@ -150,6 +235,13 @@ timestamp, structured-clone JSON and generated serial columns. `DbRepository`
 provides `insert`, `put`, `find`, `findAll`, `findByIndex`, `count`, `update`,
 `delete` and `clear`; each operation uses its own transaction.
 
+Column rules validate and prepare rows written through repository helpers.
+`find`, `findAll` and `findByIndex` trust records already stored in IndexedDB
+and return them as `T` without revalidating. Validate records at the application
+boundary if they may have been written by older or external code. `t.json()`
+accepts structured-cloneable JSON values; it does not check an
+application-specific object shape.
+
 IndexedDB persists until explicitly deleted or evicted; closing it does not
 expire temporary data. Register connections with `app.resources.own(db)`:
 
@@ -181,6 +273,54 @@ Signals are forwarded, inherited from a `Request` when unspecified, and checked
 before attempts and after body parsing. An optional `fetch` transport supports
 tests and application adapters.
 
+### Request failures and cancellation
+
+`requestJSON` rejects on failure, with different outcomes for each stage:
+
+- A non-success HTTP response rejects with `HTTPError`. It carries the original
+  readable `response`; `body` is best-effort JSON parsed from a clone and is
+  `undefined` when parsing fails. Its message uses a string `error` or
+  `message` field from that body, or falls back to `HTTP <status> <statusText>`.
+- A transport failure propagates the transport's error. With retries enabled,
+  only `TypeError` transport failures on bodyless GET, HEAD or OPTIONS requests
+  may be retried; an exhausted failure propagates.
+- A successful response with invalid JSON propagates the JSON parser error.
+  A parsed value rejected by `validate` throws `TypeError` with
+  `Response JSON failed validation.` Neither failure is retried.
+- The signal is forwarded to Fetch, inherited from a `Request` when
+  `options.signal` is omitted, and checked before attempts, after transport and
+  parsing, and during retry delays. When those checks observe an aborted signal,
+  `requestJSON` throws its `reason` (the default is generally an `AbortError`).
+  During Fetch or CSRF token minting, cancellation also depends on the
+  transport honoring the forwarded signal.
+
+Yvee does not impose a request timeout or define a structured error or
+cancellation diagnostic taxonomy. Supply and manage an `AbortSignal` in the
+application when cancellation is needed; classify or present failures there.
+
+`requestForm` catches these failures and resolves to `{ ok: false, status,
+error }`: HTTP failures use the response status and `HTTPError.message`; other
+failures use the received response status when available, or `0` when no
+response was received, and convert the thrown value to text. Therefore an abort
+is not a separate result variant. A successful 204/205 resolves to
+`{ ok: true, status, data: undefined }`; other successful JSON responses return
+`data`, subject to the optional validator. Its `ok` flag is the only success
+discriminator.
+
+`HTTPError` and `requestForm` intentionally preserve raw server or transport
+details for compatibility. Treat `HTTPError.message`, `.body`, `.response`, and
+`requestForm.error` as caller-owned potentially sensitive data. Redact them
+before external reporting or before displaying them in a user interface.
+Application transition `onError` callbacks likewise receive the original error
+and URL. Yvee's default transition console message uses a fixed label; redact
+callback values before forwarding them to external reporting or logs.
+
+Focused tests cover [request validation, retries and aborts](../test/network/request.test.ts),
+[HTTP error bodies](../test/yvee/http-error-body.test.ts), and [non-throwing form
+results](../test/yvee/request-form.test.ts). See the
+[request implementation](../src/yvee/platform/request.ts) for the exact
+catching and propagation behavior.
+
 Retries default to zero. Up to five additional attempts are allowed for bodyless
 GET/HEAD/OPTIONS requests, with a fixed, abortable delay. Network `TypeError`s
 and 408/429/500/502/503/504 responses may retry; parsing and validation never
@@ -207,20 +347,48 @@ requestJSON("/api/items", {
 `csrf: true` reads the `csrf_token` cookie, then the content of a
 `meta[name="csrf-token"]` tag, then mints a token from `GET /csrf` (accepting
 `csrfToken` or `token` in the JSON response). In a browser, minted tokens are
-cached for the document by endpoint and injected fetch transport. On the server,
-each call mints independently so concurrent requests cannot reuse another
-request's token. The token is sent in the `x-csrf-token` header and, when the
-request has a JSON body, in the `csrfToken` field. A field already present in
-the caller's body is never overwritten. Bodyless requests only receive the
-header.
+cached for the document by endpoint, request origin and injected fetch
+transport. On the server, each call mints independently so concurrent requests
+cannot reuse another request's token. The token is sent in the `x-csrf-token`
+header and, when the request has a JSON body, in the `csrfToken` field. A field
+already present in the caller's body is never overwritten. Bodyless requests
+only receive the header.
 
-Override the defaults with `csrf: { header, field, endpoint }`;
-`endpoint: false` disables minting. Without a browser (`document` unavailable)
-the cookie and meta sources are skipped; minting still uses `endpoint`, which
-must then be a URL the server can reach. Disabling minting without a readable
-token rejects with `TypeError` before the target request is sent. Mint failures
-are not cached. `header` defaults to `x-csrf-token`, `field` to `csrfToken` and
-`endpoint` to `/csrf`.
+In a browser, the request target and token-mint endpoint must be same-origin by
+default. To use a cross-origin target or mint endpoint, explicitly list each
+approved origin in `csrf: { allowedOrigins: [...] }`; only the normalized
+origin is checked. For example, `https://api.example.test` allows URLs at that
+origin, not another port or a different subdomain. The option accepts origins
+only, optionally with one trailing slash, without credentials, other paths,
+queries or fragments. Relative browser URLs resolve against the document's
+base URL and are checked and sent as that same absolute URL. Origin checks
+happen before token sources are read or a request is sent.
+
+CSRF-enabled requests and token-mint requests use `redirect: "manual"` and
+reject redirects rather than forwarding a token to a destination that was not
+checked. If you inject a custom `fetch`, it must honor the Fetch `redirect`
+option; a transport that follows redirects on its own can disclose the token
+before Yvee receives the response. Non-CSRF requests keep normal Fetch redirect
+behavior.
+
+Without a browser page origin (for example, in server-side code), CSRF requests
+need an explicit `allowedOrigins` list. The request target and any mint endpoint
+must be absolute URLs whose origins are listed; relative URLs are rejected
+because there is no trusted base origin to resolve them against. The server
+must also be able to reach the mint endpoint. Without `document`, the cookie
+and meta sources are skipped. `endpoint: false` disables minting, but does not
+disable request-origin validation. Disabling minting without a readable token
+rejects with `TypeError` before the target request is sent. Mint failures are
+not cached.
+
+Override the token field and header, or mint endpoint, with
+`csrf: { header, field, endpoint }`; `endpoint: false` disables minting.
+`header` defaults to `x-csrf-token`, `field` to `csrfToken` and `endpoint` to
+`/csrf`. The cookie → meta → mint source order and the no-overwrite behavior for
+an existing body field are unchanged. Origin checks are a client-side
+defense-in-depth measure: the application/server remains responsible for
+authentication and authorization, CORS, cookie attributes, and verifying the
+CSRF token.
 
 ### Reading cookies
 
@@ -243,18 +411,40 @@ import { requestForm } from "yvee";
 const result = await requestForm<{ id: number }>("/api/items", {
   data: { title },
   csrf: true,
+  validate: (value): value is { id: number } =>
+    typeof value === "object" && value !== null &&
+    "id" in value && typeof value.id === "number",
 });
 
 if (result.ok) console.log(result.data?.id);
-else console.error(result.error);
+else console.error("Could not save item.");
 ```
 
 `requestForm` posts `data` as JSON or a raw `body` such as `FormData`, reusing
 `requestJSON` (including `csrf`). It never throws. Failures resolve to
 `{ ok: false, status, error }` using the server's `{ error }`/`{ message }` text
 when present; network failures report status `0`. A 204/205 success has no
-`data`. `validate` is optional; without it the parsed JSON is asserted as `T`.
+`data`. With `validate`, parsed JSON is checked by the supplied predicate.
+`validate` is optional; without it the parsed JSON is asserted as `T`, not
+runtime-validated. The generic type alone does not establish the response shape.
 `body` takes precedence over `data`, and the method defaults to `POST`.
+The server-provided `result.error` may contain sensitive details. Keep user
+messages generic or map known application error codes to local text; redact
+before logging or forwarding this value. The example deliberately reports a
+fixed message instead of displaying or logging `result.error`.
+
+This is the result of one form operation; it does not retain prior data or
+provide an idle/success/error/refresh state model. The application decides how
+to represent those states and whether to keep an earlier result while a new
+submission is pending. The [focused form tests](../test/yvee/request-form.test.ts)
+cover success, HTTP and network failures, validation and empty success bodies.
+
+Server rendering has a separate result contract: `renderer.withStatus(request)`
+resolves to `{ html, status, reason? }`, where `status` is the HTTP status for
+that render. It does not describe client-side request or loading state. See the
+[server rendering guide](rendering.md#server-rendering),
+[renderer implementation](../src/yvee/rendering/server.tsx), and
+[guard status tests](../test/yvee/guards.test.ts).
 
 ### HTTP errors
 
@@ -300,6 +490,12 @@ waiting, so avoid producing frames faster than the connection can open.
 `sendJson(value)` stays fire-and-forget: it drops the frame unless the socket
 is open at call time.
 
+Queue flush means a frame was handed to the browser's WebSocket; it is not a
+server acknowledgement. Yvee does not provide durable delivery, exactly-once
+delivery, message IDs or application-level replay. If an application needs to
+know whether a server applied a message, define acknowledgements and
+idempotency in its own protocol.
+
 `controller.state` is a reactive `IStateful<"connecting" | "open" | "closed">`,
 bindable like `app.loading`. It starts `"connecting"`, becomes `"open"` when
 the native socket opens (flushing queued frames), and `"closed"` when the
@@ -330,6 +526,10 @@ native close events do not call disposed application hooks.
 optionally validates the parsed value with a type predicate, and awaits the
 handler. `onError(error, phase, event)` distinguishes `parse`, `validation` and
 `handler` failures. Without it, `controller.messageError` reports the error.
+The explicit `onError` callback receives the original error and message event,
+including the raw frame payload. Yvee's default console reporter uses a fixed
+label and omits both. Treat callback values as caller-owned potentially
+sensitive data and redact them before external reporting or logging.
 Ordinary messages still reach the raw `message` hook. A generic type argument
 without a validator is an application assertion, not runtime validation. Async
 socket callback failures are caught and reported; they are never treated as JSON
@@ -342,8 +542,11 @@ EventSource and returns it. Its `close()` removes registered callbacks and abort
 listeners, then closes the source exactly once. It uses native SSE reconnection
 until close/abort; it does not add another retry loop. Server-supplied SSE retry
 intervals follow native EventSource behavior. Message payloads are raw events;
-validate their data in application code. Handler errors follow native event
-semantics.
+validate their data in application code. Yvee does not add message buffering or
+deduplication; resume and replay behavior follows the server's event IDs and
+the browser's native EventSource implementation. Make handlers idempotent or
+deduplicate in the application if a repeated event would be harmful. Handler
+errors follow native event semantics.
 
 ```ts
 import { eventStreams } from "yvee";

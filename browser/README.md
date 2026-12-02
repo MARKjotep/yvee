@@ -43,3 +43,17 @@ Option+Tab to include all interactive controls.
 local storage migrations, cross-tab notifications, session storage separation
 and watcher disposal in all three engines. Browser quota and eviction behavior
 remain environment-dependent.
+
+## Opt-in lifecycle diagnostics
+
+The Chromium-only CDP/GC probes `lifecycle-memory-soak.spec.ts` and
+`lifecycle-weak-retainers.spec.ts` are exploratory diagnostics, not part of the
+default regression gate. They retain strict heap-plateau and WeakRef assertions,
+which have failed in recorded runs; the current bounded Y04-09 acceptance uses
+separate controlled evidence and does not claim a general leak-free result.
+Run them serially when investigating lifecycle memory behavior:
+
+```sh
+YVEE_RUN_LIFECYCLE_DIAGNOSTICS=1 YVEE_FIXTURE_PORT=49511 bun run test:browser -- browser/lifecycle-memory-soak.spec.ts --project=chromium --workers=1
+YVEE_RUN_LIFECYCLE_DIAGNOSTICS=1 YVEE_FIXTURE_PORT=49511 bun run test:browser -- browser/lifecycle-weak-retainers.spec.ts --project=chromium --workers=1
+```

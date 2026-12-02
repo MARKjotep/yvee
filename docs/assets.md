@@ -2,6 +2,84 @@
 
 Yvee currently consumes assets through ordinary browser URLs. The initial client module is configured by `Yvee({ client })` and `base`; route and region CSS is expressed through the existing head `css`/`elements` configuration. The router stages a new page's head, waits for its linked stylesheets, and then commits it. Keep those explicit head links as the deployment contract. No CSS manifest or new package entrypoint is part of this policy.
 
+## Optional Oven application asset recipe
+
+This is a copyable, opt-in **application build** recipe for apps that choose
+Oven. It is separate from Yvee's `builder.ts` library/package build. It asks
+the application owner to supply concrete entrypoints and paths and turns on
+Oven's existing `hashAsset` and `build.publicPath` options; it adds no Yvee
+helper or runtime API.
+
+```ts
+import { Oven } from "@xyrah/oven";
+
+await new Oven({
+  files: ["src/client.ts"], // Explicit browser application entrypoint(s).
+  dir: process.cwd(),       // App source root.
+  out: "dist/client",      // Isolated application output directory.
+  target: "browser",
+  hashAsset: true,
+  build: {
+    format: "esm",
+    publicPath: "/app/",   // Must match the host's application mount.
+  },
+}).build();
+```
+
+Choose `publicPath: "/"` for a root mount or the exact nested prefix (for
+example `"/app/"`) used by the host. Publish the complete generated output
+tree as one deployment: JavaScript, CSS and referenced assets. Keep CSS and
+relative asset paths intact and inspect the emitted graph when changing the
+entry structure. Oven's `hashAsset` names imported static assets by content;
+the recipe does not claim a provider-specific URL, hosting, or cache
+invalidation guarantee.
+
+With tested Oven 0.0.5, a file-backed CSS rule such as
+`url("./greenhouse.svg")` is not rewritten to the hashed output path. When the
+same SVG is imported from JavaScript and emitted under its hashed name, the
+unchanged CSS URL can return 404. [T558](../.ai/reports/T558.md) reproduces this
+in a local browser fixture. Do not claim that this preset currently hashes or
+rewrites file-backed CSS URLs; see the [Oven feature request](../.ai/frameworks/oven-feature-asset-preset.md).
+
+Apply cache policy in the application host, not in Oven or Yvee. A host can
+recognize only its emitted hashed asset URLs and use:
+
+```ts
+function cacheControlFor(pathname: string, immutableAssetPaths: ReadonlySet<string>): string {
+  return immutableAssetPaths.has(pathname)
+    ? "public, max-age=31536000, immutable"
+    : "no-cache"; // In particular, mutable HTML and route documents revalidate.
+}
+```
+
+Populate `immutableAssetPaths` from an application-owned build/deployment
+manifest containing the exact emitted URLs verified as content-hashed. Do not
+infer immutability from a filename suffix: names such as `user-profile.html`
+or `site-logo.png` can contain a hyphen without a content hash. Every URL
+missing from the allowlist uses revalidation (`no-cache`), including mutable
+HTML, route documents, unknown assets and not-found responses. These are
+host-side response headers and are not emitted by Oven or Yvee.
+
+`bun run scripts/check-oven-app-asset-preset.ts` builds an isolated PNG/SVG/CSS/
+WOFF2 fixture for root and nested public paths, checks repeat-build stability
+and changed-byte sensitivity for all three assets, exercises explicit
+allowlist-based cache policy, and reports whether the CSS file reference
+resolves in the emitted graph. Its test-only font comes from
+`@fontsource/roboto@5.3.0`; Fontsource attributes the source font as version 51,
+copyright 2011 The Roboto Project Authors, under SIL OFL 1.1. The package is a
+development dependency and Yvee does not ship that font.
+The package README and upstream metadata identify the font source and license:
+[Fontsource Roboto README](https://github.com/fontsource/font-files/blob/main/fonts/google/roboto/README.md)
+and [Google Fonts Roboto metadata](https://github.com/google/fonts/blob/main/ofl/roboto/METADATA.pb).
+
+`bun run scripts/check-oven-app-asset-browser.ts` serves actual build output
+over a temporary local HTTP server and verifies PNG/SVG decode, Roboto WOFF2
+loading, MIME and cache headers across Chromium, Firefox and WebKit. It also
+probes file-backed CSS URL resolution and reports Oven 0.0.5's current 404.
+These fixtures do not establish behavior on a production provider. Keep
+Y09-09 open until Oven supports the CSS-reference case and the complete app
+acceptance passes.
+
 ## CSS ownership
 
 - Put app-wide CSS in the stable base head once. Put page or region CSS in that page or region's head. Reuse a shared URL from the base head instead of repeating the same shared bytes in each route bundle.

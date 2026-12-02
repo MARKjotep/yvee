@@ -1,70 +1,70 @@
-import type { EAttr } from "./base.attr.dom";
+import type { IntrinsicAttr } from "./base.attr.dom";
 import type { DVal } from "./value-types.attr.dom";
 
 export interface SVGAttributes {
   // SVG Elements  ----------------------------------
   svg: svgAttr & { viewBox?: DVal | undefined };
-  path: svgEAttr;
-  circle: svgEAttr;
-  animate: svgEAttr;
-  animateMotion: svgEAttr;
-  animateTransform: svgEAttr;
-  clipPath: svgEAttr;
-  defs: svgEAttr;
-  desc: svgEAttr;
-  ellipse: svgEAttr;
-  feBlend: svgEAttr;
-  feColorMatrix: svgEAttr;
-  feComponentTransfer: svgEAttr;
-  feComposite: svgEAttr;
-  feConvolveMatrix: svgEAttr;
-  feDiffuseLighting: svgEAttr;
-  feDisplacementMap: svgEAttr;
-  feDistantLight: svgEAttr;
-  feDropShadow: svgEAttr;
-  feFlood: svgEAttr;
-  feFuncA: svgEAttr;
-  feFuncB: svgEAttr;
-  feFuncG: svgEAttr;
-  feFuncR: svgEAttr;
-  feGaussianBlur: svgEAttr;
-  feImage: svgEAttr;
-  feMerge: svgEAttr;
-  feMergeNode: svgEAttr;
-  feMorphology: svgEAttr;
-  feOffset: svgEAttr;
-  fePointLight: svgEAttr;
-  feSpecularLighting: svgEAttr;
-  feSpotLight: svgEAttr;
-  feTile: svgEAttr;
-  feTurbulence: svgEAttr;
-  filter: svgEAttr;
-  foreignObject: svgEAttr;
-  g: svgEAttr;
-  image: svgEAttr;
-  line: svgEAttr;
-  linearGradient: svgEAttr;
-  marker: svgEAttr;
-  mask: svgEAttr;
-  metadata: svgEAttr;
-  mpath: svgEAttr;
-  pattern: svgEAttr;
-  polygon: svgEAttr;
-  polyline: svgEAttr;
-  radialGradient: svgEAttr;
-  rect: svgEAttr;
-  set: svgEAttr;
-  stop: svgEAttr;
-  symbol: svgEAttr;
+  path: svgIntrinsicAttr;
+  circle: svgIntrinsicAttr;
+  animate: svgIntrinsicAttr;
+  animateMotion: svgIntrinsicAttr;
+  animateTransform: svgIntrinsicAttr;
+  clipPath: svgIntrinsicAttr;
+  defs: svgIntrinsicAttr;
+  desc: svgIntrinsicAttr;
+  ellipse: svgIntrinsicAttr;
+  feBlend: svgIntrinsicAttr;
+  feColorMatrix: svgIntrinsicAttr;
+  feComponentTransfer: svgIntrinsicAttr;
+  feComposite: svgIntrinsicAttr;
+  feConvolveMatrix: svgIntrinsicAttr;
+  feDiffuseLighting: svgIntrinsicAttr;
+  feDisplacementMap: svgIntrinsicAttr;
+  feDistantLight: svgIntrinsicAttr;
+  feDropShadow: svgIntrinsicAttr;
+  feFlood: svgIntrinsicAttr;
+  feFuncA: svgIntrinsicAttr;
+  feFuncB: svgIntrinsicAttr;
+  feFuncG: svgIntrinsicAttr;
+  feFuncR: svgIntrinsicAttr;
+  feGaussianBlur: svgIntrinsicAttr;
+  feImage: svgIntrinsicAttr;
+  feMerge: svgIntrinsicAttr;
+  feMergeNode: svgIntrinsicAttr;
+  feMorphology: svgIntrinsicAttr;
+  feOffset: svgIntrinsicAttr;
+  fePointLight: svgIntrinsicAttr;
+  feSpecularLighting: svgIntrinsicAttr;
+  feSpotLight: svgIntrinsicAttr;
+  feTile: svgIntrinsicAttr;
+  feTurbulence: svgIntrinsicAttr;
+  filter: svgIntrinsicAttr;
+  foreignObject: svgIntrinsicAttr;
+  g: svgIntrinsicAttr;
+  image: svgIntrinsicAttr;
+  line: svgIntrinsicAttr;
+  linearGradient: svgIntrinsicAttr;
+  marker: svgIntrinsicAttr;
+  mask: svgIntrinsicAttr;
+  metadata: svgIntrinsicAttr;
+  mpath: svgIntrinsicAttr;
+  pattern: svgIntrinsicAttr;
+  polygon: svgIntrinsicAttr;
+  polyline: svgIntrinsicAttr;
+  radialGradient: svgIntrinsicAttr;
+  rect: svgIntrinsicAttr;
+  set: svgIntrinsicAttr;
+  stop: svgIntrinsicAttr;
+  symbol: svgIntrinsicAttr;
   text: svgETextAttr;
-  textPath: svgEAttr;
-  title: svgEAttr;
-  tspan: svgEAttr;
-  use: svgEAttr;
-  view: svgEAttr;
+  textPath: svgIntrinsicAttr;
+  title: svgIntrinsicAttr;
+  tspan: svgIntrinsicAttr;
+  use: svgIntrinsicAttr;
+  view: svgIntrinsicAttr;
 }
 
-export interface svgAttr<T = DVal> extends EAttr<T> {
+export interface svgAttr<T = DVal> extends IntrinsicAttr<T> {
   height?: T | undefined;
   width?: T | undefined;
   preserveAspectRatio?: T | undefined;
@@ -76,7 +76,7 @@ export interface svgAttr<T = DVal> extends EAttr<T> {
   overflow?: T | undefined;
 }
 
-export interface svgEAttr<T = DVal> extends svgAttr<T> {
+export interface svgIntrinsicAttr<T = DVal> extends svgAttr<T> {
   transform?: T | undefined;
   role?: T | undefined;
   tabindex?: T | undefined;
@@ -106,7 +106,7 @@ export interface svgEAttr<T = DVal> extends svgAttr<T> {
   points?: T | undefined;
 }
 
-export interface svgETextAttr<T = DVal> extends svgEAttr<T> {
+export interface svgETextAttr<T = DVal> extends svgIntrinsicAttr<T> {
   fontSize?: T | undefined;
   fontFamily?: T | undefined;
   fontWeight?: T | undefined;

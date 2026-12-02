@@ -1,9 +1,10 @@
-import type { EAttr } from "../attr/base.attr.dom";
+import type { DOMComponentAttr, EAttr } from "../attr/base.attr.dom";
 import type { DOM } from "./node.dom";
 import type { DVal } from "../attr/value-types.attr.dom";
 import type { IStateful } from "@/core/state/stateful.core";
 import type { maybePromise } from "@/utils";
 import type { V } from "@/utils";
+import type { KeyedList } from "./keyed.dom";
 
 /**
  * Attribute/event shape accepted by renderer nodes and JSX intrinsics.
@@ -20,6 +21,7 @@ export type DOMRenderable =
   | null
   | undefined
   | DOM
+  | KeyedList
   | DOMRenderable[]
   | IStateful<unknown>
   | object
@@ -33,7 +35,7 @@ export type DOMContext = maybePromise<DOMRenderable>;
  * arguments, so `props.children` is always `undefined`; declare components as
  * `(props: P, ...children: DOMContext[])` and render `{children}`.
  */
-export type DOMComponentProps<T extends object = {}> = DOMAttr & T;
+export type DOMComponentProps<T extends object = {}> = DOMComponentAttr & T;
 /**
  * Type of a Yvee function component.
  *

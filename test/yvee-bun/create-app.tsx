@@ -8,6 +8,7 @@ import { DashboardRoute } from "./routes/dashboard";
 import { HomeRoute } from "./routes/home";
 import { MetadataRoute } from "./routes/metadata";
 import { StudioRoute } from "./routes/studio";
+import { TasksRoute } from "./routes/tasks";
 
 export function createDemoApp() {
   const app = new Yvee({
@@ -40,6 +41,7 @@ export function createDemoApp() {
     MetadataRoute,
     AsyncDOMRoute,
     DashboardRoute,
+    TasksRoute,
     NotFoundPage,
     ChatSocket,
   );
@@ -55,6 +57,7 @@ export function createDemoApp() {
           <a href="/features">Features</a>
           <a href="/studio">Studio</a>
           <a href="/dashboard">Dashboard</a>
+          <a href="/tasks">Tasks</a>
           <a href="/metadata">SSR data</a>
           <a href="/async-dom">Async DOM</a>
           <a href="/missing-page">404 demo</a>

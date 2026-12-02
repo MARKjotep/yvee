@@ -8,17 +8,23 @@ complete exported surface and [getting started](getting-started.md) for setup.
 
 1. [Install and configure TSX](getting-started.md#install) with the automatic
    runtime (`jsx: "react-jsx"`, `jsxImportSource: "yvee"`).
-2. Build a [first routed app](getting-started.md#quick-start) and mount it into
+2. Choose the [browser, server, or legacy app entry](platform-entries.md) for
+   the runtime that owns your app.
+3. Build a [first routed app](getting-started.md#quick-start) and mount it into
    an existing host element.
-3. Learn the [component and DOM grammar](rendering.md#tsx-and-the-dom-renderer),
+4. Learn the [component and DOM grammar](rendering.md#tsx-and-the-dom-renderer),
    including rest-argument children, state children and the current `$`
    browser-element helper. The [API reference](api-reference.md#reactive-state-references-and-lifecycle)
    lists element refs and their exported types.
+5. Compare the [counter, list, form, route and async grammar](grammar.md) in one
+   reading-queue scenario.
 
 ## Add behavior
 
 - [State, equality and scheduling](state.md): state factories, explicit derived
   dependencies, synchronous batching, asynchronous `flush()`, hooks and effects.
+- [Values, props and identity](identity.md): mutable prop references, state
+  sharing and snapshots, derived dependencies, refs and owner cleanup.
 - [Resource ownership](state.md#resource-ownership): disposal scopes, page and
   app lifetimes, signals, refs and cleanup.
 - [Routes, guards and regions](routing.md): page classes, history/base paths,
@@ -37,9 +43,13 @@ complete exported surface and [getting started](getting-started.md) for setup.
   emitted JavaScript/CSS/chunks, path prefixes and failure behavior.
 - [Build and migration notes](build-and-migration.md): Yvee's own package build,
   consumer builder choice, emitted CSS policy and compatibility direction.
+- [Component library packaging](component-libraries.md): ESM/type exports, a
+  Yvee peer dependency, CSS exports and runtime identity boundaries.
 
 ## Project policies
 
+- [Testing and subsystem coverage](testing.md) — run the unit, browser and
+  type suites; interpret line/function metrics beside critical invariants.
 - [Support policy](support-policy.md) — tested targets and approved 1.0 package
   compatibility boundaries; no broad untested-environment guarantee.
 - [Security reporting policy](../SECURITY.md) — approved private vulnerability

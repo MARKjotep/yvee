@@ -339,7 +339,10 @@ export class YveeClient {
     this.currentURL = url;
     const revision = this.revision;
     void this.scroll.scrollToRoute(url, revision).then(() => {
-      if (this.mounted && revision === this.revision) this.history.trackDisplayedEntry();
+      if (this.mounted && revision === this.revision) {
+        this.accessibility.focusFragment(url, () => this.mounted && revision === this.revision);
+        this.history.trackDisplayedEntry();
+      }
     }).catch(error => {
       if (this.mounted && revision === this.revision) this.options.onError?.(error, url);
     });
@@ -398,7 +401,10 @@ export class YveeClient {
     this.currentURL = target;
     this.updateURL(target);
     void this.scroll.scrollToRoute(target, revision).then(() => {
-      if (this.mounted && revision === this.revision) this.history.trackDisplayedEntry();
+      if (this.mounted && revision === this.revision) {
+        this.accessibility.focusFragment(target, () => this.mounted && revision === this.revision);
+        this.history.trackDisplayedEntry();
+      }
     }).catch(error => {
       if (this.mounted && revision === this.revision) this.options.onError?.(error, target);
     });

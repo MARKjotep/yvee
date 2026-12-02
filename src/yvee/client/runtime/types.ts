@@ -1,7 +1,7 @@
 import type { IStateful } from "@/core/core.core";
-import type { HeadConfig } from "../../rendering/head";
+import type { HeadConfig } from "../../rendering/head/config";
 import type { PageLoad } from "../load-page";
-import type { Layout } from "../mount";
+import type { Layout } from "../../app/types";
 import type { YveeURL } from "../../routing/path";
 
 export interface RuntimeOptions {

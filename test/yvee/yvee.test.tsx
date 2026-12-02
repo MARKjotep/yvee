@@ -115,6 +115,81 @@ describe("Yvee server rendering", () => {
     expect(html).toContain("Home route");
   });
 
+  it("bounds a self-targeting guard redirect", async () => {
+    class LoopPage extends Page {
+      override body() {
+        return <h1>Loop page</h1>;
+      }
+    }
+
+    let redirectCount = 0;
+    const app = new Yvee({ history: false });
+    app.register(route("/loop")(LoopPage));
+    app.use(({ url }) => {
+      if (url.path !== "/loop") return { kind: "allow" };
+      redirectCount++;
+      return { kind: "redirect", to: "/loop" };
+    });
+
+    await expect(app.server()({ url: "/loop" })).rejects.toThrow(
+      "Yvee redirect limit exceeded during server rendering.",
+    );
+    expect(redirectCount).toBe(11);
+  });
+
+  it("bounds a two-route guard redirect cycle", async () => {
+    class FirstPage extends Page {
+      override body() {
+        return <h1>First cycle page</h1>;
+      }
+    }
+    class SecondPage extends Page {
+      override body() {
+        return <h1>Second cycle page</h1>;
+      }
+    }
+
+    let redirectCount = 0;
+    const app = new Yvee({ history: false });
+    app.register(route("/first")(FirstPage), route("/second")(SecondPage));
+    app.use(({ url }) => {
+      if (url.path !== "/first" && url.path !== "/second") {
+        return { kind: "allow" };
+      }
+      redirectCount++;
+      return {
+        kind: "redirect",
+        to: url.path === "/first" ? "/second" : "/first",
+      };
+    });
+
+    await expect(app.server()({ url: "/first" })).rejects.toThrow(
+      "Yvee redirect limit exceeded during server rendering.",
+    );
+    expect(redirectCount).toBe(11);
+  });
+
+  it("resolves an absolute external redirect as an app URL during SSR", async () => {
+    class LocalPage extends Page {
+      override body() {
+        return <h1>Local destination {this.url.path}{this.url.search}{this.url.hash}</h1>;
+      }
+    }
+
+    const app = new Yvee({ history: false });
+    app.register(route("/local")(LocalPage));
+    app.use(({ url }) =>
+      url.path === "/start"
+        ? { kind: "redirect", to: "https://outside.example/local?from=redirect#section" }
+        : { kind: "allow" },
+    );
+
+    const html = await app.server()({ url: "/start" });
+
+    expect(html).toContain("Local destination /local?from=redirect#section");
+    expect(html).not.toContain("outside.example");
+  });
+
   it("resolves a 403 result when a server guard stops it", async () => {
     class PrivatePage extends Page {
       override body() {

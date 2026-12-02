@@ -29,3 +29,45 @@ it("stores direct values, preserves null, and removes stored keys", () => {
     else Reflect.deleteProperty(globalThis, "window");
   }
 });
+
+it("falls back when the storage getter is denied and propagates write failures", () => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
+  const denied = new DOMException("storage access denied", "SecurityError");
+  const blockedWindow = {};
+  Object.defineProperty(blockedWindow, "localStorage", {
+    configurable: true,
+    get() { throw denied; },
+  });
+  Object.defineProperty(globalThis, "window", { configurable: true, value: blockedWindow });
+
+  try {
+    const local = new BrowserStore("localStorage");
+    expect(local.get("theme", "light").value).toBe("light");
+    expect(() => local.set("theme", "dark")).toThrow("storage access denied");
+  } finally {
+    if (previous) Object.defineProperty(globalThis, "window", previous);
+    else Reflect.deleteProperty(globalThis, "window");
+  }
+});
+
+it("propagates quota and security exceptions from setItem", () => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
+  let failure: DOMException;
+  const storage = {
+    getItem: () => null,
+    setItem: () => { throw failure; },
+    removeItem: () => {},
+  };
+  Object.defineProperty(globalThis, "window", { configurable: true, value: { localStorage: storage } });
+
+  try {
+    const local = new BrowserStore("localStorage");
+    failure = new DOMException("storage quota exceeded", "QuotaExceededError");
+    expect(() => local.set("full", 1)).toThrow("storage quota exceeded");
+    failure = new DOMException("storage write denied", "SecurityError");
+    expect(() => local.set("blocked", 1)).toThrow("storage write denied");
+  } finally {
+    if (previous) Object.defineProperty(globalThis, "window", previous);
+    else Reflect.deleteProperty(globalThis, "window");
+  }
+});

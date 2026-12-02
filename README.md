@@ -182,6 +182,7 @@ Start with the [documentation index](https://github.com/MARKjotep/yvee/blob/main
 | [Accessibility and browser behavior](https://github.com/MARKjotep/yvee/blob/main/docs/accessibility.md) | Native forms and controls, keyboard behavior, automated evidence and untested platforms. |
 | [Assets and deployment](https://github.com/MARKjotep/yvee/blob/main/docs/assets.md) | CSS ownership, nested bases, emitted chunks, MIME types and asset failure recovery. |
 | [Build and migration notes](https://github.com/MARKjotep/yvee/blob/main/docs/build-and-migration.md) | Package build boundary, consumer builder choices, emitted CSS, compatibility and deferred `$` extraction. |
+| [Component library packaging](https://github.com/MARKjotep/yvee/blob/main/docs/component-libraries.md) | ESM/types, Yvee peer dependencies, CSS exports and runtime identity. |
 
 Additional design and example material:
 

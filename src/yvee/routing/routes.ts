@@ -121,7 +121,12 @@ export class RouteBook<T = unknown> {
 
       const params: Record<string, string> = {};
       entry.names.forEach((name, index) => {
-        params[name] = decodeURIComponent(match[index + 1] ?? "");
+        Object.defineProperty(params, name, {
+          configurable: true,
+          enumerable: true,
+          value: decodeURIComponent(match[index + 1] ?? ""),
+          writable: true,
+        });
       });
 
       return { entry, params };

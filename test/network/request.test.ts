@@ -48,3 +48,29 @@ it("honors inherited request signals and aborts retry backoff", async () => {
   await expect(pending).rejects.toBeInstanceOf(DOMException);
   expect(calls).toBe(1);
 });
+
+it("cancels response JSON parsing when the forwarded signal aborts", async () => {
+  const abort = new AbortController();
+  let bodyStarted!: () => void;
+  const firstChunk = new Promise<void>((resolve) => { bodyStarted = resolve; });
+  const pending = requestJSON("https://example.test", {
+    validate,
+    signal: abort.signal,
+    fetch: transport(async (_input, init) => {
+      expect(init?.signal).toBe(abort.signal);
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          const cancel = () => controller.error(abort.signal.reason);
+          abort.signal.addEventListener("abort", cancel, { once: true });
+          controller.enqueue(new TextEncoder().encode('{"count":'));
+          bodyStarted();
+        },
+      });
+      return new Response(body);
+    }),
+  });
+
+  await firstChunk;
+  abort.abort();
+  await expect(pending).rejects.toBe(abort.signal.reason);
+});

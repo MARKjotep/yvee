@@ -1,9 +1,11 @@
 import { defineConfig } from '@playwright/test';
 
 const fixturePort = Number(process.env.YVEE_FIXTURE_PORT ?? 3851);
+const bunDemoPort = Number(process.env.YVEE_BUN_PORT ?? 3852);
 
 export default defineConfig({
   testDir: './browser',
+  testIgnore: ['**/production-smoke.spec.ts', '**/production-startup-metrics.perf.ts'],
   fullyParallel: true,
   timeout: 30_000,
   use: { baseURL: `http://127.0.0.1:${fixturePort}`, trace: 'retain-on-failure' },
@@ -13,8 +15,8 @@ export default defineConfig({
     url: `http://127.0.0.1:${fixturePort}/health`,
     reuseExistingServer: false,
   }, {
-    command: "YVEE_BUN_PORT=3852 bun run test/yvee-bun/server.ts",
-    url: "http://127.0.0.1:3852/",
+    command: `YVEE_BUN_PORT=${bunDemoPort} bun run test/yvee-bun/server.ts`,
+    url: `http://127.0.0.1:${bunDemoPort}/`,
     reuseExistingServer: false,
   }],
 });

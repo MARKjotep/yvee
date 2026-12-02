@@ -55,12 +55,23 @@ export interface CsrfOptions {
   field?: string;
   /** Token minting endpoint. Defaults to `/csrf`; `false` disables minting. */
   endpoint?: string | false;
+  /** Additional origins allowed for CSRF protected requests and token minting. */
+  allowedOrigins?: readonly string[];
 }
 
 interface CsrfPlan {
   header: string;
   field: string;
   endpoint: string | false;
+  allowedOrigins: readonly string[];
+}
+
+interface CsrfOrigins {
+  requestOrigin: string;
+  requestUrl: string;
+  allowed: Set<string>;
+  mintEndpoint: string | false;
+  mintCacheKey: string | false;
 }
 
 export interface JSONRequestOptions<T> extends RequestInit {
@@ -77,7 +88,7 @@ export interface JSONRequestOptions<T> extends RequestInit {
   csrf?: boolean | CsrfOptions;
 }
 
-/** Browser minting is cached per transport and endpoint for this document. */
+/** Browser minting is cached per transport, endpoint and request origin. */
 const mintedTokens = new WeakMap<typeof globalThis.fetch, Map<string, Promise<string>>>();
 
 function csrfPlan(csrf: boolean | CsrfOptions | undefined): CsrfPlan | undefined {
@@ -87,6 +98,79 @@ function csrfPlan(csrf: boolean | CsrfOptions | undefined): CsrfPlan | undefined
     header: options.header ?? "x-csrf-token",
     field: options.field ?? "csrfToken",
     endpoint: options.endpoint ?? "/csrf",
+    allowedOrigins: options.allowedOrigins ?? [],
+  };
+}
+
+function httpOrigin(url: URL): string {
+  if ((url.protocol !== "http:" && url.protocol !== "https:") || url.origin === "null") {
+    throw new TypeError("CSRF requests require an HTTP(S) origin.");
+  }
+  return url.origin;
+}
+
+function allowedCsrfOrigins(values: readonly string[]): Set<string> {
+  const origins = new Set<string>();
+  for (const value of values) {
+    let url: URL;
+    try {
+      url = new URL(value);
+    } catch {
+      throw new TypeError("CSRF allowedOrigins entries must be absolute origins.");
+    }
+    if (!/^https?:\/\/[^\/\\?#@\s]+\/?$/i.test(value)) {
+      throw new TypeError("CSRF allowedOrigins entries may contain only an origin.");
+    }
+    origins.add(httpOrigin(url));
+  }
+  return origins;
+}
+
+function csrfOrigins(input: RequestInfo | URL, plan: CsrfPlan): CsrfOrigins {
+  const browser = typeof document !== "undefined";
+  const allowed = allowedCsrfOrigins(plan.allowedOrigins);
+  let pageOrigin: string | undefined;
+  if (browser) {
+    try {
+      const location = (document as Document).location;
+      if (location?.origin) pageOrigin = httpOrigin(new URL(location.origin));
+    } catch {
+      pageOrigin = undefined;
+    }
+    if (!pageOrigin && allowed.size === 0) throw new TypeError("CSRF requires a reliable browser origin or an explicit origin allowlist.");
+  }
+
+  if (pageOrigin) allowed.add(pageOrigin);
+  const base = pageOrigin ? (document.baseURI || `${pageOrigin}/`) : undefined;
+  let requestUrl: URL;
+  try {
+    const raw = input instanceof Request ? input.url : String(input);
+    requestUrl = base ? new URL(raw, base) : new URL(raw);
+  } catch {
+    throw new TypeError("CSRF request targets must be valid absolute URLs outside the browser.");
+  }
+  const requestOrigin = httpOrigin(requestUrl);
+  if (!allowed.has(requestOrigin)) {
+    throw new TypeError("CSRF request origin is not allowed.");
+  }
+
+  if (plan.endpoint === false) return { requestOrigin, requestUrl: requestUrl.href, allowed, mintEndpoint: false, mintCacheKey: false };
+  let mintUrl: URL;
+  try {
+    mintUrl = base ? new URL(plan.endpoint, base) : new URL(plan.endpoint);
+  } catch {
+    throw new TypeError("CSRF token endpoints must be valid absolute URLs outside the browser.");
+  }
+  const mintOrigin = httpOrigin(mintUrl);
+  if (!allowed.has(mintOrigin)) {
+    throw new TypeError("CSRF token endpoint origin is not allowed.");
+  }
+  return {
+    requestOrigin,
+    requestUrl: requestUrl.href,
+    allowed,
+    mintEndpoint: mintUrl.href,
+    mintCacheKey: `${mintUrl.href}\n${requestOrigin}`,
   };
 }
 
@@ -96,21 +180,37 @@ function metaCsrfToken(): string | undefined {
   return content || undefined;
 }
 
-async function mintCsrfToken(endpoint: string, transport: typeof globalThis.fetch, signal?: AbortSignal | null): Promise<string> {
+function checkCsrfResponse(response: Response, allowed: Set<string>): void {
+  if (response.type === "opaqueredirect" || response.redirected || (response.status >= 300 && response.status < 400)) {
+    throw new TypeError("CSRF requests do not allow redirects.");
+  }
+  if (response.url) {
+    let origin: string;
+    try {
+      origin = httpOrigin(new URL(response.url));
+    } catch {
+      throw new TypeError("CSRF response URL must have a valid HTTP(S) origin.");
+    }
+    if (!allowed.has(origin)) throw new TypeError("CSRF response origin is not allowed.");
+  }
+}
+
+async function mintCsrfToken(endpoint: string, cacheKey: string, allowed: Set<string>, transport: typeof globalThis.fetch, signal?: AbortSignal | null): Promise<string> {
   // A server module may handle many unrelated requests. Never retain a token
   // there: endpoint-only state would let one request reuse another's token.
   const cache = typeof document === "undefined"
     ? undefined
     : mintedTokens.get(transport) ?? new Map<string, Promise<string>>();
   if (cache) {
-    const cached = cache.get(endpoint);
+    const cached = cache.get(cacheKey);
     if (cached) return cached;
     mintedTokens.set(transport, cache);
   }
-  const init: RequestInit = { method: "GET", headers: { accept: "application/json" } };
+  const init: RequestInit = { method: "GET", headers: { accept: "application/json" }, redirect: "manual" };
   if (signal) init.signal = signal;
   const pending = (async () => {
     const response = await transport(endpoint, init);
+    checkCsrfResponse(response, allowed);
     if (!response.ok) throw await HTTPError.fromResponse(response);
     let body: unknown;
     try {
@@ -128,24 +228,24 @@ async function mintCsrfToken(endpoint: string, transport: typeof globalThis.fetc
     if (!token) throw new TypeError(`CSRF token endpoint ${endpoint} returned no token.`);
     return token;
   })().catch((error) => {
-    cache?.delete(endpoint);
+    cache?.delete(cacheKey);
     throw error;
   });
-  cache?.set(endpoint, pending);
+  cache?.set(cacheKey, pending);
   return pending;
 }
 
-async function resolveCsrfToken(plan: CsrfPlan, transport: typeof globalThis.fetch, signal?: AbortSignal | null): Promise<string> {
+async function resolveCsrfToken(plan: CsrfPlan, origins: CsrfOrigins, transport: typeof globalThis.fetch, signal?: AbortSignal | null): Promise<string> {
   const readable = readCookie("csrf_token") ?? metaCsrfToken();
   if (readable) return readable;
-  if (plan.endpoint === false) {
+  if (origins.mintEndpoint === false || origins.mintCacheKey === false) {
     throw new TypeError("No CSRF token is available; enable minting or provide a csrf_token cookie or meta tag.");
   }
-  return mintCsrfToken(plan.endpoint, transport, signal);
+  return mintCsrfToken(origins.mintEndpoint, origins.mintCacheKey, origins.allowed, transport, signal);
 }
 
-async function withCsrf(init: RequestInit, plan: CsrfPlan, transport: typeof globalThis.fetch, signal?: AbortSignal | null): Promise<RequestInit> {
-  const token = await resolveCsrfToken(plan, transport, signal);
+async function withCsrf(init: RequestInit, plan: CsrfPlan, origins: CsrfOrigins, transport: typeof globalThis.fetch, signal?: AbortSignal | null): Promise<RequestInit> {
+  const token = await resolveCsrfToken(plan, origins, transport, signal);
   const headers = new Headers(init.headers);
   headers.set(plan.header, token);
   let body = init.body;
@@ -158,7 +258,12 @@ async function withCsrf(init: RequestInit, plan: CsrfPlan, transport: typeof glo
       parsed = undefined;
     }
     if (isRecord(parsed) && !Object.hasOwn(parsed, plan.field)) {
-      parsed[plan.field] = token;
+      Object.defineProperty(parsed, plan.field, {
+        configurable: true,
+        enumerable: true,
+        value: token,
+        writable: true,
+      });
       body = JSON.stringify(parsed);
       if (contentType === null) headers.set("content-type", "application/json");
     }
@@ -190,12 +295,18 @@ export async function requestJSON<T>(input: RequestInfo | URL, options: JSONRequ
     throw new TypeError("Only bodyless GET, HEAD and OPTIONS requests may retry.");
   }
   const plan = csrfPlan(csrf);
-  if (plan) init = await withCsrf(init, plan, transport, signal);
+  let origins: CsrfOrigins | undefined;
+  let target = input;
+  if (plan) {
+    origins = csrfOrigins(input, plan);
+    target = input instanceof Request ? input : origins.requestUrl;
+    init = { ...await withCsrf(init, plan, origins, transport, signal), redirect: "manual" };
+  }
   for (let attempt = 0; ; attempt++) {
     signal?.throwIfAborted();
     let response: Response;
     try {
-      response = await transport(input, init);
+      response = await transport(target, init);
     } catch (error) {
       signal?.throwIfAborted();
       if (attempt >= attempts || !(error instanceof TypeError)) throw error;
@@ -203,6 +314,7 @@ export async function requestJSON<T>(input: RequestInfo | URL, options: JSONRequ
       continue;
     }
     signal?.throwIfAborted();
+    if (origins) checkCsrfResponse(response, origins.allowed);
     if (!response.ok) {
       const error = await HTTPError.fromResponse(response);
       if (attempt >= attempts || ![408, 429, 500, 502, 503, 504].includes(response.status)) throw error;

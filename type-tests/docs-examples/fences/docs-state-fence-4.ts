@@ -2,7 +2,9 @@
 // @docs-example-body-start
 import { State, batch } from "yvee";
 
-const count = State(0, { onError: (error) => console.error(error) });
+const count = State(0, {
+  onError: (_error) => console.error("State subscriber failed."),
+});
 
 batch(() => {
   count.value = 1;

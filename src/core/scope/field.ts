@@ -48,10 +48,8 @@ export class _FieldScope {
  * Describes the static interface of the Field class
  */
 interface FieldScopeStatic {
-  register<Config extends Record<string, Record<string, any>>>(
-    data: Config,
-  ): FieldScopeSet<Config>;
-  use<T extends Record<string, any>>(name: string): ScopeProxy<T>;
+  register<C extends ScopeConfig>(config: C): FieldScopeSet<C>;
+  use<T extends object>(name: string): ScopeProxy<T>;
 }
 
 export type Field = _FieldScope;

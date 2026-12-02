@@ -11,17 +11,20 @@ and [API reference](api-reference.md) for the exported names.
 
 A consumer needs a TypeScript/TSX transform configured for Yvee's JSX runtime
 and a build that includes Yvee's browser code in the client bundle. Yvee does
-not ship a framework-specific CLI or bundler plugin. The app can use Bun or
-another consumer-selected build system that supports its TypeScript, TSX,
-module and asset requirements; validate the chosen setup against the actual
-package entrypoints and deployment output.
+not ship a framework-specific CLI, bundler plugin, or compatibility adapter.
+The repository's checks do not establish compatibility with application
+bundlers or framework integrations generally. Treat a consumer-selected build
+system as unverified until the application's own package-entry and deployment
+checks pass; do not infer support for a tool from the package build below.
 
 `builder.ts` is this repository's package build script. It uses `@xyrah/oven`
 to wrap `Bun.Builder`, bundles the root and JSX facade, then rolls up
 TypeScript declarations and copies the wildcard asset declarations. This is a
 maintainer build workflow, not a mandatory consumer dependency or required
-consumer builder. The `@xyrah/oven` package is currently a development
-dependency. The project scripts are defined in `package.json`:
+consumer builder. CI pins Bun 1.4.5 for this and the repository checks; see the
+[support policy](support-policy.md) for the tested toolchain boundary. The
+`@xyrah/oven` package is a development dependency. Project scripts are
+defined in `package.json`:
 
 - `bun run build` runs `bun builder.ts`.
 - `bun run test` runs the Bun test suite.
@@ -31,6 +34,76 @@ dependency. The project scripts are defined in `package.json`:
 For the complete local acceptance gates, use the commands recorded by the
 project's current task or CI instructions; individual configured suites do not
 prove compatibility with arbitrary consumer bundlers.
+
+### Checked package paths
+
+The packed-consumer gate builds a package copy, creates an npm tarball, and
+installs that tarball with both npm and Bun. It checks automatic and classic
+JSX types, NodeNext and Bundler TypeScript resolution, and a Node ESM import
+from the npm-installed tarball. It also runs Bun imports, server-side rendering,
+and JSX rendering from the Bun-installed tarball. These are repository fixture
+checks, not application framework integrations or a declared Node.js runtime
+range. See the [packed-consumer check](../scripts/check-packed-consumer.ts).
+
+The published Yvee package excludes `.map` files and `sourceMappingURL`
+references. The packed-consumer gate checks the package contents for both.
+This applies to the release artifact, including code, declarations and styles;
+private source maps generated for a consumer's own deployment are separate
+from Yvee's package and remain that deployer's choice. Keep any such maps in
+the consumer's private release process rather than adding them to the Yvee
+package.
+
+A separate platform-bundle check uses Bun's bundler to make server-target and
+browser-target ESM builds from fixtures importing installed tarballs, with
+each tarball installed through npm and Bun. It inspects the emitted graphs and
+checks that the package's server and browser entrypoints stay separated. This
+is evidence for those Bun build fixtures only; it does not test npm's bundler,
+other consumer bundlers, or browser execution of the emitted fixtures. See the
+[platform-bundle check](../scripts/check-platform-bundles.ts).
+
+### Troubleshooting package checks
+
+Run these local diagnostics from the repository root:
+
+```sh
+bun run build
+bun run scripts/check-packed-consumer.ts
+bun run scripts/check-platform-bundles.ts
+```
+
+If a consumer reports a missing export target or unresolved packed import, first
+rebuild with `bun run build`, then rerun the packed-consumer check. That check
+builds in temporary scratch space, packs the generated `dist`, and verifies
+that relative runtime and declaration imports resolve from the package; it also
+rejects source aliases such as `@/…` and source-tree imports. If your
+application resolves Yvee to this checkout's `src` or a workspace alias instead
+of an installed package, inspect its resolver/alias settings and verify the
+resolved package path points into `node_modules/yvee/dist`. The repository
+fixtures explicitly check installed tarballs; they do not inspect an
+application's custom resolver.
+
+If the platform-bundle check reports a browser graph containing `dist/server.js`
+or a server graph containing `dist/browser.js`, inspect imports and use the
+explicit `yvee/browser` and `yvee/server` exports where the application needs
+those platform-specific facades. Rerun the check to see whether the separation
+holds in the supported fixture. These checks use Bun's bundler and local npm/Bun
+tarball installs. They do not establish support for another bundler or mean a
+hosted CI job has passed. The check scripts remove their temporary scratch
+directories when they exit; investigate the first reported diagnostic rather
+than relying on generated workspace `dist` files as proof of a successful
+packed-consumer path.
+
+No optional compatibility adapter is shipped. An adapter would be separate
+integration work only if a concrete target and need are identified; this note
+does not promise an adapter or a roadmap commitment.
+
+## TypeScript version coverage
+
+The repository currently pins TypeScript 5.9.3 for its strict consumer and
+packed-package checks. Yvee does not declare a public TypeScript compatibility
+range, so only 5.9.3 is verified; other compiler versions are not claimed.
+The packed gate checks NodeNext and Bundler resolution. Legacy Node10 resolution
+and CommonJS `require` consumers are outside the tested support surface.
 
 ## JavaScript and CSS artifacts
 
@@ -43,6 +116,22 @@ through the documented head configuration. The actual bundler may choose its
 own chunk names and output structure, so inspect its output and configure
 runtime URLs accordingly. See [assets and deployment](assets.md) for the
 verified Bun 1.4.5 fixture and its limits.
+
+### Optional Oven application asset recipe
+
+Applications that already use `@xyrah/oven` can copy the separately named
+`Yvee application asset recipe` from [assets and deployment](assets.md#optional-oven-application-asset-recipe).
+It is opt-in application build configuration: provide the app's entrypoints,
+source directory, output directory and deployment `publicPath`, then enable
+`hashAsset`. Keep the output tree together and make the host mount agree with
+`publicPath`. This recipe does not alter `bun run build`, `builder.ts`, the
+Yvee package contents or the library-build contract.
+
+Oven emits URLs and assets; it does not serve them or set response headers.
+The host application can use long-lived immutable caching for hashed asset
+URLs and revalidation for mutable HTML, as shown in the recipe. This is a
+deployment convention, not a Yvee or Oven guarantee. No hosting provider,
+CDN, or cache invalidation behavior is implied.
 
 ## Compatibility and migration
 

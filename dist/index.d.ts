@@ -1730,6 +1730,7 @@ declare class Yvee<T extends Record<string, unknown> = Record<string, unknown>> 
     readonly url: IStateful<YveeURL>;
     readonly loading: IStateful<boolean>;
     readonly socket: SocketHub;
+    private readonly hasGeneratedId;
     readonly history: {
         navigate: (path: string | YveeURL, state?: Record<string, unknown>) => void;
         replace: (path: string | YveeURL, state?: Record<string, unknown>) => void;

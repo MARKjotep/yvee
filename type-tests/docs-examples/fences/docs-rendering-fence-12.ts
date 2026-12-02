@@ -1,24 +1,21 @@
 // @docs-example source=docs/rendering.md fence=12 part=main
-import { Yvee } from "yvee";
-const app = new Yvee({ id: "docs-example" });
-const renderPage = app.server({ id: "docs-example" });
-const request = new Request("https://example.test/");
-const data = {};
 // @docs-example-body-start
-import { renderJSONScript } from "yvee";
+import DOMPurify from "dompurify";
+import { Elem } from "yvee";
 
-const nonce = crypto.randomUUID(); // Generate for each response.
-const html = await renderPage({
-  url: request.url,
-  data,
-  nonce,
-  signal: request.signal,
-});
-const responseHTML = html.replace(
-  "</head>",
-  `${renderJSONScript(data, { id: "payload", nonce })}</head>`,
-);
-// Set the matching Content-Security-Policy response header in your server.
+const formattingTags = ["p", "strong", "em", "ul", "ol", "li", "blockquote", "br", "code"];
+
+function appendRichText(host: HTMLDivElement, source: string) {
+  new Elem(host).insert("beforeend").sanitizedHTML(source, (value) =>
+    DOMPurify.sanitize(value, {
+      ALLOWED_TAGS: formattingTags,
+      ALLOWED_ATTR: [],
+      ALLOW_DATA_ATTR: false,
+      ALLOW_ARIA_ATTR: false,
+      RETURN_DOM_FRAGMENT: true,
+    }),
+  );
+}
 // @docs-example-body-end
 
-export {};
+void appendRichText;

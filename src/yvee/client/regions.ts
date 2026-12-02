@@ -1,5 +1,5 @@
 import type { RegionCache, RegionLoader, RegionModule, Page } from "../pages/page";
-import { normalizeHeadValue, type HeadConfig } from "../rendering/head";
+import { normalizeHeadValue, type HeadConfig } from "../rendering/head/config";
 import type { YveeURL } from "../routing/path";
 
 type RegionPage = Page & {

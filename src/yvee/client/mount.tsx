@@ -1,12 +1,10 @@
 import { Idm } from "@/dom/render/idm.dom";
 import { renderDom } from "@/dom/dom.dom";
-import type { DOMContext } from "@/dom/render/contracts.dom";
 import { DOM, dom } from "@/dom/render/node.dom";
 import { Wizard } from "@/dom/render/oz.dom";
 import type { IStateful } from "@/core/core.core";
-import type { maybePromise } from "@/utils";
-
-export type Layout = (content: IStateful<unknown[]>) => maybePromise<DOMContext>;
+import type { Layout } from "../app/types";
+export type { Layout } from "../app/types";
 
 interface MountOptions {
   element: HTMLElement;

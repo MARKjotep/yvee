@@ -97,41 +97,13 @@ if (failures.length) {
   process.exit(1);
 }
 
-const declarations = `${root}/dist/index.d.ts`;
-if (!(await Bun.file(declarations).exists())) {
-  console.error("Missing dist/index.d.ts; run `bun run build` before this check.");
-  process.exit(1);
-}
-
-const compileFiles = fixturePaths.map((path) => `${docsExamples}/${path}`);
 const result = Bun.spawnSync(
   [
     process.execPath,
     "node_modules/typescript/bin/tsc",
     "--noEmit",
-    "--strict",
-    "--target",
-    "ESNext",
-    "--module",
-    "ESNext",
-    "--moduleResolution",
-    "bundler",
-    "--jsx",
-    "react-jsx",
-    "--jsxImportSource",
-    "yvee",
-    "--lib",
-    "ESNext,DOM",
-    "--typeRoots",
-    "node_modules/@types",
-    "--exactOptionalPropertyTypes",
-    "--noUncheckedIndexedAccess",
-    "--noImplicitReturns",
-    "--noFallthroughCasesInSwitch",
-    "--verbatimModuleSyntax",
-    "--allowArbitraryExtensions",
-    "--skipLibCheck",
-    ...compileFiles,
+    "--project",
+    "tsconfig.docs-examples.json",
   ],
   { cwd: root, stdout: "inherit", stderr: "inherit" },
 );

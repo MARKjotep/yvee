@@ -25,19 +25,60 @@ test("Yvee-rendered form keeps live input state and native submit/reset behavior
     .toBe("server value");
 });
 
+test("replacing a Yvee-rendered branch removes the old native event handler", async ({ page }) => {
+  await mountYveeInteraction(page);
+  const first = page.locator("#yvee-interaction-event-button");
+  const oldNode = await first.evaluateHandle(element => element);
+  await first.click();
+  expect(await page.evaluate(() => (window as Window & { yveeInteraction?: { eventFirstClicks?: number } }).yveeInteraction?.eventFirstClicks)).toBe(1);
+
+  await page.evaluate(async () => await (window as Window & { yveeInteraction?: { replaceEventBranch?: () => Promise<void> } }).yveeInteraction?.replaceEventBranch?.());
+  const replacement = page.locator("#yvee-interaction-event-button");
+  await expect(replacement).toHaveText("second handler");
+  await oldNode.evaluate(element => element.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+  expect(await page.evaluate(() => (window as Window & { yveeInteraction?: { eventFirstClicks?: number; eventSecondClicks?: number } }).yveeInteraction?.eventFirstClicks)).toBe(1);
+
+  await replacement.click();
+  expect(await page.evaluate(() => (window as Window & { yveeInteraction?: { eventSecondClicks?: number } }).yveeInteraction?.eventSecondClicks)).toBe(1);
+  await oldNode.dispose();
+});
+
 test("Yvee-rendered SVG keeps SVG and foreignObject namespace parsing", async ({ page }) => {
   await mountYveeInteraction(page);
   const namespaces = await page.evaluate(() => ({
     svg: document.querySelector("#yvee-interaction-svg")?.namespaceURI,
-    foreignObject: document.querySelector("#yvee-interaction-svg foreignObject")?.namespaceURI,
+    foreignObject: document.querySelector("#yvee-interaction-foreign-object")?.namespaceURI,
     input: document.querySelector("#yvee-interaction-foreign-input")?.namespaceURI,
     path: document.querySelector("#yvee-interaction-path")?.namespaceURI,
+    nestedSvg: document.querySelector("#yvee-interaction-nested-svg")?.namespaceURI,
+    nestedPath: document.querySelector("#yvee-interaction-nested-path")?.namespaceURI,
   }));
   expect(namespaces).toEqual({
     svg: "http://www.w3.org/2000/svg",
     foreignObject: "http://www.w3.org/2000/svg",
     input: "http://www.w3.org/1999/xhtml",
     path: "http://www.w3.org/2000/svg",
+    nestedSvg: "http://www.w3.org/2000/svg",
+    nestedPath: "http://www.w3.org/2000/svg",
+  });
+  const svgAttributes = await page.evaluate(() => {
+    const svg = document.querySelector("#yvee-interaction-svg");
+    const path = document.querySelector("#yvee-interaction-path");
+    const nestedPath = document.querySelector("#yvee-interaction-nested-path");
+    return {
+      viewBox: svg?.getAttribute("viewBox"),
+      fillRule: path?.getAttribute("fill-rule"),
+      strokeWidth: path?.getAttribute("stroke-width"),
+      nestedFillRule: nestedPath?.getAttribute("fill-rule"),
+      nestedStrokeWidth: nestedPath?.getAttribute("stroke-width"),
+    };
+  });
+  expect(svgAttributes).toEqual({
+    viewBox: "0 0 10 10",
+    fillRule: "evenodd",
+    strokeWidth: "2",
+    nestedFillRule: "nonzero",
+    nestedStrokeWidth: "3",
   });
   await expect(page.locator("#yvee-interaction-foreign-input")).toHaveValue("native");
 });

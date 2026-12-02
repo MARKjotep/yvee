@@ -1,10 +1,5 @@
 import { checkGuards, checkRegionGuards, guardsFor, type Guard } from "../guards";
-import {
-  combineHead,
-  normalizeHeadValue,
-  type HeadConfig,
-  type HeadResult,
-} from "../rendering/head";
+import { combineHead, normalizeHeadValue, type HeadConfig, type HeadResult } from "../rendering/head/config";
 import { bindHydrationPass, FailurePage, MissingPage, type Page } from "../pages/page";
 import type { YveeURL } from "../routing/path";
 import { RouteBook, type Constructor } from "../routing/routes";
@@ -110,6 +105,7 @@ async function renderPage(page: Page, url: YveeURL, app: unknown, signal: AbortS
       signal: page.resources.signal,
       resources: page.resources,
     });
+    page.resources.signal.throwIfAborted();
     Object.assign(page.data, fetched);
   }
 
@@ -179,8 +175,12 @@ async function initializeRegion(page: Page, app: unknown, signal: AbortSignal): 
   if (decision) return { decision };
   page.region.value = id;
   const module = await regionModule(page, id);
-  page.regionContent.value = await module.default({ page, cache: regionCache(page, id) });
+  signal.throwIfAborted();
+  const content = await module.default({ page, cache: regionCache(page, id) });
+  signal.throwIfAborted();
+  page.regionContent.value = content;
   const head = await regionHead(page, module);
+  signal.throwIfAborted();
   return head === undefined ? {} : { head };
 }
 
@@ -279,7 +279,7 @@ async function renderFailure<TData extends Record<string, unknown>, TApp>({
 function ownPageSignal(page: Page, signal: AbortSignal) {
   const abort = () => {
     try { disposePage(page); }
-    catch (error) { console.error("Yvee aborted page cleanup failed", error); }
+    catch { console.error("Yvee aborted page cleanup failed"); }
   };
   if (signal.aborted) abort();
   else {

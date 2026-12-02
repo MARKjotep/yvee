@@ -1,0 +1,127 @@
+import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { gzipSync } from "node:zlib";
+
+const root = resolve(import.meta.dir, "..");
+const scratch = await mkdtemp(join(tmpdir(), "yvee-packed-platform-"));
+const build = join(scratch, "build");
+const packDir = join(scratch, "pack");
+const npmConsumer = join(scratch, "npm-consumer");
+const bunConsumer = join(scratch, "bun-consumer");
+const npmCache = join(scratch, "npm-cache");
+const bunCache = join(scratch, "bun-cache");
+const run = (command: string, args: string[], cwd: string) => {
+  const result = Bun.spawnSync([command, ...args], { cwd, stdout: "pipe", stderr: "pipe" });
+  if (result.stdout.length) process.stdout.write(result.stdout);
+  if (result.stderr.length) process.stderr.write(result.stderr);
+  if (result.exitCode !== 0) throw new Error(`${command} ${args.join(" ")} failed (${result.exitCode})`);
+  return new TextDecoder().decode(result.stdout);
+};
+
+try {
+  for (const path of [build, packDir, npmConsumer, bunConsumer, npmCache, bunCache]) await mkdir(path);
+  for (const path of ["package.json", "builder.ts", "tsconfig.json", "tsconfig.build.json", "src", "README.md", "LICENSE", ".npmignore"]) {
+    await cp(join(root, path), join(build, path), { recursive: true });
+  }
+  await symlink(join(root, "node_modules"), join(build, "node_modules"), "dir");
+  run("bun", ["run", "build"], build);
+  const pack = JSON.parse(run("npm", ["pack", "--ignore-scripts", "--json", "--pack-destination", packDir, "--cache", npmCache], build)) as { filename: string }[];
+  const tarball = join(packDir, pack[0]!.filename);
+  const consumers = [{ name: "npm", path: npmConsumer }, { name: "bun", path: bunConsumer }];
+  for (const consumer of consumers) {
+    await writeFile(join(consumer.path, "package.json"), JSON.stringify({ name: `yvee-${consumer.name}-graph`, private: true, type: "module", dependencies: { yvee: `file:${tarball}` } }));
+    if (consumer.name === "npm") run("npm", ["install", "--offline", "--ignore-scripts", "--no-audit", "--no-fund", "--cache", npmCache], consumer.path);
+    else run("bun", ["install", "--offline", `--cache-dir=${bunCache}`], consumer.path);
+  }
+
+  const shared = `import { Page, route } from "yvee";
+class Home extends Page { override body() { return <main><h1>Platform graph</h1><p>same fixture</p></main>; } }
+route("/")(Home);
+`;
+  const fixtures = {
+    "root-browser": `${shared}import { Yvee } from "yvee"; const app = new Yvee({ id: "graph" }); app.register(Home); void app.mount();
+`,
+    "browser": `${shared}import { BrowserYvee } from "yvee/browser"; const app = new BrowserYvee({ id: "graph" }); app.register(Home); void app.mount();
+`,
+    "root-server": `${shared}import { Yvee } from "yvee"; const app = new Yvee({ id: "graph" }); app.register(Home); void app.renderHTML("/");
+`,
+    "server": `${shared}import { ServerYvee } from "yvee/server"; const app = new ServerYvee({ id: "graph" }); app.register(Home); void app.renderHTML("/");
+`,
+  };
+  type BuildName = keyof typeof fixtures;
+  type Metafile = { outputs: Record<string, { entryPoint?: string; imports: Array<{ path: string; external?: boolean }>; bytes: number; inputs: Record<string, { bytesInOutput: number }> }> };
+  for (const consumer of consumers) {
+    const outputRoot = join(scratch, `out-${consumer.name}`);
+    await mkdir(outputRoot);
+    const results = new Map<BuildName, { graph: Metafile; outdir: string }>();
+    for (const [name, source] of Object.entries(fixtures) as Array<[BuildName, string]>) {
+      const entry = join(consumer.path, `${name}.tsx`);
+      const outdir = join(outputRoot, name);
+      await mkdir(outdir);
+      await writeFile(entry, source);
+      const result = await Bun.build({
+        entrypoints: [entry], outdir, naming: { entry: "entry.js", chunk: "[name]-[hash].js", asset: "[name]-[hash].[ext]" },
+        target: name.endsWith("server") || name === "server" ? "bun" : "browser", format: "esm", splitting: true,
+        minify: true, sourcemap: "none", metafile: true, packages: "bundle", external: [],
+        loader: { ".css": "file" }, jsx: { runtime: "automatic", importSource: "yvee", development: false },
+      });
+      if (!result.success || !result.metafile) throw new Error(`${consumer.name}/${name} bundle failed: ${result.logs.map(log => log.message).join("\n")}`);
+      results.set(name, { graph: result.metafile as Metafile, outdir });
+    }
+    function closure(name: BuildName) {
+      const { graph } = results.get(name)!;
+      const all = Object.entries(graph.outputs);
+      const entry = all.find(([, meta]) => meta.entryPoint?.endsWith(`${name}.tsx`));
+      if (!entry) throw new Error(`${consumer.name}/${name}: missing fixture entry output`);
+      const outdir = results.get(name)!.outdir;
+      const byPath = new Map(all.map(([path, meta]) => [resolve(outdir, path), [path, meta] as const]));
+      const reachable = new Set<string>();
+      const inputs = new Map<string, number>();
+      const visit = (output: string) => {
+        const key = resolve(output);
+        if (reachable.has(key)) return;
+        const found = byPath.get(key);
+        if (!found) throw new Error(`${consumer.name}/${name}: missing emitted output ${output}`);
+        const [path, meta] = found;
+        reachable.add(key);
+        for (const [input, contribution] of Object.entries(meta.inputs)) inputs.set(input, (inputs.get(input) ?? 0) + contribution.bytesInOutput);
+        for (const edge of meta.imports) if (!edge.external) visit(resolve(dirname(key), edge.path));
+      };
+      visit(resolve(results.get(name)!.outdir, entry[0]));
+      return { graph, reachable, inputs, entry: entry[0] };
+    }
+    const closures = Object.fromEntries((Object.keys(fixtures) as BuildName[]).map(name => [name, closure(name)])) as Record<BuildName, ReturnType<typeof closure>>;
+    const has = (name: BuildName, pattern: RegExp) => [...closures[name].inputs.keys()].some(path => pattern.test(path.replaceAll("\\", "/")));
+    for (const name of Object.keys(fixtures) as BuildName[]) {
+      if (has(name, /(?:^|\/)node_modules\/yvee\/src\//)) throw new Error(`${consumer.name}/${name}: bundle resolved package source instead of installed dist`);
+      if (!has(name, /node_modules\/yvee\/dist\/index\.js$/)) throw new Error(`${consumer.name}/${name}: package root entry was not positively attributed to emitted dist JS`);
+      if (name === "browser" && has(name, /node_modules\/yvee\/dist\/server\.js$/)) throw new Error(`${consumer.name}: browser facade attributed server entry`);
+      if (name === "server" && has(name, /node_modules\/yvee\/dist\/browser\.js$/)) throw new Error(`${consumer.name}: server facade attributed browser entry`);
+    }
+    const measure = async (name: BuildName) => {
+      const c = closures[name];
+      const ordered = [...c.reachable].sort();
+      const buffers = await Promise.all(ordered.map(path => readFile(path)));
+      const packageInputs = [...c.inputs.entries()].filter(([path, bytes]) => path.includes("node_modules/yvee/dist/") && bytes > 0).map(([path, bytes]) => ({ path: path.replaceAll("\\", "/"), bytes }));
+      if (!packageInputs.length || packageInputs.some(({ path }) => !path.endsWith(".js"))) throw new Error(`${consumer.name}/${name}: source attribution did not map to emitted package JavaScript`);
+      const attributionToEmittedOutputs = packageInputs.map(input => {
+        const outputs = Object.entries(c.graph.outputs).flatMap(([output, metadata]) => {
+          const contribution = Object.entries(metadata.inputs).find(([path, value]) => path.replaceAll("\\", "/") === input.path && value.bytesInOutput > 0)?.[1];
+          return contribution ? [{ path: resolve(results.get(name)!.outdir, output).replaceAll("\\", "/"), bytes: metadata.bytes, packageBytesInOutput: contribution.bytesInOutput }] : [];
+        });
+        if (!outputs.length || outputs.some(output => !c.reachable.has(resolve(output.path)))) throw new Error(`${consumer.name}/${name}: attributed module ${input.path} has no reachable emitted output`);
+        return { ...input, emittedOutputs: outputs };
+      });
+      return { raw: Buffer.concat(buffers).byteLength, gzip: gzipSync(Buffer.concat(buffers), { level: 9 }).byteLength, attributionToEmittedOutputs };
+    };
+    for (const [left, right] of [["root-browser", "browser"], ["root-server", "server"]] as const) {
+      const [a, b] = await Promise.all([measure(left), measure(right)]);
+      console.log(`${consumer.name} installed tarball: ${left} vs ${right} (same JSX route behavior; Bun bundler ${Bun.version}; minified ESM)`);
+      console.log(JSON.stringify({ [left]: a, [right]: b }, null, 2));
+    }
+  }
+  console.log("Packed platform bundle comparisons passed for npm and Bun tarball installs; attributed modules map to emitted package dist JavaScript.");
+} finally {
+  await rm(scratch, { recursive: true, force: true });
+}

@@ -170,7 +170,11 @@ test('nested apps own their links and secondary apps leave history to the primar
   await expect(page.locator('body > main h1')).toHaveText('a');
   await expect(page).toHaveURL(/\/a$/);
   await page.evaluate(() => (window as unknown as { stopSecondary(): void }).stopSecondary());
-  await expect(page.locator('meta[name=description][data-yv^=fixture]')).toHaveAttribute('content', 'a');
+  const primaryDescription = page.locator('meta[name=description]');
+  await expect(primaryDescription).toHaveAttribute('content', 'a');
+  const primaryOwner = await primaryDescription.getAttribute('data-yv');
+  const primaryAppId = await page.evaluate(() => window.fixture.app.id);
+  expect(primaryOwner?.startsWith(`${primaryAppId}-r`)).toBe(true);
   await page.locator('body > main').getByText('Go C', { exact: true }).click();
   await settled(page, 'c');
   await expect(page).toHaveURL(/\/c$/);
