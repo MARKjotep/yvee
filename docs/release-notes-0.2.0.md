@@ -1,8 +1,8 @@
-# Yvee 0.2.0 release notes — draft, not published
+# Yvee 0.2.0 release notes
 
-**Status:** Candidate documentation only. `yvee@0.2.0` has not been approved
-for publication. Yvee remains pre-1.0; the owner-approved API stability policy
-for the documented Yvee exports starts with this release.
+Yvee remains pre-1.0. The API stability policy for documented Yvee exports
+starts with this version. See the [release record](release-process-0.2.0.md#020-release-record)
+for publication status and package verification.
 
 ## Highlights since the 0.1.7 source snapshot
 
@@ -54,8 +54,6 @@ npm/Bun consumer checks and reproducible package-build checks. The full browser
 suite passed 439 tests with 20 explicitly reported skips across configured
 Chromium, Firefox and WebKit projects. The production browser smoke passed 6/6;
 the focused asset, dynamic-chunk recovery and rolling-deployment fixtures
-passed 12/12 across those engines. These are local pre-candidate results: they
-do not establish clean exact-SHA hosted CI or provenance for the current
-changes, registry publication or application migration. Repeat the checks
-against the clean final candidate commit. See the
-[0.2.0 release process](release-process-0.2.0.md).
+passed 12/12 across those engines. These results cover the earlier local
+build. The [release record](release-process-0.2.0.md#020-release-record)
+lists the hosted checks and their coverage.

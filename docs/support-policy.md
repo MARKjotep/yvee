@@ -1,11 +1,9 @@
 # Support policy
 
-**Current release target:** `0.2.0` is not published. This page separates the
-published `0.1.7` migration baseline from current dirty-worktree `0.2.0` local
-checks and the prior clean candidate's hosted results. The current local checks
-are not a clean exact-candidate or hosted support matrix. The API stability
-policy below records the owner-approved v0.2.0 contract, not a wider runtime or
-browser support guarantee.
+This page covers the published `0.1.7` migration baseline, local `0.2.0`
+checks and hosted candidate runs. The API stability policy below covers
+documented exports. See the [0.2.0 release record](release-process-0.2.0.md#020-release-record)
+for the scope of final release verification.
 
 **Status:** Approved policy. This records tested targets and current
 compatibility boundaries; it does not guarantee compatibility with untested

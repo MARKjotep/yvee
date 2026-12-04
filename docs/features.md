@@ -2,9 +2,8 @@
 
 This is the maintained summary of what Yvee provides in the current 0.2.0
 worktree. It describes capabilities and their acceptance guidelines, not the
-sequence of implementation work. The 0.2.0 release is not published; see the
-[support policy](support-policy.md) and [release process](release-process-0.2.0.md)
-for candidate and release status.
+sequence of implementation work. See the [support policy](support-policy.md)
+and the [0.2.0 release record](release-process-0.2.0.md#020-release-record).
 
 The labels below distinguish the public contract from features that still need
 more evidence:

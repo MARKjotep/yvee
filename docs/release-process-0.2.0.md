@@ -1,9 +1,7 @@
-# Yvee 0.2.0 release process — draft
+# Yvee 0.2.0 release process
 
-**Status: Candidate process only.** This document replaces the old 1.0 process
-as the active release checklist. It does not authorize a commit, tag, workflow
-dispatch or publication. Yvee 0.2.0 remains pre-1.0 but adopts the
-owner-approved API stability and deprecation policy in the
+This document records the 0.2.0 handoff and the manual release procedure.
+Yvee 0.2.0 adopts the API stability and deprecation policy in the
 [migration guide](build-and-migration.md#compatibility-and-migration).
 
 ## Candidate preparation
@@ -16,7 +14,7 @@ owner-approved API stability and deprecation policy in the
    package version, tarball SHA-256, file list and registry integrity metadata
    when available. Verify all declared runtime and declaration exports and
    ensure there are no bundled runtime dependencies or source maps.
-4. Review the 0.2.0 changelog/release-notes draft and migration limitations
+4. Review the changelog, release notes and migration limitations
    against the candidate. Do not claim equivalence to the published 0.1.7
    package from the local Git source snapshot.
 5. Present the exact source commit, tarball digest, file list, test record,
@@ -52,9 +50,8 @@ use narrowly scoped OIDC and `attestations: write` permissions.
 
 Dispatch this workflow only for an explicitly authorized, committed candidate
 and after the environment protection rules are configured. A candidate check
-and provenance attestation do not close the roadmap, lift the publication hold,
-approve the package, or publish it. Publication remains a separate manual
-owner decision after the complete checklist and final artifact review.
+and provenance attestation provide evidence for the owner's separate manual
+publication decision.
 
 ## Manual publication
 
@@ -75,26 +72,22 @@ the package, restore the prior dependency/lockfile, rebuild, and deploy the
 matching complete JS/CSS/asset bundle. Yvee does not reverse application data
 migrations.
 
-## Current readiness
+## 0.2.0 release record
 
-The previous candidate `dc3b61b498b9357f5d61cd2f307dfbe833ddcec6` failed
-[hosted CI run 47379114252](https://github.com/MARKjotep/yvee/actions/runs/47379114252)
-at the then-enforced 38,514-byte gzip cap (the measured bootstrap was 48,320
-bytes), so later package and browser steps were skipped. The owner has since
-directed removal of the cap. Size comparisons are now informational, and a
-refreshed hosted run is required to obtain package and browser evidence for the
-updated candidate.
+On December 5, 2026, the owner reported completing publication. A public npm
+check that day returned HTTP 404 for `yvee@0.2.0`, with `0.1.7` still on the
+`latest` tag. Public availability and registry artifact integrity remain
+unverified. [npm version metadata](https://registry.npmjs.org/yvee/0.2.0)
 
-Protected environment configuration and artifact attestation are not verified.
-The candidate branch contains `release-candidate.yml`. The protected environment
-settings still need verification before dispatch. Keep the attestation job
-undispatched until the required reviewers, self-review prevention, and branch
-restrictions are confirmed.
-No candidate attestation, publication approval, tag or npm publication has
-occurred. The earlier CSS failure on `fe8c21b0da47919c6ba1a5c3a86b15d0fbceb45b`
-did not recur on candidate `9e0e3fcd919dd7d071ef5972f57fe1182dba9f21`; its
-original trace remains unavailable.
+The local handoff tarball was packed from main commit
+`78a8ca6216bae6625d135e06f4ac06d1df2fa126`. Its 17 files matched that commit.
+Its SHA-256 was
+`eeb39caf12d96e9ef085ec84b3cc2aaf5e22bd7c870e6f81e8314808e843e6c4`.
+The later benchmark cleanup changed repository files outside the package.
 
-Use the active roadmap handoff under `.ai/` for the local baseline, open
-engineering gates and current candidate status. The owner must approve the
-exact artifact and destination before any npm publish operation.
+[Hosted run 47384085149](https://github.com/MARKjotep/yvee/actions/runs/47384085149)
+passed the package checks through reproducible packing and was canceled during
+browser setup. The earlier
+[run 47379114252](https://github.com/MARKjotep/yvee/actions/runs/47379114252)
+failed at the since-removed gzip size cap. Protected environment settings
+and artifact attestation remain unverified.

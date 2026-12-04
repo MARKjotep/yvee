@@ -2,13 +2,10 @@
 
 All notable changes to `yvee` are recorded here.
 
-The current package candidate is `0.2.0`; it has not been published. See the
-[0.2.0 release-notes draft](docs/release-notes-0.2.0-draft.md) and
-[0.2.0 release process](docs/release-process-0.2.0.md). The former 1.0 release
-notes are retained as future planning material; this changelog does not
-announce a publication.
+See the [0.2.0 release notes](docs/release-notes-0.2.0.md) and the
+[release record](docs/release-process-0.2.0.md#020-release-record).
 
-## 0.2.0 — Draft; not published
+## 0.2.0
 
 ### Compatibility
 

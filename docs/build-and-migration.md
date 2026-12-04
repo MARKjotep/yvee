@@ -207,7 +207,7 @@ and the earlier source-snapshot rehearsal.
 
 ## Browser query package
 
-Starting with the 0.2.0 candidate, import `$`, `Elem`, the `_$` and `$_`
+Starting with 0.2.0, import `$`, `Elem`, the `_$` and `$_`
 type aliases, and the content-renderer utilities from
 [`@yvee/qt`](../packages/qt/README.md). Install it separately when it is
 published. Yvee carries zero runtime dependencies. The framework still
@@ -219,12 +219,10 @@ put the content and its state inside a Yvee render tree. Applications that
 supply their own renderer to Qt can configure it with `setContentRenderer`
 from `@yvee/qt`.
 
-## 0.2.0 candidate upgrade rehearsal
+## 0.2.0 upgrade rehearsal
 
-There is no published `0.2.0` package to install yet. These steps are a
-rehearsal for an application maintainer to run against a locally built
-candidate; they are not evidence that a customer application has already been
-migrated.
+Use these steps to rehearse an application upgrade with a package built from
+a specific checkout.
 
 1. Record the application's current Yvee version, runtime and build commands.
    Commit or otherwise back up its manifest, lockfile, deployment settings,
@@ -234,10 +232,8 @@ migrated.
 2. In a separate application branch or worktree, build and pack the candidate
    from this checkout (`bun run build`, then `npm pack --ignore-scripts`).
    Install that local tarball in the rehearsal application and commit the
-   resulting manifest and lockfile changes there. Do not use a registry
-   version as a substitute: 0.2.0 is not published. The checkout produces a
-   package marked `0.2.0`, so this rehearses its current code and package
-   contents, not an already published registry artifact.
+   resulting manifest and lockfile changes there. Record the source commit
+   alongside the tarball so the rehearsal can be repeated.
 3. Review imports and compiler settings. The `yvee` root and automatic JSX
    subpaths are the package boundary. For automatic TSX, verify
    `jsx: "react-jsx"` and `jsxImportSource: "yvee"`; classic `dom`/`frag`
@@ -254,7 +250,7 @@ migrated.
    aggregation step is required. The local package and framework gates below
    do not replace these application-specific checks.
 6. Record failures and the tested environment before considering adoption.
-   The tested candidate matrix is summarized in the [0.2.0 release-notes draft](release-notes-0.2.0-draft.md)
+   The tested candidate matrix is summarized in the [0.2.0 release notes](release-notes-0.2.0.md)
    and the [approved support policy](support-policy.md); that policy does not
    promise compatibility beyond the checks it names.
 
@@ -272,4 +268,4 @@ checks. This procedure has not yet been exercised against an existing
 application, so rehearse it in a disposable environment before relying on it.
 
 For the candidate scope and evidence, see the
-[0.2.0 release-notes draft](release-notes-0.2.0-draft.md).
+[0.2.0 release notes](release-notes-0.2.0.md).

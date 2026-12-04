@@ -56,10 +56,9 @@ For an at-a-glance capability map, see [Yvee features](features.md).
   package and 1.0 planning; no 0.2.0 support matrix is claimed yet.
 - [Security reporting policy](../SECURITY.md) — approved private vulnerability
   reporting guidance with no response-time commitment.
-- [Yvee 0.2.0 release notes](release-notes-0.2.0-draft.md) — current candidate,
-  draft and not published.
-- [Yvee 0.2.0 release process](release-process-0.2.0.md) — manual candidate
-  review and owner approval gates.
+- [Yvee 0.2.0 release notes](release-notes-0.2.0.md) — changes and migration guidance.
+- [Yvee 0.2.0 release process](release-process-0.2.0.md) — release record
+  and manual publication procedure.
 - [Archived Yvee 1.0 release notes](release-notes-1.0-draft.md) — retained for
   future planning; not the active release target.
 
