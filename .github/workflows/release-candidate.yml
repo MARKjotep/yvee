@@ -1,0 +1,141 @@
+name: Release candidate attestation
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_sha:
+        description: Exact 40-character source commit to build (must equal the selected workflow ref)
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  build-candidate:
+    name: Test and pack exact candidate
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - name: Validate candidate SHA
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+          WORKFLOW_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "source_sha must be a full lowercase commit SHA" >&2; exit 1; }
+          [[ "$SOURCE_SHA" == "$WORKFLOW_SHA" ]] || { echo "source_sha must equal the selected workflow ref commit" >&2; exit 1; }
+
+      - name: Check out exact candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.source_sha }}
+          fetch-depth: 0 # The startup-size gate archives a pinned older commit.
+          persist-credentials: false
+
+      - name: Confirm checked out revision
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        run: test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24.22.1
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.5
+
+      - name: Install locked dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Run unit tests
+        run: bun test
+
+      - name: Check strict source types
+        run: bun run tsc --noEmit -p tsconfig.source.json
+
+      - name: Check strict consumer types
+        run: bun run test:types
+
+      - name: Check isolated asset build graph
+        run: bun run scripts/check-asset-build.ts
+
+      - name: Check production bootstrap size budget
+        run: bun run scripts/check-performance-budget.ts
+
+      - name: Check documentation examples
+        run: bun run test:docs
+
+      - name: Build package
+        run: bun run build
+
+      - name: Check packed npm and Bun consumers
+        run: bun run scripts/check-packed-consumer.ts
+
+      - name: Check reproducible package build
+        run: bun run scripts/check-reproducible-pack.ts
+
+      - name: Install Playwright browsers
+        run: bunx playwright install --with-deps chromium firefox webkit
+
+      - name: Run Chromium, Firefox, and WebKit tests
+        env:
+          YVEE_PERFORMANCE_SMOKE: "1"
+        run: bun run test:browser
+
+      - name: Run production browser smoke
+        run: bunx playwright test --config=playwright.production.config.ts
+
+      - name: Pack release candidate without lifecycle scripts
+        run: |
+          set -euo pipefail
+          test "$(node -p "require('./package.json').version")" = "0.2.0"
+          mkdir -p candidate-artifacts
+          npm pack --ignore-scripts --pack-destination candidate-artifacts
+          test -f candidate-artifacts/yvee-0.2.0.tgz
+          tar -tzf candidate-artifacts/yvee-0.2.0.tgz | sort > candidate-artifacts/file-list.txt
+          {
+            printf 'source_sha=%s\n' "$(git rev-parse HEAD)"
+            printf 'package_version=%s\n' "$(node -p "require('./package.json').version")"
+            printf 'node_version=%s\n' "$(node --version)"
+            printf 'bun_version=%s\n' "$(bun --version)"
+            printf 'npm_version=%s\n' "$(npm --version)"
+            printf 'bun_lock_sha256=%s\n' "$(sha256sum bun.lock | cut -d' ' -f1)"
+            printf 'tarball_sha256=%s\n' "$(sha256sum candidate-artifacts/yvee-0.2.0.tgz | cut -d' ' -f1)"
+          } > candidate-artifacts/candidate-manifest.txt
+          cat candidate-artifacts/candidate-manifest.txt
+
+      - name: Upload exact candidate artifact
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: yvee-candidate-${{ inputs.source_sha }}
+          path: candidate-artifacts/
+          if-no-files-found: error
+          retention-days: 14
+
+  attest-candidate:
+    name: Attest candidate after environment approval
+    needs: build-candidate
+    runs-on: ubuntu-latest
+    environment:
+      name: release-candidate
+      url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Download candidate artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: yvee-candidate-${{ inputs.source_sha }}
+          path: candidate-artifacts
+
+      - name: Generate build provenance attestation
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: candidate-artifacts/yvee-0.2.0.tgz
