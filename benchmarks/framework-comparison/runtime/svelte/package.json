@@ -1,9 +1,0 @@
-{
-  "name": "svelte-authoring-fixture",
-  "private": true,
-  "type": "module",
-  "scripts": {
-    "dev": "vite dev",
-    "verify": "bun run verify.ts"
-  }
-}

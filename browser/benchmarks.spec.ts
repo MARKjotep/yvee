@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { freemem } from 'node:os';
+import { dirname } from 'node:path';
 
 const testRunnerFreeBytesAtStart = freemem();
 const operationsPerSample = 50;
@@ -20,7 +21,7 @@ function quartiles(values: number[]) {
   return { medianMs: at(0.5), iqrMs: at(0.75) - at(0.25), minMs: sorted[0]!, maxMs: sorted.at(-1)! };
 }
 
-test('records seeded renderer, navigation, SSR handoff, transfer and retention baselines', async ({ page, browser, browserName }) => {
+test('records seeded renderer, navigation, SSR handoff, transfer and retention baselines', async ({ page, browser, browserName }, testInfo) => {
   const navigationStart = performance.now();
   const response = await page.goto('/a');
   await expect(page.locator('html')).toHaveAttribute('data-ready', 'yes');
@@ -219,8 +220,9 @@ test('records seeded renderer, navigation, SSR handoff, transfer and retention b
     routing: { paths, ...quartiles(routeSamples), rawMs: routeSamples }, retention,
     limitations: ['Playwright browser process has no stable external CPU governor or forced GC.', 'Detached-node counts and heap snapshots are not exposed; Chromium used-heap values are advisory and unavailable in Firefox/WebKit.', 'List operations use native DOM for a controlled browser baseline; they do not represent Yvee keyed row reuse. SSR transfer sizes are browser cache/tool dependent.'],
   };
-  await mkdir('benchmarks', { recursive: true });
-  await writeFile(`benchmarks/browser-${browserName}.json`, JSON.stringify(raw, null, 2) + '\n');
+  const outputPath = testInfo.outputPath(`browser-${browserName}.json`);
+  await mkdir(dirname(outputPath), { recursive: true });
+  await writeFile(outputPath, JSON.stringify(raw, null, 2) + '\n');
   console.log(`T014 raw benchmark ${browserName}: ${JSON.stringify(raw)}`);
 });
 
