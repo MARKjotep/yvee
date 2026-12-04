@@ -69,16 +69,12 @@ migrations.
 
 ## Current readiness
 
-Current dirty-worktree local evidence passes 501 unit tests/25,272 assertions,
-source and consumer types, the asset graph, packed npm/Bun consumers,
-reproducible pack, docs (84 fences/85 modules), and 439 browser tests with 20
-explicit skips; production smoke passes 6/6. The current 17-file rehearsal
-tarball has SHA-256
-`6a585583c7488997b4ff2bdb7b2a259e90617358c4e013c5288819c313a91a25` and is
-not a release artifact. Hosted CI and a clean pack were verified earlier on
-`5d47e673943bef232b4786858b2e532384eb0f53`, before the current roadmap work.
-No clean current-candidate CI/attestation, final notes approval, exact artifact
-approval or publication has occurred. The owner must approve the exact artifact
-and destination before any npm publish operation. See
-current local gate evidence and the
-active checklist.
+The latest inspected source baseline is
+`fe8c21b0da47919c6ba1a5c3a86b15d0fbceb45b`. Its [hosted CI run](https://github.com/MARKjotep/yvee/actions/runs/46932370608)
+failed the WebKit route CSS lifecycle check. Hosted production smoke was
+skipped after that failure. Earlier successful CI and clean pack evidence
+applies to `5d47e673943bef232b4786858b2e532384eb0f53`.
+
+Use the active roadmap handoff under `.ai/` for the local baseline, open
+engineering gates and current candidate status. The owner must approve the
+exact artifact and destination before any npm publish operation.

@@ -37,12 +37,28 @@ const generatedManifest = {
   routeB: { js: 'route-b.js', css: 'route-b.css' },
 };
 const fixtureSvg = await Bun.file(`${import.meta.dir}/assets/media/fixture.svg`).arrayBuffer();
+const accountDashboardWorker = await Bun.file(`${import.meta.dir}/account-dashboard-offline-sw.js`).text();
 const hydrationEffectHits = new Map<string, number>();
 const render = createApp('fixture', true, '/client.js').server();
 const staticPortalRender = createApp(undefined, true, '/portal/client.js', '/portal').server();
 Bun.serve({ hostname: '127.0.0.1', port: Number(process.env.YVEE_FIXTURE_PORT ?? 3851), async fetch(request) {
   const url = new URL(request.url);
   if (url.pathname === '/health') return new Response('ok');
+  if (url.pathname === '/account-dashboard/sw.js') {
+    return new Response(accountDashboardWorker, { headers: { 'content-type': 'text/javascript', 'service-worker-allowed': '/account-dashboard/' } });
+  }
+  if (url.pathname === '/account-dashboard/' || url.pathname === '/account-dashboard/settings') {
+    return new Response('<!doctype html><html><head><meta charset="utf-8"><title>Account dashboard</title><link rel="stylesheet" href="/account-dashboard/assets/dashboard.7ac31f2b.css"></head><body><main><h1>Account dashboard</h1><p id="shell-proof">Public dashboard shell</p><script src="/account-dashboard/assets/dashboard.7ac31f2b.js"></script><script>navigator.serviceWorker.register("/account-dashboard/sw.js", { scope: "/account-dashboard/" });</script></main></body></html>', { headers: { 'content-type': 'text/html' } });
+  }
+  if (url.pathname === '/account-dashboard/assets/dashboard.7ac31f2b.js') {
+    return new Response('globalThis.accountDashboardAsset = "public-dashboard-asset-v1";', { headers: { 'content-type': 'text/javascript' } });
+  }
+  if (url.pathname === '/account-dashboard/assets/dashboard.7ac31f2b.css') {
+    return new Response('#shell-proof { color: rgb(12, 34, 56); }', { headers: { 'content-type': 'text/css' } });
+  }
+  if (url.pathname === '/account-dashboard/api/profile') {
+    return Response.json({ account: 'private-user', email: 'private@example.test' }, { headers: { 'cache-control': 'no-store' } });
+  }
   if (url.pathname === '/__yvee_fixture__/fixture.svg') {
     return new Response(fixtureSvg, { headers: { 'content-type': 'image/svg+xml' } });
   }

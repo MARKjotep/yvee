@@ -6,6 +6,14 @@ import { asArray, type HeadConfig } from "./config";
 import { renderHeadElements } from "./elements";
 import { waitForStylesheets } from "./stylesheets";
 
+type TitleOwner = {
+  previousTitle: string;
+  previousOwner: TitleOwner | undefined;
+  previousTitleNode: HTMLTitleElement | undefined;
+};
+
+let activeTitleOwner: TitleOwner | undefined;
+
 export type HeadCleanup = (() => void) & {
   ready: Promise<void>;
   activate(): Promise<void>;
@@ -32,19 +40,52 @@ export function applyHead(
 
   config = resolveHeadAssets(config);
 
-  let previousTitle = document.title;
+  const previousTitleNode = () => Array.from(document.head.querySelectorAll("title")).at(-1) as HTMLTitleElement | undefined;
+  const titleOwner: TitleOwner = {
+    previousTitle: document.title,
+    previousOwner: activeTitleOwner,
+    previousTitleNode: previousTitleNode(),
+  };
   const title = config.title ?? "";
   const nodes: HTMLElement[] = [];
+  const stagedCssAttributes = new Map<HTMLElement, string | null>();
   let dynamicTitle: HTMLTitleElement | undefined;
   let renderedHead: RenderedDOM | undefined;
-  const stylesheetLinks: HTMLLinkElement[] = [];
+  const stylesheetWaits: ReturnType<typeof waitForStylesheets>[] = [];
   let activated = !options.deferTitle;
   let titleManaged = false;
   let cancelled = false;
-  let stylesheetWait = waitForStylesheets([]);
-  if (activated && config.title !== undefined) {
-    document.title = title;
+  const claimTitle = (captureCurrent = true) => {
+    if (!titleManaged) {
+      if (captureCurrent) {
+        titleOwner.previousTitle = document.title;
+        titleOwner.previousTitleNode = previousTitleNode();
+        titleOwner.previousOwner = activeTitleOwner;
+      }
+    }
     titleManaged = true;
+    activeTitleOwner = titleOwner;
+  };
+  const installTitle = (node: HTMLTitleElement) => {
+    const titles = Array.from(document.head.querySelectorAll("title"));
+    titles.forEach(existing => {
+      if (existing !== node && (existing as HTMLTitleElement).dataset.yv === owner) existing.remove();
+    });
+    node.dataset.yv = owner;
+    document.head.insertBefore(node, document.head.querySelector("title"));
+    if (!nodes.includes(node)) nodes.push(node);
+    dynamicTitle = node;
+  };
+  const stageStyle = (node: HTMLElement) => {
+    if (activated) return;
+    stagedCssAttributes.set(node, node.getAttribute("media"));
+    node.setAttribute("media", "not all");
+  };
+  const trackStylesheet = (link: HTMLLinkElement) => {
+    stylesheetWaits.push(waitForStylesheets([link]));
+  };
+  if (activated && config.title !== undefined) {
+    claimTitle(false);
   }
 
   const append = (tag: string, attrs: Record<string, unknown>, before?: Node | null) => {
@@ -67,22 +108,29 @@ export function applyHead(
       else node.setAttribute(key, String(value));
     }
 
+    if (tag === "style" || (tag === "link" && String(attrs.rel ?? "").toLowerCase() === "stylesheet")) {
+      stageStyle(node);
+    }
+    if (tag === "link" && String(attrs.rel ?? "").toLowerCase() === "stylesheet") {
+      trackStylesheet(node as HTMLLinkElement);
+    }
+
     if ((tag === "script" || tag === "style") && options.nonce !== undefined) node.setAttribute("nonce", options.nonce);
     node.dataset.yv = owner;
     if (tag === "script" && attrs.body) node.textContent = inlineContent("script", attrs.body);
     document.head.insertBefore(node, before ?? null);
     nodes.push(node);
-    if (
-      tag === "link" &&
-      String(attrs.rel ?? "").toLowerCase() === "stylesheet"
-    ) {
-      stylesheetLinks.push(node as HTMLLinkElement);
-    }
+
   };
 
   const ownerIdSeed = options.idSeed ?? `${owner}:h`;
   const ready = (async () => {
     if (!options.keepExisting) removeHeadElements(owner);
+    if (activated && config.title !== undefined) {
+      const titleNode = document.createElement("title");
+      titleNode.textContent = title;
+      installTitle(titleNode);
+    }
 
     const base = config.base?.at(-1);
     if (base) {
@@ -112,6 +160,7 @@ export function applyHead(
     if (config.style) {
       const style = document.createElement("style");
       style.textContent = inlineContent("style", config.style);
+      stageStyle(style);
       if (options.nonce !== undefined) style.setAttribute("nonce", options.nonce);
       style.dataset.yv = owner;
       document.head.append(style);
@@ -126,25 +175,26 @@ export function applyHead(
       template.innerHTML = renderedHead.ctx;
       const children = Array.from(template.content.children) as HTMLElement[];
       for (const child of children) {
+        if (child instanceof HTMLStyleElement || (child instanceof HTMLLinkElement && child.rel.toLowerCase() === "stylesheet")) {
+          stageStyle(child);
+        }
+        if (child instanceof HTMLLinkElement && child.rel.toLowerCase() === "stylesheet") {
+          trackStylesheet(child);
+        }
         if (child instanceof HTMLTitleElement) {
           dynamicTitle = child;
           if (options.deferTitle) continue;
-          titleManaged = true;
+          claimTitle();
+          installTitle(child);
+          continue;
         }
         document.head.append(child);
         nodes.push(child);
       }
-      stylesheetLinks.push(
-        ...children.filter(
-          (child): child is HTMLLinkElement =>
-            child instanceof HTMLLinkElement &&
-            child.rel.toLowerCase() === "stylesheet",
-        ),
-      );
+
     }
 
-    stylesheetWait = waitForStylesheets(stylesheetLinks);
-    await stylesheetWait.ready;
+    await Promise.all(stylesheetWaits.map(wait => wait.ready));
     if (activated && renderedHead) await Wizard.RPS(renderedHead.oz, () => !cancelled && activated);
   })();
 
@@ -152,36 +202,53 @@ export function applyHead(
     if (cancelled) return;
     cancelled = true;
     try {
-      stylesheetWait.cancel();
+      stylesheetWaits.forEach(wait => wait.cancel());
       if (activated && renderedHead) Wizard.resetScope(ownerIdSeed);
     } finally {
       const managedTitle = dynamicTitle?.textContent ?? title;
-      const shouldRestoreTitle = titleManaged && document.title === managedTitle;
+      const shouldRestoreTitle = titleManaged && activeTitleOwner === titleOwner && document.title === managedTitle;
       nodes.forEach((node) => node.remove());
       dynamicTitle?.remove();
-      if (shouldRestoreTitle) document.title = previousTitle;
+      if (shouldRestoreTitle) {
+        if (!titleOwner.previousTitleNode?.isConnected) document.title = titleOwner.previousTitle;
+        activeTitleOwner = titleOwner.previousOwner;
+      } else if (titleManaged && activeTitleOwner) {
+        // If a newer head was activated before this owner was removed, splice
+        // this owner's fallback into the title restoration chain.
+        let descendant = activeTitleOwner;
+        while (descendant.previousOwner) {
+          if (descendant.previousOwner === titleOwner) {
+            descendant.previousTitle = titleOwner.previousTitle;
+            descendant.previousOwner = titleOwner.previousOwner;
+            break;
+          }
+          descendant = descendant.previousOwner;
+        }
+      }
     }
   }) as HeadCleanup;
   cleanup.ready = ready.catch(error => { cleanup(); throw error; });
   cleanup.activate = async () => {
     if (cancelled || activated) return;
-    previousTitle = document.title;
     activated = true;
+    for (const [node, media] of stagedCssAttributes) {
+      if (media === null) node.removeAttribute("media");
+      else node.setAttribute("media", media);
+    }
+    stagedCssAttributes.clear();
     if (dynamicTitle) {
       // A rendered title element is the single title source for this head.
-      document.head.querySelectorAll("title").forEach(node => {
-        if (node !== dynamicTitle) node.remove();
-      });
-      document.head.append(dynamicTitle);
-      nodes.push(dynamicTitle);
-      titleManaged = true;
+      claimTitle();
+      installTitle(dynamicTitle);
     } else if (config.title !== undefined) {
-      document.title = title;
-      titleManaged = true;
+      claimTitle();
+      const titleNode = document.createElement("title");
+      titleNode.textContent = title;
+      installTitle(titleNode);
     }
     if (renderedHead) await Wizard.RPS(renderedHead.oz, () => !cancelled && activated);
   };
-  cleanup.cancel = () => stylesheetWait.cancel();
+  cleanup.cancel = () => stylesheetWaits.forEach(wait => wait.cancel());
   return cleanup;
 }
 

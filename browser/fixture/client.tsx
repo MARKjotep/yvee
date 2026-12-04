@@ -1,4 +1,4 @@
-import { createApp, metrics, counter, reactiveText, reactiveURL, stateErrors, largeItems, replaceLargeItems, largeFineRows, replaceFineItem, attributeEditable, attributeValue, attributeChecked, styleBackground, styleAccent, refTarget, refBranch } from './app';
+import { createApp, metrics, counter, reactiveText, reactiveURL, stateErrors, largeItems, replaceLargeItems, largeFineRows, replaceFineItem, attributeEditable, attributeValue, attributeChecked, styleBackground, styleAccent, refTarget, refBranch, preferenceTheme } from './app';
 import { IndexedDatabase, Schema, t, local, session } from '../../src';
 import { Elem } from '../../src/$/element/element.$';
 import { runReactiveBenchmark } from './reactive-benchmark';
@@ -10,6 +10,14 @@ const original = document.querySelector('button');
 if (location.search.includes('mismatch')) original?.setAttribute('data-mismatch', 'yes');
 const nonce = document.querySelector<HTMLScriptElement>("script[src='/client.js']")?.nonce;
 let dispose = await app.render(nonce ? { nonce } : {});
+if (location.pathname === '/preferences') {
+  interface Preferences { theme: 'light' | 'dark' }
+  const isPreferences = (value: unknown): value is Preferences =>
+    typeof value === 'object' && value !== null && 'theme' in value
+    && (value.theme === 'light' || value.theme === 'dark');
+  const saved = local.get('preferences', isPreferences).value;
+  if (saved !== undefined) preferenceTheme.value = saved.theme;
+}
 const fixture = {
   storage: { IndexedDatabase, Schema, t, local, session },
   app, metrics, counter, reactiveText, reactiveURL, stateErrors, largeItems, replaceLargeItems, largeFineRows, replaceFineItem,

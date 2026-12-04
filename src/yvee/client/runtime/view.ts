@@ -50,27 +50,38 @@ export class RouteView {
   async activate(nextHead: HeadCleanup, revision: number) {
     // The active cleanup owns all nodes for its route revision, including title
     // nodes. Removing by app ID here cannot match revision-scoped owners.
-    this.active?.();
+    const outgoing = this.active;
     try { await nextHead.activate(); }
     catch (error) {
-      if (this.options.isCurrent(revision)) {
-        nextHead();
-        try {
-          if (this.committedBody) {
-            this.options.root.value = this.committedBody;
-            await this.options.root.flush();
-          }
-          if (this.committedHead) {
-            const restored = this.stage(this.committedHead, revision);
-            await restored.ready;
-            await restored.activate();
-            this.active = restored;
-            this.releasePending(restored);
-          }
-        } catch (rollback) { throw new AggregateError([error, rollback], "Head commit and rollback failed."); }
+      nextHead();
+      if (!this.options.isCurrent(revision)) throw error;
+      try {
+        if (this.committedBody) {
+          this.options.root.value = this.committedBody;
+          await this.options.root.flush();
+        }
+        if (this.options.isCurrent(revision) && outgoing === undefined && this.active === outgoing && this.committedHead) {
+          const restored = this.stage(this.committedHead, revision);
+          await restored.ready;
+          if (!this.options.isCurrent(revision) || this.active !== outgoing) { restored(); throw error; }
+          await restored.activate();
+          if (!this.options.isCurrent(revision) || this.active !== outgoing) { restored(); throw error; }
+          this.active = restored;
+          this.releasePending(restored);
+        }
+      } catch (rollback) {
+        if (rollback === error) throw error;
+        throw new AggregateError([error, rollback], "Head commit and rollback failed.");
       }
       throw error;
     }
+    if (!this.options.isCurrent(revision)) {
+      nextHead();
+      return;
+    }
+    // Keep the outgoing head alive until the incoming head has activated. This
+    // avoids a frame with the newly committed body but neither route stylesheet.
+    if (this.active === outgoing) outgoing?.();
   }
 
   releasePending(head: HeadCleanup) { this.pending.delete(head); }
