@@ -523,3 +523,60 @@ it("cleans up a synchronous managed body failure before any candidate publicatio
   expect(root.value).toEqual(["A"]);
   expect(published).toBe(0);
 });
+
+it("retires the previous managed body when post-commit reporting and head finalization throw", async () => {
+  const root = State<unknown[]>(["A"]);
+  const events: string[] = [];
+  const reported: unknown[] = [];
+  const consoleErrors: unknown[][] = [];
+  const finalizeError = new Error("head finalization failed");
+  const handlerError = new Error("post-commit error handler failed");
+  const previousConsoleError = console.error;
+  let previousRetirements = 0;
+  let receipts = 0;
+  const owner = {
+    root: {} as Element,
+    bindInitial() { throw new Error("not used"); },
+    async prepare() {
+      return {
+        targets: [], validate: () => true,
+        install() {
+          return {
+            ready: Promise.resolve(), preinstalled: [], restore() {}, retireCandidate() {},
+            finalize() { events.push("body-finalize"); },
+            retirePrevious() { previousRetirements++; events.push("retire-previous"); },
+          };
+        },
+      };
+    },
+    retire() {},
+  };
+  const view = new RouteView({
+    id: "managed-post-commit-error",
+    root,
+    isCurrent: () => true,
+    onAfterCommitError(error) { reported.push(error); throw handlerError; },
+  });
+  view.setMountRoot(owner.root);
+  view.setBodyOwner(owner as never);
+  const head = Object.assign(() => {}, {
+    ready: Promise.resolve(), cancel() {}, async activate() {}, install() {}, async bind() {},
+    finalize() { events.push("head-finalize"); throw finalizeError; },
+    capturePrevious() {}, suspend() {}, resume() {},
+  }) as StagedHeadCleanup;
+  console.error = (...args: unknown[]) => { consoleErrors.push(args); };
+  try {
+    await view.commit(["B"], head, 1, () => {
+      events.push("publish");
+      receipts++;
+      return () => events.push("publish-handoff");
+    });
+  } finally { console.error = previousConsoleError; }
+
+  expect(root.value).toEqual(["B"]);
+  expect(receipts).toBe(1);
+  expect(previousRetirements).toBe(1);
+  expect(events).toEqual(["body-finalize", "publish", "publish-handoff", "head-finalize", "retire-previous"]);
+  expect(reported).toEqual([finalizeError]);
+  expect(consoleErrors).toEqual([["Yvee post-commit error handler failed", handlerError]]);
+});

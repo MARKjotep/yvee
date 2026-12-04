@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { startLiveServer, type LiveDemo } from "./live-server";
+import { startLiveServer, type LiveDemo } from "../harness/live-server";
 
 const mounts = ["/", "/journal"] as const;
 const mounted = (base: string, path: string) => `${base === "/" ? "" : base}${path}` || "/";

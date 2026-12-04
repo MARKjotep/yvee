@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { createGuard, Rossa } from "rossa";
-import { MissingPage, Page, route as pageRoute, Yvee } from "../../src/yvee";
+import { MissingPage, Page, route as pageRoute, Yvee } from "../../../src/yvee";
 
 @pageRoute("/")
 class HomePage extends Page {

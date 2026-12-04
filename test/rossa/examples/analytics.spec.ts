@@ -2,10 +2,9 @@ import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
-import { startLiveServer } from "./live-server";
+import { startLiveServer } from "../harness/live-server";
 
-const repoRoot = resolve(import.meta.dirname, "../..");
-const basePath = process.env.YVEE_BUN_BASE_PATH === "/" ? "" : (process.env.YVEE_BUN_BASE_PATH ?? "").replace(/\/$/, "");
+const repoRoot = resolve(import.meta.dirname, "../../..");
 const appEntry = "examples/site-analytics/server.ts";
 const preferenceKey = "yvee.site-analytics.delivery";
 const allowedRoutes = new Set(["/", "/articles/:slug", "/events/signup", "/events/product"]);
@@ -19,10 +18,10 @@ type Event = {
   commitMs: number;
 };
 
-async function host(browser: Browser, enabled: boolean) {
+async function host(browser: Browser, enabled: boolean, basePath: string) {
   const server = await startLiveServer({
     entry: appEntry,
-    basePath: process.env.YVEE_BUN_BASE_PATH ?? "/",
+    basePath,
     portEnv: "YVEE_ANALYTICS_PORT",
     basePathEnv: "YVEE_ANALYTICS_BASE_PATH",
     originEnv: "YVEE_ANALYTICS_ORIGIN",
@@ -37,10 +36,10 @@ async function host(browser: Browser, enabled: boolean) {
   return { server, dbPath: join(server.outputDir, "analytics.sqlite") };
 }
 
-function eventsFrom(page: Page): Event[] {
+function eventsFrom(page: Page, endpoint: string): Event[] {
   const events: Event[] = [];
   page.on("request", request => {
-    if (request.method() !== "POST" || !request.url().endsWith(`${basePath}/analytics`)) return;
+    if (request.method() !== "POST" || request.url() !== endpoint) return;
     try { events.push(JSON.parse(request.postData() ?? "null") as Event); } catch { /* Asserted through missing event below. */ }
   });
   return events;
@@ -83,17 +82,13 @@ async function closeContext(context: BrowserContext | undefined) {
   if (context) await context.close();
 }
 
-const mountName = process.env.YVEE_BUN_BASE_PATH === "/journal" ? "nested" : "root";
-test.describe(`${mountName} mount analytics`, () => {
-    test.setTimeout(120_000);
-
-    test("disabled and enabled hosts honor consent and persist browser delivery aggregates", async ({ browser }) => {
-      const disabled = await host(browser, false);
+async function verifyMount(browser: Browser, mountPath: string) {
+      const disabled = await host(browser, false, mountPath);
       let disabledContext: BrowserContext | undefined;
       try {
         disabledContext = await browser.newContext();
         const page = await disabledContext.newPage();
-        const disabledEvents = eventsFrom(page);
+        const disabledEvents = eventsFrom(page, disabled.server.url("/analytics"));
         const home = await page.goto(disabled.server.url("/"));
         expect(home?.status()).toBe(200);
         await expect(page.getByRole("heading", { name: "Site analytics sample" })).toBeVisible();
@@ -111,12 +106,12 @@ test.describe(`${mountName} mount analytics`, () => {
         await disabled.server.close();
       }
 
-      const noConsent = await host(browser, true);
+      const noConsent = await host(browser, true, mountPath);
       let noConsentContext: BrowserContext | undefined;
       try {
         noConsentContext = await browser.newContext();
         const page = await noConsentContext.newPage();
-        const noConsentEvents = eventsFrom(page);
+        const noConsentEvents = eventsFrom(page, noConsent.server.url("/analytics"));
         const response = await page.goto(noConsent.server.url("/"));
         expect(response?.status()).toBe(200);
         await page.getByRole("link", { name: "Caching" }).click();
@@ -130,7 +125,7 @@ test.describe(`${mountName} mount analytics`, () => {
         await noConsent.server.close();
       }
 
-      const enabled = await host(browser, true);
+      const enabled = await host(browser, true, mountPath);
       let context: BrowserContext | undefined;
       try {
         // The harness readiness probe and two ordinary HTML GETs count independently from page views.
@@ -143,14 +138,15 @@ test.describe(`${mountName} mount analytics`, () => {
         context = await browser.newContext();
         await context.addInitScript(({ key }) => localStorage.setItem(key, "enabled"), { key: preferenceKey });
         const page = await context.newPage();
-        const events = eventsFrom(page);
+        const analyticsEndpoint = enabled.server.url("/analytics");
+        const events = eventsFrom(page, analyticsEndpoint);
         let browserHtmlGets = 0;
         page.on("response", response => {
           if (response.request().method() === "GET" && response.request().resourceType() === "document" && response.status() < 400) browserHtmlGets++;
         });
         const statuses: number[] = [];
         page.on("response", response => {
-          if (response.request().method() === "POST" && response.url().endsWith(`${basePath}/analytics`)) statuses.push(response.status());
+          if (response.request().method() === "POST" && response.url() === analyticsEndpoint) statuses.push(response.status());
         });
         const customEvents: unknown[] = [];
         page.on("console", async message => {
@@ -236,7 +232,7 @@ test.describe(`${mountName} mount analytics`, () => {
         await enabled.server.close();
       }
 
-      const collector = await host(browser, true);
+      const collector = await host(browser, true, mountPath);
       try {
         const event: Event = {
           name: "page_view",
@@ -266,5 +262,17 @@ test.describe(`${mountName} mount analytics`, () => {
       } finally {
         await collector.server.close();
       }
-    });
-});
+}
+
+const requestedMount = process.env.YVEE_BUN_BASE_PATH;
+const mountPaths = requestedMount === undefined
+  ? ["/", "/journal"]
+  : [requestedMount === "" ? "/" : requestedMount];
+
+for (const mountPath of mountPaths) {
+  const mountName = mountPath === "/" ? "root" : mountPath;
+  test(`analytics delivery and persistence at ${mountName} mount`, async ({ browser }) => {
+    test.setTimeout(120_000);
+    await verifyMount(browser, mountPath);
+  });
+}

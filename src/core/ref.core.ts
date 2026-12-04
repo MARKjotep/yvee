@@ -16,9 +16,9 @@ export class RefState<T> extends EventTarget {
   }
 
   set value(value: T) {
+    this.onExternalWrite?.(value);
     if (Object.is(this.current, value)) return;
     this.current = value;
-    this.onExternalWrite?.(value);
     this.dispatchEvent(new CustomEvent("updated", { detail: value }));
   }
 

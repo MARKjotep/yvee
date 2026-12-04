@@ -94,8 +94,16 @@ export class OZ {
       const element = resolve(binding.contentTarget.id);
       contentRoots.add(element);
     }
+    // Each keyed row owns all of its bindings and hooks, even when a row
+    // does not itself contain a content writer. This lets removal retire the
+    // exact row without retiring the surrounding list generation.
+    const rowRoots = new Set<Element>();
+    const rootElement = root.nodeType === 1 ? root as Element : undefined;
+    if (rootElement?.matches("[data-yv-row]")) rowRoots.add(rootElement);
+    for (const element of Array.from(root.querySelectorAll("[data-yv-row]"))) rowRoots.add(element);
+    for (const element of rowRoots) contentRoots.add(element);
     const groupFor = (element: Element, ownContentWriter = false) => {
-      if (ownContentWriter && contentRoots.has(element)) return element;
+      if ((ownContentWriter || rowRoots.has(element)) && contentRoots.has(element)) return element;
       let closest: Element | undefined;
       for (const candidate of contentRoots) {
         if (candidate === element || !candidate.contains(element)) continue;
@@ -137,6 +145,7 @@ export class OZ {
     let retired = false;
     let adopted = false;
     let epoch = 0;
+    let setupPending = true;
     let controller = new AbortController();
     const abort = () => generation.pause();
     const resolve = (key: string) => {
@@ -279,9 +288,9 @@ export class OZ {
       root: { nodes },
       get preinstalled() { return [...handles]; },
       registrationsFor(source: object) { return [...(handlesBySource.get(source) ?? [])]; },
-      ready: Promise.resolve().then(setup),
+      ready: Promise.resolve().then(setup).finally(() => { setupPending = false; }),
       pause() {
-        if (retired || paused) return;
+        if (retired || (paused && !setupPending)) return;
         paused = true; epoch++; controller.abort();
         for (const handle of handles) handle.pause();
       },

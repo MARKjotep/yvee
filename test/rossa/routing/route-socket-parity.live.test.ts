@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { Methods, Rossa, Websocket, route as httpRoute, wss, type ctx } from "rossa";
-import { Page } from "../../src/yvee/pages/page";
-import { RouteBook } from "../../src/yvee/routing/routes";
+import { Page } from "../../../src/yvee/pages/page";
+import { RouteBook } from "../../../src/yvee/routing/routes";
 
 const enabled = process.env.YVEE_ROSSA_SOCKET_LIVE === "1";
 const timeoutMs = 4_000;

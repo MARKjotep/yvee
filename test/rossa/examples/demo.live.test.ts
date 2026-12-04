@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { createConnection } from "node:net";
-import { fetchWithTimeout, startLiveDemo, type LiveDemo } from "./live-server";
+import { fetchWithTimeout, startLiveDemo, type LiveDemo } from "../harness/live-server";
 
 const live = process.env.YVEE_ROSSA_LIVE === "1";
 const mountCases = ["/", "/journal"] as const;

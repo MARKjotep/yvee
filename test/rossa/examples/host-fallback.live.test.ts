@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { fetchWithTimeout, startLiveServer, type LiveDemo } from "./live-server";
+import { fetchWithTimeout, startLiveServer, type LiveDemo } from "../harness/live-server";
 
 const live = process.env.YVEE_ROSSA_LIVE === "1";
 const hosts = [

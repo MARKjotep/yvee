@@ -80,8 +80,16 @@ export function createApp(id: string | undefined = undefined, history = true, cl
       const name = this.params.name ?? this.params.slug ?? 'a';
       if (name === 'badheadready') return { title: 'Broken head', elements: [new DOM('meta', { name: 'broken', content: 'x', on: { ready() { throw new Error('head ready failed'); } } }, [])] };
       if (name === 'badhead') return { meta: [{ name: 'temporary', content: 'remove-me' }, { onload: 'bad' }] };
+      if (name === 'matrix-opaque') return {
+        title: `Route ${name}`, description: name,
+        link: [{ rel: 'stylesheet', href: 'https://opaque.example.test/route.css' }],
+      };
       return {
-        title: `Route ${name}`, description: name, css: inBase(`/style/${name}.css`),
+        title: `Route ${name}`, description: name,
+        css: inBase(`/style/${name}.css`),
+        ...(name === 'matrix-conditional' ? {
+          link: [{ rel: 'stylesheet', href: inBase('/style/matrix-conditional.css'), media: '(min-width: 0px)' }],
+        } : {}),
         style: '.spacer { height: 2000px }',
         ...(name === 'base' ? { base: [{ href: id === 'secondary' ? '/secondary-base/' : '/primary-base/' }] } : {}),
         ...(name === 'security' ? {
@@ -207,7 +215,8 @@ export function createApp(id: string | undefined = undefined, history = true, cl
         <h1>{name === 'slowcommit' ? async () => { await fetch('/commit-gate'); return name; } : name}</h1>
         <button on={{ click() { metrics.clicks++; counter.value++; },
           async ready() {
-            if (name === 'badready') throw new Error('ready failed');
+            if (name === 'badready') { await fetch('/ready-gate'); throw new Error('ready failed'); }
+            if (name === 'nested-badready') { await fetch('/nested-ready-gate'); throw new Error('nested ready failed'); }
             if (name === 'badcommit') throw new Error('commit failed');
             if (name === 'slowready') { await fetch('/ready-gate'); metrics.lateReadyReturned++; }
             if (name === 'slowreadybad') { await fetch('/ready-gate'); metrics.lateReadyReturned++; throw new Error('late ready failed'); }

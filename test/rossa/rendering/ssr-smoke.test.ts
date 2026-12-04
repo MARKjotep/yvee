@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { Methods, Rossa, route as httpRoute, type ctx } from "rossa";
-import { Page, route as pageRoute, Yvee } from "../../src/yvee";
+import { Page, route as pageRoute, Yvee } from "../../../src/yvee";
 
 @pageRoute("/articles/:slug")
 class ArticlePage extends Page {

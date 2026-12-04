@@ -1,6 +1,6 @@
 import { expect, it } from "bun:test";
 import { assignStateForRouteCommit, State } from "@/core/state/stateful.core";
-import { createManagedRouteBodyOwner, NestedManagedMountError, prepareManagedRouteBody, processCTXStateful, prepareRouteTargets, registerManagedMountRoot, registerManagedRouteGeneration, RouteBodyPoisonError } from "@/dom/render/ctx.dom";
+import { createManagedRouteBodyOwner, NestedManagedMountError, prepareManagedRouteBody, processCTXStateful, prepareRouteTargetSet, prepareRouteTargets, registerManagedMountRoot, registerManagedRouteGeneration, RouteBodyPoisonError } from "@/dom/render/ctx.dom";
 import { dom } from "@/dom/render/node.dom";
 import { renderDom } from "@/dom/render/render.dom";
 import { Idm } from "@/dom/render/idm.dom";
@@ -41,6 +41,7 @@ class TestElement extends TestNode {
   }
   matches(selector: string) {
     return selector.includes(`[id="${this.id}"]`) ||
+      [...this.attributes.keys()].some(name => selector.includes(`[${name}]`)) ||
       [...this.attributes].some(([name, value]) => selector.includes(`[${name}="${value}"]`));
   }
   querySelectorAll(selector: string) {
@@ -187,6 +188,31 @@ it("resolves prepared route targets only inside the captured root", async () => 
   }
 });
 
+it("rejects a prepared route target after its exact element is replaced", async () => {
+  const state = State("old");
+  const { binding, release } = await routePlan(state, "stale-target-root");
+  const target = new TestElement(binding.nodeKey);
+  target.innerHTML = "old";
+  const replacement = new TestElement(binding.nodeKey);
+  replacement.innerHTML = "replacement";
+  let current = target;
+  const root = {
+    nodeType: 1,
+    matches: () => false,
+    querySelectorAll: (selector: string) => selector.includes(binding.nodeKey) ? [current] : [],
+  };
+  try {
+    const prepared = await prepareRouteTargetSet(state, "new", root as never);
+    expect(prepared.validate()).toBe(true);
+    current = replacement;
+    expect(prepared.validate()).toBe(false);
+    expect(() => prepared.install()).toThrow("Prepared route target set is stale.");
+    expect(target.innerHTML).toBe("old");
+    expect(replacement.innerHTML).toBe("replacement");
+    prepared.release();
+  } finally { release(); }
+});
+
 it("installs a managed body and restores the exact parked child and generation", async () => {
   const state = State("outgoing");
   const { release, binding, oz } = await routePlan(state, "managed-body-root");
@@ -321,6 +347,55 @@ it("activates candidate ordinary state updates only after finalization", async (
     expect(innerTarget.attributes.get("title")).toBe("inner-next");
     expect(innerTarget.innerHTML).toBe("inner-next");
   } finally { release(); }
+});
+
+it("replaces equal markup with a new binding generation", async () => {
+  const outgoingValue = State("same");
+  const candidateValue = State("same");
+  const route = State(await dom("span", { title: outgoingValue }, outgoingValue));
+  const { binding, oz, release } = await routePlan(route, "equal-markup-generation");
+  const oldMarkup = await processCTXStateful(route.value, `${binding.nodeKey}-0`);
+  const candidateTree = await dom("span", { title: candidateValue }, candidateValue);
+  const candidateMarkup = await processCTXStateful(candidateTree, `${binding.nodeKey}-0`);
+  expect(candidateMarkup.ctx).toBe(oldMarkup.ctx);
+
+  const nodeId = oldMarkup.ctx.match(/<span[^>]*id="([^"]+)"/)![1]!;
+  const title = oldMarkup.ctx.match(/title="([^"]+)"/)![1]!;
+  const outgoingNode = new TestElement(nodeId);
+  outgoingNode.setAttribute("title", title);
+  outgoingNode.innerHTML = "same";
+  const target = new TestElement(binding.nodeKey);
+  target.htmlDescendants.set(oldMarkup.ctx, [outgoingNode]);
+  target.innerHTML = oldMarkup.ctx;
+  const root = new TestRoot(target);
+  const owner = createManagedRouteBodyOwner(root as never);
+  const initial = owner.bindInitial(oz, new AbortController().signal);
+  await initial.ready;
+  initial.resume();
+
+  try {
+    const prepared = await owner.prepare(route, candidateTree, new AbortController().signal);
+    const candidateNode = new TestElement(nodeId);
+    candidateNode.setAttribute("title", title);
+    candidateNode.innerHTML = "same";
+    target.htmlDescendants.set(candidateMarkup.ctx, [candidateNode]);
+    const installation = prepared.install(new AbortController().signal);
+    await installation.ready;
+    expect(target.innerHTML).toBe(oldMarkup.ctx);
+    expect(target.firstChild).toBe(candidateNode);
+    expect(candidateNode).not.toBe(outgoingNode);
+    installation.finalize();
+    installation.retirePrevious();
+
+    candidateValue.value = "candidate-update";
+    await candidateValue.flush();
+    expect(candidateNode.innerHTML).toBe("candidate-update");
+    expect(candidateNode.attributes.get("title")).toBe("candidate-update");
+    outgoingValue.value = "retired-update";
+    await outgoingValue.flush();
+    expect(candidateNode.innerHTML).toBe("candidate-update");
+    expect(candidateNode.attributes.get("title")).toBe("candidate-update");
+  } finally { owner.retire(); release(); }
 });
 
 it("keeps untouched siblings and containers active through two owner branch replacements", async () => {
@@ -484,9 +559,46 @@ it("restores a prior Ref claim when a candidate branch rolls back", async () => 
     installation.retireCandidate();
     expect(ref.element).toBe(initialButton);
     const userAssigned = new TestElement("user-ref-owner");
-    ref.element = userAssigned;
+    const userPreparation = await owner.prepare(route, candidateValue, new AbortController().signal);
+    const userInstallation = userPreparation.install(new AbortController().signal);
+    await userInstallation.ready;
+    ref.element = userAssigned as never;
+    userInstallation.restore();
+    userInstallation.retireCandidate();
+    expect(ref.element).toBe(userAssigned);
+    const independentPreparation = await owner.prepare(route, candidateValue, new AbortController().signal);
+    const independentInstallation = independentPreparation.install(new AbortController().signal);
+    await independentInstallation.ready;
+    const independent = new TestElement("independent-ref-owner");
+    const releaseIndependent = ref.claim(independent as never);
+    independentInstallation.restore();
+    independentInstallation.retireCandidate();
+    expect(ref.element).toBe(independent);
+    releaseIndependent();
   } finally { owner.retire(); }
   expect(ref.element?.id).toBe("user-ref-owner");
+});
+
+it("preserves later user and independent Ref claims during candidate rollback", () => {
+  const ref = new Ref<TestElement>();
+  const previous = new TestElement("previous");
+  const candidate = new TestElement("candidate");
+  const independent = new TestElement("independent");
+  const retirePrevious = ref.claim(previous as never);
+  const retireCandidate = ref.claim(candidate as never);
+  ref.element = candidate as never;
+  retireCandidate();
+  expect(ref.element).toBe(candidate);
+  const retireIndependent = ref.claim(independent as never);
+  const retireAnotherCandidate = ref.claim(candidate as never);
+  const retireLaterOwner = ref.claim(independent as never);
+  retireAnotherCandidate();
+  expect(ref.element).toBe(independent);
+  retirePrevious();
+  retireIndependent();
+  expect(ref.element).toBe(independent);
+  retireLaterOwner();
+  expect(ref.element).toBe(candidate);
 });
 
 it("keeps same-key branch owners isolated across mount roots", async () => {
@@ -528,9 +640,10 @@ it("keeps same-key branch owners isolated across mount roots", async () => {
 it("retains keyed row bindings while their branch is parked and restored", async () => {
   const label = State("row-old");
   const rows = State([{ id: 1, label }]);
+  let cleanups = 0;
   const route = State(await dom("ul", {}, keyed(rows, {
     key: item => item.id,
-    render: ({ item }) => dom("li", {}, item.value.label),
+    render: ({ item }) => dom("li", { on: { ready() { return () => { cleanups++; }; } } }, item.value.label),
   })));
   const { oz } = await renderDom(await dom("main", {}, route), Idm.fromId("owner-keyed-root"));
   const routePlan = oz.bindings.find(plan => plan.source === route && plan.contentTarget)!;
@@ -579,30 +692,31 @@ it("retains keyed row bindings while their branch is parked and restored", async
     await installation.ready;
     label.value = "row-parked";
     await label.flush();
+    const addedLabel = State("added-old");
+    rows.value = [{ id: 2, label: addedLabel }];
+    await rows.flush();
+    expect(list.children).toEqual([row]);
+    expect(cleanups).toBe(0);
     expect(row.innerHTML).toBe("row-old");
     installation.restore();
     expect(target.firstChild).toBe(list);
     installation.retireCandidate();
     await Promise.resolve();
-    await label.flush();
-    expect(row.innerHTML).toBe("row-parked");
-
-    rows.value = [];
     await rows.flush();
-    expect(list.children).toHaveLength(0);
-    label.value = "row-removed";
     await label.flush();
-    expect(row.innerHTML).toBe("row-parked");
-
-    const addedLabel = State("added-old");
-    rows.value = [{ id: 2, label: addedLabel }];
-    await rows.flush();
+    expect(cleanups).toBe(1);
     expect(list.children).toHaveLength(1);
     const addedRow = list.children[0]!;
+    const removedValue = row.innerHTML;
+    label.value = "row-removed";
+    await label.flush();
+    expect(row.innerHTML).toBe(removedValue);
+    expect(addedRow.innerHTML).toBe("added-old");
     addedLabel.value = "added-next";
     await addedLabel.flush();
     expect(addedRow.innerHTML).toBe("added-next");
     owner.retire();
+    expect(cleanups).toBe(2);
     addedLabel.value = "after-owner-retire";
     await addedLabel.flush();
     expect(addedRow.innerHTML).toBe("added-next");
@@ -659,3 +773,137 @@ it("acquires candidate ready hooks before finalizing and cleans them at retireme
   } finally { owner.retire(); }
   expect(cleanups).toBe(1);
 });
+
+for (const order of ["settle-before-restore", "restore-before-settle", "repark", "repark-state", "remove", "replace", "retire", "reject", "reject-remove", "reject-retire"] as const) {
+  it(`reconciles a parked pending keyed setup: ${order}`, async () => {
+    const label = State("initial");
+    const rows = State<{ id: number; label: typeof label }[]>([]);
+    let calls = 0;
+    let cleanups = 0;
+    let watchCalls = 0;
+    let stateHookSettled = false;
+    let resolveHook!: (cleanup: () => void) => void;
+    let rejectHook!: (error: Error) => void;
+    const pending = new Promise<() => void>((resolve, reject) => { resolveHook = resolve; rejectHook = reject; });
+    const route = State(await dom("ul", {}, keyed(rows, {
+      key: item => item.id,
+      render: ({ item }) => dom("li", { on: order === "repark-state" ? {
+        ready() { return () => { cleanups++; }; },
+        async state() {
+          calls++;
+          if (calls === 1) { await pending; stateHookSettled = true; }
+          return [() => { watchCalls++; }, [label]];
+        },
+      } : { ready() {
+        calls++;
+        return calls === 1 ? pending : () => { cleanups++; };
+      } } }, item.value.label),
+    })));
+    const { oz } = await renderDom(await dom("main", {}, route), Idm.fromId(`pending-${order}`));
+    const routeBinding = oz.bindings.find(plan => plan.source === route && plan.contentTarget)!;
+    const markup = await renderDom(route.value, Idm.fromId(`${routeBinding.nodeKey}-0`));
+    const listId = markup.ctx.match(/data-yv-keyed="([^"]+)"/)![1]!;
+    const list = new TestElement(listId);
+    list.setAttribute("data-yv-keyed", listId);
+    const target = new TestElement(routeBinding.nodeKey);
+    target.htmlDescendants.set(markup.ctx, [list]);
+    target.innerHTML = markup.ctx;
+    const owner = createManagedRouteBodyOwner(new TestRoot(target) as never);
+    const initial = owner.bindInitial(oz, new AbortController().signal);
+    await initial.ready;
+    initial.resume();
+    const priorDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
+    Object.defineProperty(globalThis, "document", { configurable: true, value: {
+      createRange: () => ({ selectNodeContents() {}, createContextualFragment(html: string) {
+        const match = html.match(/^<([a-z0-9-]+)([^>]*)>([\s\S]*?)<\/[^>]+>/i)!;
+        const element = new TestElement(match[2]!.match(/data-yv-node="([^"]+)"/)?.[1] ?? "new-row");
+        for (const [, name, value] of match[2]!.matchAll(/([a-z0-9-]+)="([^"]*)"/gi)) element.setAttribute(name!, value!);
+        element.innerHTML = match[3]!;
+        const fragment = new TestFragment(); fragment.append(element); return fragment;
+      } }),
+    } });
+    const tickUntil = async (predicate: () => boolean) => {
+      for (let n = 0; n < 200 && !predicate(); n++) await Promise.resolve();
+      expect(predicate()).toBe(true);
+    };
+    try {
+      rows.value = [{ id: 1, label }];
+      const firstFlush = rows.flush();
+      await tickUntil(() => calls === 1);
+      const row = list.children[0]!;
+      const prepared = await owner.prepare(route, "candidate", new AbortController().signal);
+      const reparkPreparation = order === "repark" || order === "repark-state" ? await owner.prepare(route, "candidate-again", new AbortController().signal) : undefined;
+      const installation = prepared.install(new AbortController().signal);
+      if (order === "restore-before-settle" || reparkPreparation) {
+        installation.restore(); installation.retireCandidate();
+      }
+      const repark = reparkPreparation?.install(new AbortController().signal);
+      await installation.ready;
+      if (repark) {
+        if (order === "repark") await firstFlush;
+        for (let n = 0; n < 30; n++) await Promise.resolve();
+        expect(calls).toBe(1);
+        if (order === "repark-state") expect(stateHookSettled).toBe(false);
+        resolveHook(() => { cleanups++; });
+        if (order === "repark") await tickUntil(() => cleanups === 1);
+        else {
+          await firstFlush;
+          for (let n = 0; n < 30; n++) await Promise.resolve();
+          expect(stateHookSettled).toBe(true);
+          expect(cleanups).toBe(0);
+        }
+        expect(calls).toBe(1);
+        repark.restore(); repark.retireCandidate();
+      }
+      if (order === "settle-before-restore") {
+        await firstFlush;
+        installation.restore(); installation.retireCandidate();
+      } else if (order === "retire" || order === "reject-retire") {
+        installation.finalize(); installation.retirePrevious();
+      } else if (order !== "restore-before-settle" && !repark) {
+        installation.restore(); installation.retireCandidate();
+        if (order === "remove" || order === "replace" || order === "reject-remove") {
+          rows.value = [];
+          await rows.flush();
+          if (order === "replace") {
+            rows.value = [{ id: 1, label }];
+            await rows.flush();
+            expect(list.children[0]).not.toBe(row);
+          }
+        }
+      }
+      if (order.startsWith("reject")) rejectHook(new Error("late rejection"));
+      else if (!repark) resolveHook(() => { cleanups++; });
+      await firstFlush;
+      if (order === "remove" || order === "retire" || order === "replace" || order === "reject-remove" || order === "reject-retire") {
+        for (let n = 0; n < 30; n++) await Promise.resolve();
+        expect(calls).toBe(order === "replace" ? 2 : 1);
+        expect(cleanups).toBe(order.startsWith("reject") ? 0 : 1);
+        label.value = "after"; await label.flush();
+        expect(row.innerHTML).toBe("initial");
+        if (order === "replace") expect(list.children[0]!.innerHTML).toBe("after");
+      } else {
+        await tickUntil(() => calls === 2);
+        for (let n = 0; n < 30; n++) await Promise.resolve();
+        label.value = "updated"; await label.flush();
+        expect(row.innerHTML).toBe("updated");
+        if (order === "repark-state") expect(watchCalls).toBe(1);
+        const again = (await owner.prepare(route, "candidate-again", new AbortController().signal)).install(new AbortController().signal);
+        await again.ready;
+        again.restore(); again.retireCandidate();
+        for (let n = 0; n < 30; n++) await Promise.resolve();
+        expect(calls).toBe(2);
+        owner.retire();
+        expect(cleanups).toBe(order === "reject" ? 1 : 2);
+        if (order === "repark-state") {
+          label.value = "retired"; await label.flush();
+          expect(watchCalls).toBe(1);
+        }
+      }
+    } finally {
+      owner.retire();
+      if (priorDocument) Object.defineProperty(globalThis, "document", priorDocument);
+      else Reflect.deleteProperty(globalThis, "document");
+    }
+  });
+}

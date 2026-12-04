@@ -109,6 +109,12 @@ export function createManagedRouteBodyOwner(root: Element): ManagedRouteBodyOwne
       installedBodyGenerations.set(target, generation);
       live.add(generation);
     },
+    retireGeneration(target, generation) {
+      if (branches.get(target) === generation) branches.delete(target);
+      if (installedBodyGenerations.get(target) === generation) installedBodyGenerations.delete(target);
+      live.delete(generation);
+      generation.retire();
+    },
     retireBranch(target) {
       const entries = [...branches].filter(([node]) => node === target || target.contains(node));
       const errors: unknown[] = [];
@@ -932,27 +938,80 @@ async function renderKeyedList(value: unknown, catt: CATT, budget?: OutputBudget
         const ownsRow = () => !disposed.value && owner === target && target.isConnected && current.includes(row);
         const stagedItem = row.item.value;
         const stagedIndex = row.index.value;
-        const setup = managedOwnerContext ? (async () => {
+        const handleFailure = (error: unknown) => {
+          if (!ownsRow()) return;
+          rowElements.get(row)?.remove();
+          rowElements.delete(row);
+          current = current.filter(existing => existing !== row);
+          try { releaseRow(row); }
+          catch (cleanupError) { throw new AggregateError([error, cleanupError], "Keyed row setup and cleanup failed."); }
+          throw error;
+        };
+        const setupManaged = (): Promise<void> => {
           const element = row.element;
-          if (!element) return;
-          const partitions = row.oz.partitionByContentTarget(element as ParentNode & { readonly nodeType: number }, element);
-          const generations = partitions.map(partition => {
+          if (!element || !managedOwnerContext) return Promise.resolve();
+          const context = managedOwnerContext;
+          let pending = true;
+          let abandoned = false;
+          let resumed = false;
+          let retired = false;
+          let retryQueued = false;
+          const entries = row.oz.partitionByContentTarget(element as ParentNode & { readonly nodeType: number }, element).map(partition => {
             const branch = partition.target ?? element;
-            const bound = partition.plan.bindRendererGeneration(element as ParentNode & { readonly nodeType: number }, undefined, false, managedOwnerContext);
-            managedOwnerContext!.registerBranch(branch, bound);
-            return bound;
+            const bound = partition.plan.bindRendererGeneration(element as ParentNode & { readonly nodeType: number }, undefined, false, context);
+            const wrapper: RendererBindingGeneration = {
+              root: bound.root,
+              get ready() { return bound.ready; },
+              get preinstalled() { return bound.preinstalled; },
+              registrationsFor(source) { return bound.registrationsFor?.(source) ?? []; },
+              pause() {
+                if (pending) abandoned = true;
+                if (abandoned) resumed = false;
+                bound.pause();
+              },
+              resume() {
+                if (retired) return;
+                if (abandoned) { resumed = true; queueRetry(); }
+                else bound.resume();
+              },
+              adopt() { bound.adopt?.(); },
+              retire() { retired = true; bound.retire(); },
+            };
+            context.registerBranch(branch, wrapper);
+            return { branch, wrapper, bound };
           });
-          row.managedGenerations = generations;
-          try {
-            await Promise.all(generations.map(bound => bound.ready));
-            if (!ownsRow()) { managedOwnerContext!.retireBranch(element); return; }
-            for (const bound of generations) bound.resume();
-            row.activated = true;
-          } catch (error) {
-            managedOwnerContext!.retireBranch(element);
-            throw error;
-          }
-        })() : Wizard.RPS(row.oz, ownsRow).then(async () => {
+          row.managedGenerations = entries.map(entry => entry.wrapper);
+          const retireAttempt = () => {
+            for (const { branch, wrapper } of entries) context.retireGeneration(branch, wrapper);
+          };
+          const queueRetry = () => {
+            if (retryQueued) return;
+            retryQueued = true;
+            row.setup = attempt.then(() => {
+              retryQueued = false;
+              if (!abandoned || !resumed || retired || !ownsRow()) return;
+              retireAttempt();
+              return setupManaged();
+            }).catch(handleFailure);
+            void row.setup.catch(() => {});
+          };
+          const attempt = (async () => {
+            try {
+              await Promise.all(entries.map(entry => entry.bound.ready));
+              pending = false;
+              if (abandoned || !ownsRow()) { abandoned = true; if (resumed) queueRetry(); return; }
+              for (const entry of entries) entry.bound.resume();
+              row.activated = true;
+            } catch (error) {
+              pending = false;
+              if (abandoned || !ownsRow()) { abandoned = true; if (resumed) queueRetry(); return; }
+              retireAttempt();
+              throw error;
+            }
+          })();
+          return attempt;
+        };
+        const setup = managedOwnerContext ? setupManaged() : Wizard.RPS(row.oz, ownsRow).then(async () => {
           if (!ownsRow()) return;
           row.activated = true;
           // A ready callback can delay binding installation while newer list
@@ -963,15 +1022,7 @@ async function renderKeyedList(value: unknown, catt: CATT, budget?: OutputBudget
           });
           await Promise.all([row.item.flush(), row.index.flush()]);
         });
-        row.setup = setup.catch(error => {
-          if (!ownsRow()) return;
-          rowElements.get(row)?.remove();
-          rowElements.delete(row);
-          current = current.filter(existing => existing !== row);
-          try { releaseRow(row); }
-          catch (cleanupError) { throw new AggregateError([error, cleanupError], "Keyed row setup and cleanup failed."); }
-          throw error;
-        });
+        row.setup = setup.catch(handleFailure);
         // The creating emission can be cancelled before it awaits this promise.
         void row.setup.catch(() => {});
       }

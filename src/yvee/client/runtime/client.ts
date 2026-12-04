@@ -249,6 +249,7 @@ export class YveeClient {
     const target = this.rememberedTarget(raw);
 
     if (this.currentURL && urlKey(target) === urlKey(this.currentURL)) {
+      if (this.redirectReceipt) this.restoreRedirectToDisplayedRoute(replace);
       this.redirectReceipt = undefined;
       return;
     }
@@ -345,7 +346,40 @@ export class YveeClient {
     // move wins over the region path because the search did not change.
     const hashOnly = this.isHashOnlyPop(url);
     const regionOnly = !hashOnly && this.isRegionOnlyPop(url);
-    if (this.currentURL && urlKey(url) === urlKey(this.currentURL)) return;
+    if (this.currentURL && urlKey(url) === urlKey(this.currentURL)) {
+      // Back can return to the page that is still displayed while a newer
+      // route is waiting on a guard or staged head. That history move wins:
+      // abort the pending route and restore the reactive URL before returning.
+      const requestedURL = this.options.url.value;
+      const routeTransitionPending = urlKey(requestedURL) !== urlKey(this.currentURL);
+      if (this.activeLoad || this.pendingNavigation || this.regionGuardRun || this.pendingRegionScopes.size || routeTransitionPending) {
+        this.revision++;
+        this.regionEpoch++;
+        this.activeLoad?.abort();
+        this.activeLoad = undefined;
+        this.abortRegionGuards();
+        this.abortPendingRegionScopes();
+        this.pendingNavigation = undefined;
+        this.redirectReceipt = undefined;
+        this.view.invalidate();
+        const errors: unknown[] = [];
+        try { this.view.discardPending(); } catch (error) { errors.push(error); }
+        try { this.discardPendingPages(); } catch (error) { errors.push(error); }
+        this.options.onLoading(false);
+        if (errors.length) {
+          try { this.options.onError?.(new AggregateError(errors, "History rollback cleanup failed."), url); }
+          catch { /* history rollback still restores the displayed URL */ }
+        }
+        this.updateURL(url);
+      }
+      const restoredScroll = this.history.pop(url, state);
+      this.history.trackDisplayedEntry();
+      const revision = this.revision;
+      void this.scroll.restoreScroll(restoredScroll, revision, url).catch(error => {
+        if (this.mounted && revision === this.revision) this.options.onError?.(error, url);
+      });
+      return;
+    }
     this.view.invalidate();
     const previous = this.currentURL;
     const scroll = this.history.pop(url, state);
@@ -1138,8 +1172,33 @@ export class YveeClient {
   }
 
   private followRedirect(result: Extract<PageLoad, { kind: "redirect" }>) {
+    const target = this.rememberedTarget(toURL(result.to));
+    if (this.currentURL && urlKey(target) === urlKey(this.currentURL)) {
+      this.navigate(target, undefined, result.replace ?? true);
+      return;
+    }
     if (++this.redirects > 10) throw new Error("Yvee redirect limit exceeded.");
     this.navigate(result.to, undefined, result.replace ?? true);
+  }
+
+  /** A redirect to the already displayed route must undo the attempted URL. */
+  private restoreRedirectToDisplayedRoute(replace: boolean) {
+    const current = this.currentURL;
+    if (!current) return;
+    this.pendingNavigation = undefined;
+    // Guard redirects replace the rejected attempt's current history slot.
+    // Moving back would leave the rejected URL in the forward stack and make
+    // popstate change the displayed page behind the redirect's back.
+    this.restoreURL(current);
+    // An explicit push redirect still creates its own entry, after first
+    // scrubbing the rejected attempt from the slot it occupied.
+    if (!replace) {
+      this.history.write(current, undefined, false, this.history.getScroll(urlKey(current)));
+      this.history.trackDisplayedEntry();
+    }
+    // This redirect terminated at the current page; a later independent
+    // redirect chain gets its own full cycle budget.
+    this.redirects = 0;
   }
 
   private cancelNavigation(url: YveeURL, fromHistory: boolean) {

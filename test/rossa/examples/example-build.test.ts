@@ -3,10 +3,10 @@ import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { buildBrowserClient } from "../../examples/shared/build-browser-client";
-import { buildClient as buildAnalyticsClient } from "../../examples/site-analytics/build-client";
+import { buildBrowserClient } from "../../../examples/shared/build-browser-client";
+import { buildClient as buildAnalyticsClient } from "../../../examples/site-analytics/build-client";
 
-const repo = resolve(import.meta.dir, "../..");
+const repo = resolve(import.meta.dir, "../../..");
 const tempDirectories: string[] = [];
 
 async function outputDirectory(prefix: string): Promise<string> {

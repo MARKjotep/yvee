@@ -22,6 +22,10 @@ async function settle(page: Page, route: string) {
 }
 
 test('samples a paired route body and head and restores the pair after a failed binding', async ({ page }) => {
+  let releaseBadReady!: () => void;
+  let badReadyStarted!: () => void;
+  const badReadyGate = new Promise<void>(resolve => { releaseBadReady = resolve; });
+  const badReadyRequest = new Promise<void>(resolve => { badReadyStarted = resolve; });
   let releaseB!: () => void;
   let requestB!: () => void;
   const bGate = new Promise<void>(resolve => { releaseB = resolve; });
@@ -31,6 +35,11 @@ test('samples a paired route body and head and restores the pair after a failed 
   let releaseStalledA!: () => void;
   let stallA = false;
   const stalledA = new Promise<void>(resolve => { releaseStalledA = resolve; });
+  await page.route('**/ready-gate', async route => {
+    badReadyStarted();
+    await badReadyGate;
+    return route.fulfill({ body: 'released' });
+  });
   await page.route('**/style/a.css', async route => {
     aRequestCount++;
     if (stallA) await stalledA;
@@ -106,7 +115,7 @@ test('samples a paired route body and head and restores the pair after a failed 
   stallA = true;
   await page.evaluate(() => {
     const target = window as RoutePairWindow;
-    target.routePairPhase = 'rollback-a';
+    target.routePairPhase = 'pending-failed-candidate';
     let nextIdentity = 1;
     Object.assign(target, { routePairBeforeFailure: undefined });
     // The sampler's IDs are page-local; compare exact node/sheet IDs through a stable expando.
@@ -124,8 +133,14 @@ test('samples a paired route body and head and restores the pair after a failed 
     Object.assign(window, { routeCommitErrors: errors });
     window.fixture.app.history.navigate('/badready');
   });
+  await badReadyRequest;
+  await expect(page.locator('h1')).toHaveText('badready');
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  releaseBadReady();
   await expect.poll(() => page.evaluate(() => (window as unknown as { routeCommitErrors: unknown[] }).routeCommitErrors.length)).toBe(1);
   await settle(page, 'a');
+  await page.evaluate(() => { (window as RoutePairWindow).routePairPhase = 'rollback-a'; });
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
   const rollbackIdentity = await page.evaluate(() => {
     const target = window as RoutePairWindow;
     const key = Symbol.for('yvee.routePairIdentity');
@@ -138,10 +153,11 @@ test('samples a paired route body and head and restores the pair after a failed 
 
   const samples = await page.evaluate(() => (window as RoutePairWindow).routePairSamples ?? []);
   expect(samples.length).toBeGreaterThan(0);
-  expect(new Set(samples.map(sample => sample.body).filter(Boolean))).toEqual(new Set(['a', 'b', 'c']));
+  expect(new Set(samples.map(sample => sample.body).filter(Boolean))).toEqual(new Set(['a', 'b', 'c', 'badready']));
   expect(samples.some(sample => sample.phase === 'pending-b' && sample.body === 'a')).toBe(true);
   expect(samples.some(sample => sample.phase === 'committed-b' && sample.body === 'b')).toBe(true);
   expect(samples.some(sample => sample.phase === 'committed-c' && sample.body === 'c')).toBe(true);
+  expect(samples.some(sample => sample.phase === 'pending-failed-candidate' && sample.body === 'badready')).toBe(true);
   expect(samples.some(sample => sample.phase === 'rollback-a' && sample.body === 'a')).toBe(true);
   expect(samples.filter(sample => sample.body !== null).every(sample =>
     sample.title === `Route ${sample.body}` &&
@@ -375,4 +391,268 @@ test('failed SSR hydration restores the connected root stylesheet without moving
   // The client stages one same-URL candidate stylesheet; restoration must not
   // cause a third no-store request by moving the still-connected SSR link.
   expect(stylesheetRequests - requestsBeforeClient).toBeLessThanOrEqual(1);
+});
+
+test('authored conditional, empty, and opaque stylesheets remain usable at route cutover', async ({ page }) => {
+  await page.route('https://opaque.example.test/route.css', route => route.fulfill({
+    contentType: 'text/css',
+    body: 'h1 { color: rgb(20, 140, 90); }',
+  }));
+  await page.goto('/a');
+  await settle(page, 'a');
+
+  const samples: Array<{ route: string; color: string; sheets: Array<{ href: string; media: string; disabled: boolean; rulesReadable: boolean | null; ruleCount: number | null }> }> = [];
+  for (const route of ['matrix-conditional', 'matrix-empty', 'matrix-opaque']) {
+    await page.evaluate(path => window.fixture.app.history.navigate(`/${path}`), route);
+    await settle(page, route);
+    if (route === 'matrix-conditional' || route === 'matrix-opaque') {
+      const color = route === 'matrix-conditional' ? 'rgb(40, 80, 180)' : 'rgb(20, 140, 90)';
+      await expect.poll(() => page.locator('h1').evaluate(node => getComputedStyle(node).color)).toBe(color);
+    }
+    samples.push(await page.evaluate(() => ({
+      route: document.querySelector('h1')?.textContent ?? '',
+      color: getComputedStyle(document.querySelector('h1')!).color,
+      sheets: Array.from(document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]')).map(link => {
+        let rulesReadable: boolean | null = null;
+        let ruleCount: number | null = null;
+        if (link.href.startsWith('https://opaque.example.test/')) {
+          try { void link.sheet?.cssRules.length; rulesReadable = true; }
+          catch { rulesReadable = false; }
+        }
+        if (link.href.endsWith('/style/matrix-empty.css')) ruleCount = link.sheet?.cssRules.length ?? null;
+        return { href: link.getAttribute('href') ?? '', media: link.sheet?.media.mediaText ?? '', disabled: link.sheet?.disabled ?? false, rulesReadable, ruleCount };
+      }),
+    })));
+  }
+
+  expect(samples[0]?.sheets.some(sheet => sheet.href.endsWith('/style/matrix-conditional.css') && sheet.media === '(min-width: 0px)' && !sheet.disabled)).toBe(true);
+  expect(samples[1]?.sheets.some(sheet => sheet.href.endsWith('/style/matrix-empty.css') && !sheet.disabled && sheet.ruleCount === 0)).toBe(true);
+  expect(samples[2]?.sheets.some(sheet => sheet.href === 'https://opaque.example.test/route.css' && !sheet.disabled && sheet.rulesReadable === false)).toBe(true);
+  expect(samples.map(sample => sample.route)).toEqual(['matrix-conditional', 'matrix-empty', 'matrix-opaque']);
+});
+
+test('nested mount CSS stays owned through a gated cutover and failed-bind rollback', async ({ page }) => {
+  let releaseCss!: () => void;
+  let cssStarted!: () => void;
+  const cssGate = new Promise<void>(resolve => { releaseCss = resolve; });
+  const cssRequest = new Promise<void>(resolve => { cssStarted = resolve; });
+  let releaseReady!: () => void;
+  let readyStarted!: () => void;
+  const readyGate = new Promise<void>(resolve => { releaseReady = resolve; });
+  const readyRequest = new Promise<void>(resolve => { readyStarted = resolve; });
+  await page.route('**/style/nested-b.css', async route => {
+    cssStarted();
+    await cssGate;
+    await route.fulfill({ contentType: 'text/css', body: '#secondary h1 { color: rgb(20, 120, 60); }' });
+  });
+  await page.route('**/nested-ready-gate', async route => {
+    readyStarted();
+    await readyGate;
+    await route.fulfill({ body: 'released' });
+  });
+
+  await page.goto('/a');
+  await settle(page, 'a');
+  const nested = await page.evaluate(async () => {
+    const fixture = (window as unknown as { fixture: { secondary(): Promise<{ other: { id: string; history: { navigate(path: string): unknown }; loading: { value: boolean }; onError?: (error: unknown) => void }; stop(): void }> } }).fixture;
+    const mount = await fixture.secondary();
+    const errors: unknown[] = [];
+    mount.other.onError = error => errors.push(error);
+    Object.assign(window, { nestedMount: mount, nestedErrors: errors, nestedCssSamples: [] as unknown[], nestedCssPhase: 'initial' });
+    const owner = mount.other.id;
+    let running = true;
+    const sample = () => requestAnimationFrame(() => {
+      const root = document.querySelector('#secondary');
+      const heading = root?.querySelector('h1');
+      const links = Array.from(document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]')).filter(link => link.dataset.yv?.startsWith(owner));
+      const active = links.filter(link => link.sheet && !link.sheet.disabled && link.sheet.media.mediaText !== 'not all');
+      (window as unknown as { nestedCssSamples: unknown[] }).nestedCssSamples.push({
+        phase: (window as unknown as { nestedCssPhase: string }).nestedCssPhase,
+        body: heading?.textContent ?? null,
+        color: heading ? getComputedStyle(heading).color : '',
+        active: active.map(link => ({ href: link.getAttribute('href'), node: link, sheet: link.sheet })),
+        primaryColor: getComputedStyle(document.querySelector('body > main h1')!).color,
+      });
+      if (running) sample();
+    });
+    sample();
+    return { owner };
+  });
+  await expect(page.locator('#secondary h1')).toHaveText('a');
+  await expect(page.locator('body > main h1')).toHaveText('a');
+  await expect(page.locator('#secondary h1')).toHaveCSS('color', 'rgb(161, 0, 0)');
+  await page.evaluate(() => {
+    (window as unknown as { nestedCssPhase: string }).nestedCssPhase = 'candidate-css-pending';
+    (window as unknown as { nestedMount: { other: { history: { navigate(path: string): unknown } } } }).nestedMount.other.history.navigate('/nested-b');
+  });
+  await cssRequest;
+  await expect.poll(() => page.evaluate(() => (window as unknown as { nestedCssSamples: Array<{ phase: string; body: string | null; color: string }> }).nestedCssSamples.some(sample => sample.phase === 'candidate-css-pending' && sample.body === 'a' && sample.color === 'rgb(161, 0, 0)'))).toBe(true);
+  await expect(page.locator('#secondary h1')).toHaveText('a');
+  await expect(page.locator('#secondary h1')).toHaveCSS('color', 'rgb(161, 0, 0)');
+  await expect(page.locator('body > main h1')).toHaveCSS('color', 'rgb(161, 0, 0)');
+  releaseCss();
+  await expect(page.locator('#secondary h1')).toHaveText('nested-b');
+  await expect(page.locator('#secondary h1')).toHaveCSS('color', 'rgb(20, 120, 60)');
+  await expect.poll(() => page.evaluate(() => (window as unknown as { nestedMount: { other: { loading: { value: boolean } } } }).nestedMount.other.loading.value)).toBe(false);
+  const committed = await page.locator('link[rel="stylesheet"][href="/style/nested-b.css"]').evaluate(node => {
+    const key = Symbol.for('yvee.nestedStyleIdentity');
+    const item = node as HTMLLinkElement & Record<PropertyKey, unknown>;
+    item[key] = { node: item, sheet: item.sheet };
+    return { ready: !!item.sheet };
+  });
+  expect(committed.ready).toBe(true);
+  await page.evaluate(() => {
+    (window as unknown as { nestedCssPhase: string }).nestedCssPhase = 'candidate-bind-pending';
+    (window as unknown as { nestedMount: { other: { history: { navigate(path: string): unknown } } } }).nestedMount.other.history.navigate('/nested-badready');
+  });
+  await readyRequest;
+  await expect(page.locator('#secondary h1')).toHaveText('nested-badready');
+  await expect(page.locator('#secondary h1')).toHaveCSS('color', 'rgb(180, 90, 0)');
+  await expect.poll(() => page.evaluate(() => (window as unknown as { nestedCssSamples: Array<{ phase: string; body: string | null; color: string; active: Array<{ href: string | null }> }> }).nestedCssSamples.some(sample => sample.phase === 'candidate-bind-pending' && sample.body === 'nested-badready' && sample.color === 'rgb(180, 90, 0)' && sample.active.some(style => style.href === '/style/nested-badready.css')))).toBe(true);
+  await expect(page.locator('body > main h1')).toHaveText('a');
+  await expect(page.locator('body > main h1')).toHaveCSS('color', 'rgb(161, 0, 0)');
+  releaseReady();
+  await expect(page.locator('#secondary h1')).toHaveText('nested-b');
+  await expect(page.locator('#secondary h1')).toHaveCSS('color', 'rgb(20, 120, 60)');
+  await expect.poll(() => page.evaluate(() => (window as unknown as { nestedMount: { other: { loading: { value: boolean } } } }).nestedMount.other.loading.value)).toBe(false);
+
+  const result = await page.evaluate(ownerId => {
+    const target = window as unknown as { nestedMount: { other: { dispose(): void }; stop(): void }; nestedErrors: unknown[]; nestedCssSamples: Array<{ phase: string; body: string | null; color: string; active: Array<{ href: string | null; node: object; sheet: object | null }>; primaryColor: string }> };
+    const link = Array.from(document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]')).find(item => item.dataset.yv?.startsWith(ownerId) && item.getAttribute('href') === '/style/nested-b.css')!;
+    const identityKey = Symbol.for('yvee.nestedStyleIdentity');
+    const saved = (link as HTMLLinkElement & Record<PropertyKey, unknown>)[identityKey] as { node: object; sheet: object | null };
+    const samples = target.nestedCssSamples;
+    return { errors: target.nestedErrors.length, sameNode: saved.node === link, sameSheet: saved.sheet === link.sheet, connected: link.isConnected, active: !!link.sheet && !link.sheet.disabled && link.sheet.media.mediaText !== 'not all', samples };
+  }, nested.owner);
+  expect(result.errors).toBe(1);
+  expect(result.samples.some(sample => sample.phase === 'candidate-css-pending' && sample.body === 'a' && sample.color === 'rgb(161, 0, 0)'), JSON.stringify(result.samples)).toBe(true);
+  expect(result.samples.some(sample => sample.phase === 'candidate-bind-pending' && sample.body === 'nested-badready' && sample.color === 'rgb(180, 90, 0)' && sample.active.some(style => style.href === '/style/nested-badready.css')), JSON.stringify(result.samples)).toBe(true);
+  expect(result.samples.some(sample => sample.body === 'nested-b' && sample.color === 'rgb(20, 120, 60)' && sample.active.some(style => style.href === '/style/nested-b.css'))).toBe(true);
+  expect(result.samples.filter(sample => sample.body !== null).every(sample => sample.primaryColor === 'rgb(161, 0, 0)')).toBe(true);
+  expect(result).toMatchObject({ errors: 1, sameNode: true, sameSheet: true, connected: true, active: true });
+  await page.evaluate(() => (window as unknown as { nestedMount: { stop(): void } }).nestedMount.stop());
+});
+
+test('region stylesheet cutover and failed bind preserve effective CSS and exact rollback identity', async ({ page }) => {
+  let releaseHeadOnlyCss!: () => void;
+  let headOnlyCssStarted!: () => void;
+  const headOnlyCssGate = new Promise<void>(resolve => { releaseHeadOnlyCss = resolve; });
+  const headOnlyCssRequest = new Promise<void>(resolve => { headOnlyCssStarted = resolve; });
+  let releaseRightCss!: () => void;
+  let rightCssStarted!: () => void;
+  const rightCssGate = new Promise<void>(resolve => { releaseRightCss = resolve; });
+  const rightCssRequest = new Promise<void>(resolve => { rightCssStarted = resolve; });
+  let releaseBind!: () => void;
+  let bindStarted!: () => void;
+  const bindGate = new Promise<void>(resolve => { releaseBind = resolve; });
+  const bindRequest = new Promise<void>(resolve => { bindStarted = resolve; });
+  await page.route('**/style/region-right.css', async route => {
+    rightCssStarted();
+    await rightCssGate;
+    await route.fulfill({ contentType: 'text/css', headers: { 'cache-control': 'no-store' }, body: 'body > main > main { color: rgb(20, 120, 60); }' });
+  });
+  await page.route('**/style/region-head-only.css', async route => {
+    headOnlyCssStarted();
+    await headOnlyCssGate;
+    await route.fulfill({ contentType: 'text/css', headers: { 'cache-control': 'no-store' }, body: 'body > main > main { color: rgb(90, 40, 130); }' });
+  });
+  await page.route('**/region-bind-gate', async route => {
+    bindStarted();
+    await bindGate;
+    await route.fulfill({ body: 'released' });
+  });
+  await page.goto('/a');
+  await settle(page, 'a');
+  await page.evaluate(() => (window as unknown as { fixture: { configureAnalyticsRegions(): void } }).fixture.configureAnalyticsRegions());
+  await page.evaluate(() => window.fixture.app.history.navigate('/regions?tab=left'));
+  await expect(page.getByText('left region', { exact: true })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => window.fixture.app.loading.value)).toBe(false);
+  await expect(page.locator('body > main > main')).toHaveCSS('color', 'rgb(10, 30, 90)');
+  const ownerId = await page.evaluate(() => (window as unknown as { fixture: { app: { id: string } } }).fixture.app.id);
+  await page.evaluate(owner => {
+    Object.assign(window, { regionCssPhase: 'region-left', regionCssSamples: [] as unknown[], regionCssErrors: [] as unknown[] });
+    window.fixture.app.onError = error => (window as unknown as { regionCssErrors: unknown[] }).regionCssErrors.push(error);
+    let running = true;
+    const sample = () => requestAnimationFrame(() => {
+      const root = document.querySelector('body > main > main');
+      const links = Array.from(document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]')).filter(link => link.dataset.yv?.startsWith(owner));
+      const active = links.filter(link => link.sheet && !link.sheet.disabled && link.sheet.media.mediaText !== 'not all');
+      (window as unknown as { regionCssSamples: unknown[] }).regionCssSamples.push({
+        phase: (window as unknown as { regionCssPhase: string }).regionCssPhase,
+        body: root?.textContent?.trim() ?? '',
+        color: root ? getComputedStyle(root).color : '',
+        active: active.map(link => link.getAttribute('href')),
+      });
+      if (running) sample();
+    });
+    sample();
+    (window as unknown as { stopRegionCssSamples?: () => void }).stopRegionCssSamples = () => { running = false; };
+  }, ownerId);
+  await expect.poll(() => page.evaluate(() => (window as unknown as { regionCssSamples: Array<{ body: string }> }).regionCssSamples.some(sample => sample.body.includes('left region')))).toBe(true);
+  await page.evaluate(() => {
+    (window as unknown as { regionCssPhase: string }).regionCssPhase = 'head-only-css-pending';
+    window.fixture.app.history.navigate('/regions?tab=headOnly');
+  });
+  await headOnlyCssRequest;
+  await expect.poll(() => page.evaluate(() => (window as unknown as { regionCssSamples: Array<{ phase: string; body: string; color: string }> }).regionCssSamples.some(sample => sample.phase === 'head-only-css-pending' && sample.body.includes('left region') && sample.color === 'rgb(10, 30, 90)'))).toBe(true);
+  releaseHeadOnlyCss();
+  await expect(page.getByText('left region', { exact: true })).toBeVisible();
+  await expect(page.locator('body > main > main')).toHaveCSS('color', 'rgb(90, 40, 130)');
+  await expect.poll(() => page.evaluate(() => window.fixture.app.loading.value)).toBe(false);
+  await page.evaluate(() => { (window as unknown as { regionCssPhase: string }).regionCssPhase = 'head-only-committed'; });
+  await expect.poll(() => page.evaluate(() => (window as unknown as { regionCssSamples: Array<{ phase: string }> }).regionCssSamples.some(sample => sample.phase === 'head-only-committed'))).toBe(true);
+  await page.evaluate(() => {
+    (window as unknown as { regionCssPhase: string }).regionCssPhase = 'right-css-pending';
+    window.fixture.app.history.navigate('/regions?tab=right');
+  });
+  await rightCssRequest;
+  await expect.poll(() => page.evaluate(() => (window as unknown as { regionCssSamples: Array<{ phase: string; body: string; color: string }> }).regionCssSamples.some(sample => sample.phase === 'right-css-pending' && sample.body.includes('left region') && sample.color === 'rgb(90, 40, 130)'))).toBe(true);
+  releaseRightCss();
+  await expect(page.getByText('right region', { exact: true })).toBeVisible();
+  await expect(page.locator('body > main > main')).toHaveCSS('color', 'rgb(20, 120, 60)');
+  await expect.poll(() => page.evaluate(() => window.fixture.app.loading.value)).toBe(false);
+  const rightSheet = await page.locator('link[rel="stylesheet"][href="/style/region-right.css"]').evaluate(node => {
+    const item = node as HTMLLinkElement & Record<PropertyKey, unknown>;
+    const identity = Symbol.for('yvee.regionStyleIdentity');
+    item[identity] = { node: item, sheet: item.sheet };
+    return { connected: item.isConnected, loaded: !!item.sheet };
+  });
+  expect(rightSheet).toMatchObject({ connected: true, loaded: true });
+  await page.evaluate(() => { (window as unknown as { regionCssPhase: string }).regionCssPhase = 'region-right'; });
+  await expect.poll(() => page.evaluate(() => (window as unknown as { regionCssSamples: Array<{ phase: string }> }).regionCssSamples.some(sample => sample.phase === 'region-right'))).toBe(true);
+  await page.evaluate(() => {
+    (window as unknown as { regionCssPhase: string }).regionCssPhase = 'region-bind-pending';
+    window.fixture.app.history.navigate('/regions?tab=broken');
+  });
+  await bindRequest;
+  await expect(page.getByText('broken region', { exact: true })).toBeVisible();
+  await expect(page.locator('body > main > main')).toHaveCSS('color', 'rgb(180, 90, 0)');
+  await expect.poll(() => page.evaluate(() => (window as unknown as { regionCssSamples: Array<{ phase: string; body: string; color: string; active: string[] }> }).regionCssSamples.some(sample => sample.phase === 'region-bind-pending' && sample.body.includes('broken region') && sample.color === 'rgb(180, 90, 0)' && sample.active.some(href => href?.endsWith('/style/region-broken.css'))))).toBe(true);
+  releaseBind();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { regionCssErrors: unknown[] }).regionCssErrors.length)).toBe(1);
+  await expect(page.getByText('right region', { exact: true })).toBeVisible();
+  await expect(page.locator('body > main > main')).toHaveCSS('color', 'rgb(20, 120, 60)');
+  await expect.poll(() => page.evaluate(() => window.fixture.app.loading.value)).toBe(false);
+  await page.evaluate(() => { (window as unknown as { regionCssPhase: string }).regionCssPhase = 'region-rollback'; });
+  await expect.poll(() => page.evaluate(() => (window as unknown as { regionCssSamples: Array<{ phase: string }> }).regionCssSamples.some(sample => sample.phase === 'region-rollback'))).toBe(true);
+  const result = await page.evaluate(owner => {
+    const identity = Symbol.for('yvee.regionStyleIdentity');
+    const links = Array.from(document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]')).filter(link => link.dataset.yv?.startsWith(owner));
+    const restored = links.find(link => link.getAttribute('href') === '/style/region-right.css')!;
+    const saved = (restored as HTMLLinkElement & Record<PropertyKey, unknown>)[identity] as { node: object; sheet: object | null };
+    (window as unknown as { stopRegionCssSamples?: () => void }).stopRegionCssSamples?.();
+    return {
+      sameNode: saved.node === restored,
+      sameSheet: saved.sheet === restored.sheet,
+      restoredActive: !!restored.sheet && !restored.sheet.disabled && restored.sheet.media.mediaText !== 'not all',
+      brokenActive: links.some(link => link.getAttribute('href') === '/style/region-broken.css' && !!link.sheet && !link.sheet.disabled && link.sheet.media.mediaText !== 'not all'),
+      samples: (window as unknown as { regionCssSamples: Array<{ phase: string; body: string; color: string; active: string[] }> }).regionCssSamples,
+    };
+  }, ownerId);
+  expect(result.samples.some(sample => sample.phase === 'region-left' && sample.body.includes('left region') && sample.color === 'rgb(10, 30, 90)' && sample.active.some(href => href?.endsWith('/style/region-left.css')))).toBe(true);
+  expect(result.samples.some(sample => sample.phase === 'head-only-css-pending' && sample.body.includes('left region') && sample.color === 'rgb(10, 30, 90)' && sample.active.some(href => href?.endsWith('/style/region-left.css')))).toBe(true);
+  expect(result.samples.some(sample => sample.phase === 'head-only-committed' && sample.body.includes('left region') && sample.color === 'rgb(90, 40, 130)' && sample.active.some(href => href?.endsWith('/style/region-head-only.css')))).toBe(true);
+  expect(result.samples.some(sample => sample.phase === 'region-right' && sample.body.includes('right region') && sample.color === 'rgb(20, 120, 60)' && sample.active.some(href => href?.endsWith('/style/region-right.css')))).toBe(true);
+  expect(result.samples.some(sample => sample.phase === 'region-rollback' && sample.body.includes('right region') && sample.color === 'rgb(20, 120, 60)' && sample.active.some(href => href?.endsWith('/style/region-right.css')))).toBe(true);
+  expect(result).toMatchObject({ sameNode: true, sameSheet: true, restoredActive: true, brokenActive: false });
 });

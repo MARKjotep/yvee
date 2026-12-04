@@ -101,8 +101,18 @@ Bun.serve({ hostname: '127.0.0.1', port: Number(process.env.YVEE_FIXTURE_PORT ??
   if (url.pathname === '/client.js') return new Response(client, { headers: { 'content-type': 'text/javascript' } });
   if (url.pathname === '/interaction.js') return new Response(interactionClient, { headers: { 'content-type': 'text/javascript' } });
   if (url.pathname === '/gate') return new Response('released');
+  if (url.pathname === '/region-bind-gate') return new Response('released');
   if (url.pathname.startsWith('/style/')) {
     const route = url.pathname.split('/').at(-1)?.replace('.css', '');
+    if (route === 'matrix-empty') return new Response('', { headers: { 'content-type': 'text/css' } });
+    if (route === 'matrix-conditional') return new Response('h1 { color: rgb(40, 80, 180); }', { headers: { 'content-type': 'text/css' } });
+    if (route === 'regions') return new Response('main { color: rgb(60, 70, 150); }', { headers: { 'content-type': 'text/css', 'cache-control': 'no-store' } });
+    if (route === 'region-left') return new Response('body > main > main { color: rgb(10, 30, 90); }', { headers: { 'content-type': 'text/css', 'cache-control': 'no-store' } });
+    if (route === 'region-head-only') return new Response('body > main > main { color: rgb(90, 40, 130); }', { headers: { 'content-type': 'text/css', 'cache-control': 'no-store' } });
+    if (route === 'region-right') return new Response('body > main > main { color: rgb(20, 120, 60); }', { headers: { 'content-type': 'text/css', 'cache-control': 'no-store' } });
+    if (route === 'region-broken') return new Response('body > main > main { color: rgb(180, 90, 0); }', { headers: { 'content-type': 'text/css', 'cache-control': 'no-store' } });
+    if (route === 'nested-b') return new Response('#secondary h1 { color: rgb(20, 120, 60); }', { headers: { 'content-type': 'text/css' } });
+    if (route === 'nested-badready') return new Response('#secondary h1 { color: rgb(180, 90, 0); }', { headers: { 'content-type': 'text/css' } });
     const colors: Record<string, string> = { a: 'rgb(161, 0, 0)', b: 'rgb(0, 128, 0)', c: 'rgb(0, 0, 161)', slowready: 'rgb(0, 128, 0)', slowreadybad: 'rgb(0, 128, 0)' };
     return new Response(`body { margin: 8px } h1 { color: ${colors[route ?? ''] ?? 'rgb(0, 0, 0)'} }`, { headers: { 'content-type': 'text/css' } });
   }

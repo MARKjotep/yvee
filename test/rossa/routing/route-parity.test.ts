@@ -1,8 +1,8 @@
 import { describe, expect, it } from "bun:test";
 import { Methods, Rossa, route as httpRoute, type ctx } from "rossa";
-import { Page } from "../../src/yvee/pages/page";
-import { RouteBook } from "../../src/yvee/routing/routes";
-import { toURL } from "../../src/yvee/routing/path";
+import { Page } from "../../../src/yvee/pages/page";
+import { RouteBook } from "../../../src/yvee/routing/routes";
+import { toURL } from "../../../src/yvee/routing/path";
 
 @httpRoute("/users/:id")
 class UserParam extends Methods {

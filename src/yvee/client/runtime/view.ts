@@ -228,10 +228,14 @@ export class RouteView {
       this.activeBody = installation;
       installed = false;
       transaction.unwind = undefined;
-      const publishHandoff = publish?.();
-      if (typeof publishHandoff === "function") publishHandoff();
-      handoff();
-      head.finalize();
+      try {
+        const publishHandoff = publish?.();
+        if (typeof publishHandoff === "function") publishHandoff();
+      } catch (error) { this.reportAfterCommitError(error); }
+      try { handoff(); }
+      catch (error) { this.reportAfterCommitError(error); }
+      try { head.finalize(); }
+      catch (error) { this.reportAfterCommitError(error); }
       this.releasePending(head);
       try { installation.retirePrevious(); }
       catch (error) { this.reportAfterCommitError(error); }

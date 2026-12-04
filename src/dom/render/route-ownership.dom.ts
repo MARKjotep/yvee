@@ -31,6 +31,7 @@ export interface RendererBindingGeneration {
 /** Private mount hook for dynamic exact-node branches such as keyed rows. */
 export interface ManagedRendererOwnerContext {
   registerBranch(target: Element, generation: RendererBindingGeneration): void;
+  retireGeneration(target: Element, generation: RendererBindingGeneration): void;
   retireBranch(target: Element): void;
 }
 

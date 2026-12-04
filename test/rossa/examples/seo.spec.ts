@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { startLiveServer, type LiveDemo } from "./live-server";
+import { startLiveServer, type LiveDemo } from "../harness/live-server";
 
 const describe = test.describe;
 
@@ -206,7 +206,7 @@ for (const basePath of mounts) {
 
 describe("standalone SEO public-origin configuration", () => {
   test("fails startup when the required public origin is missing", async () => {
-    const config = fileURLToPath(new URL("../../examples/seo/client-config.ts", import.meta.url));
+    const config = fileURLToPath(new URL("../../../examples/seo/client-config.ts", import.meta.url));
     const childEnv = { ...process.env };
     delete childEnv.YVEE_PUBLIC_ORIGIN;
     const result = spawnSync(process.execPath, ["-e", `await import(${JSON.stringify(config)})`], {

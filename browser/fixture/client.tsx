@@ -1,6 +1,7 @@
 import { createApp, metrics, counter, reactiveText, reactiveURL, stateErrors, largeItems, replaceLargeItems, largeFineRows, replaceFineItem, attributeEditable, attributeValue, attributeChecked, styleBackground, styleAccent, refTarget, refBranch, preferenceTheme } from './app';
 import { IndexedDatabase, Schema, t, local, session } from '../../src';
 import { runReactiveBenchmark } from './reactive-benchmark';
+import { DOM } from '../../src/dom/render/node.dom';
 
 const historyDisabled = new URLSearchParams(location.search).has('history-disabled');
 const deployedBase = location.pathname === '/portal' || location.pathname.startsWith('/portal/') ? '/portal' : '/';
@@ -42,10 +43,21 @@ const fixture = {
         left: async () => ({ default: ({ page: regionPage }) => {
           regionPage.regionResources.defer(() => {});
           return 'left region';
-        } }),
+        }, head: { css: '/style/region-left.css' } }),
+        headOnly: async () => ({ default: ({ page: regionPage }) => regionPage.regionContent.value, head: { css: '/style/region-head-only.css' } }),
         right: async () => ({ default: ({ page: regionPage }) => {
           regionPage.regionResources.defer(() => {});
           return 'right region';
+        }, head: { css: '/style/region-right.css' } }),
+        broken: async () => ({ default: ({ page: regionPage }) => {
+          regionPage.regionResources.defer(() => {});
+          return 'broken region';
+        }, head: {
+          css: '/style/region-broken.css',
+          elements: [new DOM('meta', { name: 'region-bind-gate', on: { async ready() {
+            await fetch('/region-bind-gate');
+            throw new Error('region head binding failed');
+          } } }, [])],
         } }),
       };
       page.body = () => <main>{page.regionContent}</main>;

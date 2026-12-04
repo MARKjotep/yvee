@@ -1,5 +1,5 @@
 import { Methods, Rossa, route as httpRoute, type ctx } from "rossa";
-import { Page, route as pageRoute, Yvee, type PageFetchContext } from "../../src/yvee";
+import { Page, route as pageRoute, Yvee, type PageFetchContext } from "../../../src/yvee";
 
 export interface FixtureState {
   disposed: string[];

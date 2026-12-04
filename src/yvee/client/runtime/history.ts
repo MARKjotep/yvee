@@ -36,7 +36,7 @@ export class RouteHistory {
 
   restoreAddress(url: YveeURL) {
     if (this.options.enabled && location.protocol !== "file:") {
-      history.replaceState(history.state, "", historyAddress(url));
+      history.replaceState({ ...asRecord(history.state), path: urlKey(url) }, "", historyAddress(url));
     }
   }
 
@@ -122,4 +122,8 @@ function getScrollPosition(state: unknown): { x: number; y: number } | undefined
   if (!scroll || typeof scroll !== 'object' || !('x' in scroll) || !('y' in scroll)) return undefined;
   if (typeof scroll.x !== 'number' || typeof scroll.y !== 'number') return undefined;
   return { x: scroll.x, y: scroll.y };
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" ? value as Record<string, unknown> : {};
 }
