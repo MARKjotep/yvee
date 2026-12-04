@@ -1,5 +1,7 @@
 # Production framework comparison fixtures
 
+> Archived and out of scope for Yvee 0.2.0 by owner direction. Root `package.json` no longer installs comparator frameworks or their build plugins; this historical harness is not part of standard install, CI, release acceptance, or roadmap performance gates. Yvee-only measurements remain under the root browser and production benchmark suites. Raw historical results are retained for traceability.
+
 For counter, form, guarded-route and SSR authoring examples across Yvee and five frameworks, see the [cross-framework authoring comparison](AUTHORING.md). Those isolated examples are verified separately and are not the production list benchmark described below.
 
 This directory contains a small task-list fixture intended for diagnostic comparison. It is not a general framework ranking. Run the commands from the repository root:

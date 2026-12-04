@@ -33,11 +33,14 @@ file list and tarball digest. The tarball is attested in a separate
 `release-candidate` environment job. No npm credential, tag, GitHub Release or
 publish step is present.
 
-Before using the workflow, configure the `release-candidate` environment in
-GitHub settings with the package owner as a required reviewer, prevent
-self-review, and restrict deployment branches to the protected release branch.
-Do not add an npm token to the environment. GitHub environment protection is
-repository configuration and is not established by the workflow file alone.
+Before using the workflow, land the reviewed workflow file on GitHub's default
+branch; a `workflow_dispatch` workflow must exist there before GitHub will
+offer or accept a manual dispatch. Then configure the `release-candidate`
+environment in GitHub settings with the package owner as a required reviewer,
+prevent self-review, and restrict deployment branches to the protected release
+branch. Do not add an npm token to the environment. GitHub environment
+protection is repository configuration and is not established by the workflow
+file alone.
 GitHub's current [environment protection rules](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments#deployment-protection-rules)
 support required reviewers and branch restrictions; [artifact attestations](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations)
 use narrowly scoped OIDC and `attestations: write` permissions.
@@ -69,11 +72,24 @@ migrations.
 
 ## Current readiness
 
-The latest inspected source baseline is
-`fe8c21b0da47919c6ba1a5c3a86b15d0fbceb45b`. Its [hosted CI run](https://github.com/MARKjotep/yvee/actions/runs/46932370608)
-failed the WebKit route CSS lifecycle check. Hosted production smoke was
-skipped after that failure. Earlier successful CI and clean pack evidence
-applies to `5d47e673943bef232b4786858b2e532384eb0f53`.
+Candidate `9e0e3fcd919dd7d071ef5972f57fe1182dba9f21` passed [hosted CI run
+47259843334](https://github.com/MARKjotep/yvee/actions/runs/47259843334),
+including the three-engine browser suite, production smoke, package checks and
+reproducible pack. The release branch still points to that candidate. After
+that run, the owner removed cross-framework benchmark dependencies from
+`package.json` and `bun.lock`; the updated lock installs offline and the local
+unit, type, docs, consumer and reproducible-pack checks pass, but no refreshed
+candidate or hosted receipt exists for this package state.
+
+Protected environment configuration and artifact attestation are not verified.
+The candidate branch contains `release-candidate.yml`, but the connected GitHub
+integration returns 404 for that workflow on the default branch. The integration
+also cannot read the required environment settings endpoint. Land the workflow
+on the default branch and verify the environment before dispatch.
+No candidate attestation, publication approval, tag or npm publication has
+occurred. The earlier CSS failure on `fe8c21b0da47919c6ba1a5c3a86b15d0fbceb45b`
+did not recur on candidate `9e0e3fcd919dd7d071ef5972f57fe1182dba9f21`; its
+original trace remains unavailable.
 
 Use the active roadmap handoff under `.ai/` for the local baseline, open
 engineering gates and current candidate status. The owner must approve the
