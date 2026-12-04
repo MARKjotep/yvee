@@ -57,8 +57,8 @@ jobs:
       - name: Check isolated asset build graph
         run: bun run scripts/check-asset-build.ts
 
-      - name: Check production bootstrap size budget
-        run: bun run scripts/check-performance-budget.ts
+      - name: Report production bootstrap sizes
+        run: bun run scripts/report-production-app-size.ts
 
       - name: Build package
         run: bun run build

@@ -23,12 +23,10 @@ type GraphReport = {
   dependencies: Array<{ name: string; bytesInOutput: number }>;
 };
 
-export type BudgetResult = {
+export type GzipSizeSummary = {
   referenceGzip: number;
   candidateGzip: number;
   delta: number;
-  maxAllowed: bigint;
-  passed: boolean;
 };
 
 function assertSize(value: unknown, label: string): asserts value is Size {
@@ -122,18 +120,15 @@ export function assertRepeatable(first: GraphReport, second: GraphReport, label:
   }
 }
 
-export function evaluateBudget(referenceGzip: number, candidateGzip: number): BudgetResult {
+export function summarizeGzipSize(referenceGzip: number, candidateGzip: number): GzipSizeSummary {
   if (!Number.isSafeInteger(referenceGzip) || referenceGzip <= 0 ||
       !Number.isSafeInteger(candidateGzip) || candidateGzip <= 0) {
     throw new Error("Reference and candidate gzip measurements must be positive safe integers");
   }
-  const maxAllowed = BigInt(referenceGzip) * 110n / 100n;
   return {
     referenceGzip,
     candidateGzip,
     delta: candidateGzip - referenceGzip,
-    maxAllowed,
-    passed: BigInt(candidateGzip) <= maxAllowed,
   };
 }
 
@@ -226,7 +221,7 @@ async function main() {
     const candidate = candidateRuns[0]!;
     assertComparable(reference, candidate);
 
-    const result = evaluateBudget(reference.bootstrap.size.js.gzip, candidate.bootstrap.size.js.gzip);
+    const size = summarizeGzipSize(reference.bootstrap.size.js.gzip, candidate.bootstrap.size.js.gzip);
     console.log(`Reference SHA: ${REFERENCE_SHA}`);
     console.log(`Toolchain / workload identity: ${candidate.generatedBy}; ${candidate.fixtureIdentity}`);
     console.log(`Workload files: ${candidate.workloadFiles.length} authored files; identical in both snapshots`);
@@ -238,8 +233,7 @@ async function main() {
     console.log(`Candidate fixture path: ${candidate.fixturePath} (${join(candidateRoot, candidate.fixturePath)})`);
     printSize("Reference bootstrap JS (two equal runs)", reference.bootstrap.size.js);
     printSize("Candidate bootstrap JS (two equal runs)", candidate.bootstrap.size.js);
-    console.log(`Gzip delta: ${result.delta >= 0 ? "+" : ""}${result.delta} bytes`);
-    console.log(`Threshold: +10%; maximum allowed candidate gzip=${result.maxAllowed} bytes`);
+    console.log(`Gzip delta: ${size.delta >= 0 ? "+" : ""}${size.delta} bytes`);
     printSize("Reference bootstrap CSS", reference.bootstrap.size.css);
     printSize("Candidate bootstrap CSS", candidate.bootstrap.size.css);
     printSize("Reference total CSS", reference.css.total);
@@ -250,8 +244,7 @@ async function main() {
       printSize(`Reference route ${before.route}`, before.size);
       printSize(`Candidate route ${after.route}`, after.size);
     }
-    if (!result.passed) throw new Error(`Performance budget failed: candidate gzip ${result.candidateGzip} exceeds ${result.maxAllowed} bytes`);
-    console.log("Performance size budget passed.");
+    console.log("Production bootstrap size comparison complete; no byte cap is enforced.");
   } finally {
     await rm(scratch, { recursive: true, force: true });
   }

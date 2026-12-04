@@ -23,6 +23,11 @@ owner-approved API stability and deprecation policy in the
    provenance status and npm destination/tag to the owner for explicit
    publication approval.
 
+Production bootstrap and route sizes are recorded by
+`bun run scripts/report-production-app-size.ts` for review. The size comparison
+is informational; CI and candidate checks enforce no byte cap. Timing
+benchmarks remain separate from package correctness and publication approval.
+
 ## Protected candidate workflow
 
 `.github/workflows/release-candidate.yml` is a manually dispatched candidate
@@ -72,20 +77,19 @@ migrations.
 
 ## Current readiness
 
-Candidate `9e0e3fcd919dd7d071ef5972f57fe1182dba9f21` passed [hosted CI run
-47259843334](https://github.com/MARKjotep/yvee/actions/runs/47259843334),
-including the three-engine browser suite, production smoke, package checks and
-reproducible pack. The release branch still points to that candidate. After
-that run, the owner removed cross-framework benchmark dependencies from
-`package.json` and `bun.lock`; the updated lock installs offline and the local
-unit, type, docs, consumer and reproducible-pack checks pass, but no refreshed
-candidate or hosted receipt exists for this package state.
+The previous candidate `dc3b61b498b9357f5d61cd2f307dfbe833ddcec6` failed
+[hosted CI run 47379114252](https://github.com/MARKjotep/yvee/actions/runs/47379114252)
+at the then-enforced 38,514-byte gzip cap (the measured bootstrap was 48,320
+bytes), so later package and browser steps were skipped. The owner has since
+directed removal of the cap. Size comparisons are now informational, and a
+refreshed hosted run is required to obtain package and browser evidence for the
+updated candidate.
 
 Protected environment configuration and artifact attestation are not verified.
-The candidate branch contains `release-candidate.yml`, but the connected GitHub
-integration returns 404 for that workflow on the default branch. The integration
-also cannot read the required environment settings endpoint. Land the workflow
-on the default branch and verify the environment before dispatch.
+The candidate branch contains `release-candidate.yml`. The protected environment
+settings still need verification before dispatch. Keep the attestation job
+undispatched until the required reviewers, self-review prevention, and branch
+restrictions are confirmed.
 No candidate attestation, publication approval, tag or npm publication has
 occurred. The earlier CSS failure on `fe8c21b0da47919c6ba1a5c3a86b15d0fbceb45b`
 did not recur on candidate `9e0e3fcd919dd7d071ef5972f57fe1182dba9f21`; its

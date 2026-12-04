@@ -7,9 +7,9 @@ import {
   assertComparable,
   assertFixturePath,
   assertRepeatable,
-  evaluateBudget,
+  summarizeGzipSize,
   validateGraphReport,
-} from "../../scripts/check-performance-budget";
+} from "../../scripts/report-production-app-size";
 
 function report(overrides: Record<string, unknown> = {}) {
   return {
@@ -29,27 +29,17 @@ function report(overrides: Record<string, unknown> = {}) {
   };
 }
 
-describe("production performance size budget", () => {
-  it("accepts unchanged, exactly +10%, and integer growth within the 10% ceiling", () => {
-    expect(evaluateBudget(100, 100).passed).toBe(true);
-    expect(evaluateBudget(100, 110).passed).toBe(true);
-    expect(evaluateBudget(11, 12).passed).toBe(true);
-  });
-
-  it("rejects growth above +10% and reports the byte boundary", () => {
-    expect(evaluateBudget(100, 111)).toEqual({
+describe("production app graph size reporting", () => {
+  it("reports positive, zero, or negative byte deltas without applying a cap", () => {
+    expect(summarizeGzipSize(100, 100)).toEqual({
       referenceGzip: 100,
-      candidateGzip: 111,
-      delta: 11,
-      maxAllowed: 110n,
-      passed: false,
+      candidateGzip: 100,
+      delta: 0,
     });
-    expect(evaluateBudget(11, 13).passed).toBe(false);
-  });
-
-  it("calculates the cap without floating point rounding", () => {
-    expect(evaluateBudget(Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER).maxAllowed)
-      .toBe(BigInt(Number.MAX_SAFE_INTEGER) * 110n / 100n);
+    expect(summarizeGzipSize(100, 125)).toEqual({ referenceGzip: 100, candidateGzip: 125, delta: 25 });
+    expect(summarizeGzipSize(100, 75)).toEqual({ referenceGzip: 100, candidateGzip: 75, delta: -25 });
+    expect(() => summarizeGzipSize(0, 10)).toThrow("positive safe integers");
+    expect(() => summarizeGzipSize(10, Number.MAX_SAFE_INTEGER + 1)).toThrow("positive safe integers");
   });
 
   it("rejects missing, invalid, or incompatible graph evidence", () => {
@@ -84,7 +74,7 @@ describe("production performance size budget", () => {
   });
 
   it("compares reports from the real graph harness and detects changed workload source", async () => {
-    const scratch = await mkdtemp(join(tmpdir(), "yvee-budget-identity-test-"));
+    const scratch = await mkdtemp(join(tmpdir(), "yvee-size-identity-test-"));
     try {
       const referenceRoot = join(scratch, "reference");
       const candidateRoot = join(scratch, "candidate");
