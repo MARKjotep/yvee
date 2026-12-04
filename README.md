@@ -1,9 +1,9 @@
 # Yvee
 
-Yvee is a TypeScript UI framework with reactive state, a TSX renderer, browser
-element helpers, client-side routing and guards, server-side rendering, and
-browser storage and network helpers. It ships as one dependency-free package,
-`yvee@0.2.0` (planned; not yet published).
+Yvee is a TypeScript UI framework with reactive state, a TSX renderer,
+client-side routing and guards, server-side rendering, and browser storage
+and network helpers. The framework ships as a dependency-free package.
+The jQuery-style browser helpers ship separately as [`@yvee/qt`](packages/qt/README.md).
 
 ## Install
 
@@ -172,6 +172,7 @@ Start with the [documentation index](https://github.com/MARKjotep/yvee/blob/main
 
 | Guide | What it covers |
 | --- | --- |
+| [Features](https://github.com/MARKjotep/yvee/blob/main/docs/features.md) | At-a-glance map of Yvee's implemented 0.2.0 capabilities, experimental additions and detailed guides. |
 | [Getting started](https://github.com/MARKjotep/yvee/blob/main/docs/getting-started.md) | Install, TSX setup, package structure and the smallest routed app. |
 | [State](https://github.com/MARKjotep/yvee/blob/main/docs/state.md) | `State`, `RecState`, `SetState`, `Derived`, batching, hooks and resource ownership. |
 | [Scopes](https://github.com/MARKjotep/yvee/blob/main/docs/scopes.md) | Shared application objects, `Field` injection and request-owned containers. |
@@ -190,7 +191,7 @@ Additional design and example material:
   and the boundary of the current guard API.
 - [Authentication example](https://github.com/MARKjotep/yvee/blob/main/examples/README.md) — request-owned identity with
   `requireGuard`.
-- [Bun SSR/client demo](https://github.com/MARKjotep/yvee/blob/main/test/yvee-bun/README.md) — a runnable app with lazy
+- [Bun SSR/client demo](https://github.com/MARKjotep/yvee/blob/main/examples/yvee-bun/README.md) — a runnable app with lazy
   views, hydration and reactive head content.
 - [IndexedDB guide](https://github.com/MARKjotep/yvee/blob/main/src/core/indexeddb/README.md) — schema, upgrade and cleanup
   details.

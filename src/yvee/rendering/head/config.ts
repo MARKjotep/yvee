@@ -12,6 +12,16 @@ export type HeadConfig = {
   js?: string | string[];
   /** DOM-rendered head elements, useful for reactive text and attributes. */
   elements?: DOM[];
+  /** @experimental Managed SEO metadata. Prefer {@link Seo}. */
+  seo?: DOM | DOM[];
+  /** @internal Tracks which head layer explicitly supplied title text. */
+  seoTitleOrigin?: "defaults" | "page";
+  /** @internal Tracks which head layer explicitly supplied description text. */
+  seoDescriptionOrigin?: "defaults" | "page";
+  /** @internal Number of SEO contributions belonging to the defaults layer. */
+  seoDefaultCount?: number;
+  /** @internal Number of ordinary DOM elements belonging to the defaults layer. */
+  seoDefaultElementCount?: number;
 };
 
 export type HeadResult = HeadConfig | DOM | string | void;
@@ -22,6 +32,8 @@ export function asArray<T>(value: T | T[] | undefined): T[] {
 }
 
 export function combineHead(defaults: HeadConfig, page: HeadConfig): HeadConfig {
+  const defaultSeoCount = asArray(defaults.seo).length;
+  const defaultElementCount = asArray(defaults.elements).length;
   return {
     ...defaults,
     ...page,
@@ -32,6 +44,15 @@ export function combineHead(defaults: HeadConfig, page: HeadConfig): HeadConfig 
     css: [...asArray(defaults.css), ...asArray(page.css)],
     js: [...asArray(defaults.js), ...asArray(page.js)],
     elements: [...asArray(defaults.elements), ...asArray(page.elements)],
+    seo: [...asArray(defaults.seo), ...asArray(page.seo)],
+    seoDefaultCount: defaultSeoCount,
+    seoDefaultElementCount: defaultElementCount,
+    ...(page.title !== undefined
+      ? { seoTitleOrigin: "page" as const }
+      : defaults.seoTitleOrigin === undefined ? {} : { seoTitleOrigin: defaults.seoTitleOrigin }),
+    ...(page.description !== undefined
+      ? { seoDescriptionOrigin: "page" as const }
+      : defaults.seoDescriptionOrigin === undefined ? {} : { seoDescriptionOrigin: defaults.seoDescriptionOrigin }),
   };
 }
 
@@ -46,15 +67,19 @@ export class HeadDefaults {
 
   head(value: HeadResult) {
     const config = normalizeHeadValue(value);
-    if (config.title !== undefined) this.values.title = config.title;
+    if (config.title !== undefined) {
+      this.values.title = config.title;
+      this.values.seoTitleOrigin = "defaults";
+    }
 
     const style = [this.values.style, config.style].filter(Boolean).join("\n");
     if (style) this.values.style = style;
     if (config.description !== undefined) {
       this.values.description = config.description;
+      this.values.seoDescriptionOrigin = "defaults";
     }
 
-    for (const field of ["base", "meta", "link", "script", "css", "js", "elements"] as const) {
+    for (const field of ["base", "meta", "link", "script", "css", "js", "elements", "seo"] as const) {
       const incoming = config[field];
       if (incoming === undefined) continue;
 

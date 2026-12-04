@@ -4,11 +4,12 @@ import { RouteBook } from "../../src/yvee/routing/routes";
 import { toURL } from "../../src/yvee/routing/path";
 
 describe("route URL edge cases", () => {
-  it("normalizes empty and slash-only declarations to the base root", () => {
+  it("rejects empty declarations and normalizes slash-only declarations to the base root", () => {
     class HomePage extends Page {}
     const routes = new RouteBook("/app/");
 
-    expect(routes.add("", HomePage).path).toBe("/app");
+    expect(() => routes.add("", HomePage)).toThrow();
+    expect(routes.add("/", HomePage).path).toBe("/app");
     expect(routes.find("/app/")?.entry.controller).toBe(HomePage);
     expect(() => routes.add("////", HomePage)).toThrow(
       "Route already registered: /app",

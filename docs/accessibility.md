@@ -10,10 +10,9 @@ including `data-*`, `aria-*`, and enumerated attributes such as
 `contenteditable`, `draggable`, and `spellcheck`.
 
 Static `undefined` values are omitted. Nullish dynamic non-boolean values set an
-empty attribute value; use `$.attr.del` to remove an attribute explicitly.
-Renderer attributes and `$.attr.set` remain attribute-oriented. The explicit
-`Elem.value` and `Elem.disabled` setters update live DOM properties. This
-boundary means an attribute update can affect the browser's reflected default
+empty attribute value. Use the native `removeAttribute()` method for explicit
+imperative removal. Assigning `.value` or `.disabled` directly updates the
+corresponding DOM property. An attribute update can affect the browser's reflected default
 while preserving a dirty live input value. Attribute conversion and form
 reflection are covered by `test/dom/native-attributes.test.tsx` and
 `browser/native-attributes.spec.ts`.
@@ -29,7 +28,7 @@ Yvee's native, uncontrolled behavior; it is not a controlled-input binding.
 If application logic needs the current value in its model, read it from an
 `input` or `change` handler, or read successful controls from `FormData` when
 submitting. If code intentionally needs to replace the live value, get a DOM
-reference and assign its `.value` property (or use `Elem.value`). That explicit
+reference and assign its `.value` property. That explicit
 write changes the live property; JSX and reactive attribute updates do not
 continuously synchronize it. The browser continues to manage editing,
 composition, autofill, and caret behavior.

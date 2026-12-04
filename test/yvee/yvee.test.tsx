@@ -29,14 +29,15 @@ class ItemPage extends Page<{ label?: string }> {
 }
 
 describe("Yvee routes", () => {
-  it("normalizes route paths and decodes named parameters", () => {
+  it("matches raw paths without collapsing internal slashes or decoding parameters", () => {
     const routes = new RouteBook("/portal/");
     routes.add("/items/:itemId/", ItemPage);
 
-    const match = routes.find("/portal//items/a%20b/?view=full");
+    expect(routes.find("/portal//items/a%20b/?view=full")).toBeUndefined();
+    const match = routes.find("/portal/items/a%20b/?view=full");
 
     expect(match?.entry.path).toBe("/portal/items/:itemId");
-    expect(match?.params).toEqual({ itemId: "a b" });
+    expect(match?.params).toEqual({ itemId: "a%20b" });
   });
 
   it("rejects duplicates for the same transport", () => {

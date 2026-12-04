@@ -1,0 +1,5 @@
+{
+  "extends": "./tsconfig.consumer.json",
+  "include": ["examples/**/*.ts", "examples/**/*.tsx"],
+  "exclude": ["node_modules", "dist", "types", "examples/yvee-bun/client", "examples/yvee-bun/public"]
+}

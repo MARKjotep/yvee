@@ -17,7 +17,7 @@ try {
   execFileSync("tar", ["-xf", archiveFile, "-C", oldDir]);
 
   await mkdir(currentDir);
-  for (const item of ["src", "builder.ts", "tsconfig.json", "tsconfig.build.json"]) {
+  for (const item of ["src", "builder.ts", "builder-phases.ts", "tsconfig.json", "tsconfig.build.json"]) {
     await cp(join(root, item), join(currentDir, item), { recursive: true });
   }
   await mkdir(join(currentDir, "node_modules", "@xyrah"), { recursive: true });

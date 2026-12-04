@@ -1,12 +1,13 @@
 import { StateHook } from "@/core/core.core";
+import { assignStateForRouteCommit } from "@/core/state/stateful.core";
 import { DisposalScope } from "@/core/disposal.core";
 import { Wizard } from "@/dom/render/oz.dom";
-import { combineHead, removeHeadElements, type HeadConfig } from "../../rendering/head";
+import { combineHead, type HeadConfig } from "../../rendering/head";
 import type { PageLoad } from "../load-page";
 import type { Page, RegionModule } from "../../pages/page";
 import { mountRoot } from "../mount";
 import { NavigationEvents } from "../navigation";
-import { toURL, urlKey, type YveeURL } from "../../routing/path";
+import { fromURLParts, toURL, urlKey, type YveeURL } from "../../routing/path";
 import type { GuardRedirect } from "../../guards";
 import { checkRegionGuards } from "../../guards";
 import {
@@ -21,12 +22,20 @@ import {
   resolveRegionId,
   restoreRegionScroll,
   sameRegionSearch,
+  withRegionPreparation,
+  waitForRegionPreparation,
 } from "../regions";
 import { RouteHistory } from "./history";
 import { RouteScroll } from "./scroll";
 import { RouteAccessibility } from "./accessibility";
 import { RouteView } from "./view";
+import { publishRouteFinalized } from "./route-commit";
+import type { CommittedRouteReceipt } from "../../analytics";
+import { createManagedRouteBodyOwner, registerManagedMountRoot } from "@/dom/render/ctx.dom";
+import type { ManagedRouteBodyOwner, RendererBindingGeneration } from "@/dom/render/route-ownership.dom";
 import type { RuntimeOptions, RuntimeMountOptions, ScrollPosition } from "./types";
+
+const committedRegionIds = new WeakMap<Page, string>();
 
 /**
  * A navigation requested while the initial page was still loading. Only the
@@ -58,6 +67,7 @@ export class YveeClient {
   private ignoreURLHook = false;
   private revision = 0;
   private mountEpoch = 0;
+  private mountController: AbortController | undefined;
   private redirects = 0;
   private stopPage: (() => void) | undefined;
   private readonly pendingPages = new Set<() => void>();
@@ -71,6 +81,12 @@ export class YveeClient {
   private activeLoad: AbortController | undefined;
   /** Abort controller for the in-flight region guard run, if any. */
   private regionGuardRun: AbortController | undefined;
+  private readonly pendingRegionScopes = new Set<DisposalScope>();
+  private analyticsSink: ((receipt: CommittedRouteReceipt) => void) | undefined;
+  private redirectReceipt: { source: "navigation" | "history"; startedAt: number } | undefined;
+  private releaseManagedRoot: (() => void) | undefined;
+  private bodyOwner: ManagedRouteBodyOwner | undefined;
+  private initialGeneration: RendererBindingGeneration | undefined;
 
   constructor(private readonly options: RuntimeOptions) {
     this.history = new RouteHistory({ id: options.id, enabled: options.useHistory, currentURL: () => this.currentURL });
@@ -80,6 +96,10 @@ export class YveeClient {
       id: options.id,
       root: options.root,
       isCurrent: revision => this.mounted && revision === this.revision,
+      onAfterCommitError: error => {
+        const url = this.currentURL ?? this.initialURL();
+        try { this.options.onError?.(error, url); } catch { /* post-commit errors cannot undo the published pair */ }
+      },
     });
     this.navigation = new NavigationEvents({
       base: options.base,
@@ -105,7 +125,11 @@ export class YveeClient {
   }
 
   private async mountAtRevision(options: RuntimeMountOptions, mountRevision: number) {
+    const startedAt = monotonicNow();
+    this.analyticsSink = this.options.createAnalyticsSink?.();
     this.options.onMount?.();
+    const mountController = new AbortController();
+    this.mountController = mountController;
     this.nonce = options.nonce;
     this.view.nonce = options.nonce;
     const mountEpoch = this.mountEpoch;
@@ -117,6 +141,10 @@ export class YveeClient {
 
     if (!document.body.id) document.body.id = options.id ?? this.options.id;
     this.element.dataset.app = this.options.id;
+    this.releaseManagedRoot = registerManagedMountRoot(this.element);
+    this.view.setMountRoot(this.element);
+    this.bodyOwner = createManagedRouteBodyOwner(this.element);
+    this.view.setBodyOwner(this.bodyOwner);
     this.mounted = true;
     // Intercept links and popstate from the very start of hydration. Waiting
     // until the initial page is committed leaves a window (seconds on slow
@@ -148,10 +176,11 @@ export class YveeClient {
         this.options.getHead(),
         firstPage.baseHead ?? firstPage.head,
       );
+      // `firstPage.head` already contains the page and initial region layers.
+      // Combine it with app defaults once so route SEO keeps its own precedence
+      // when the browser resolves the initial head during hydration.
       const initialHead = this.view.stage(
-        firstPage.baseHead
-          ? combineHead(baseHead, firstPage.regionHead ?? {})
-          : combineHead(this.options.getHead(), firstPage.head),
+        combineHead(this.options.getHead(), firstPage.head),
         mountRevision,
       );
       this.view.base = baseHead;
@@ -162,35 +191,38 @@ export class YveeClient {
         initialHead();
         return stop;
       }
-      // Remove SSR head nodes before activating this mount's route-owned head.
-      // The server's root head belongs to the document mount. A nested app
-      // must leave it alone while installing its own route-owned head.
-      if (this.element === document.body) removeHeadElements("root");
-      await initialHead.activate();
-      this.view.releasePending(initialHead);
-
       const layout = this.options.getLayout();
-      await mountRoot({
+      this.initialGeneration = await mountRoot({
         element: this.element,
         id: this.options.id,
         root: this.options.root,
         isCurrent: () => this.mounted && mountRevision === this.revision,
+        signal: mountController.signal,
         ...(this.nonce === undefined ? {} : { nonce: this.nonce }),
         ...(options.className ? { className: options.className } : {}),
         ...(options.hydrate === undefined ? {} : { hydrate: options.hydrate }),
         ...(layout ? { layout } : {}),
+        stagedHead: initialHead,
+        owner: this.bodyOwner,
       });
+      this.view.releasePending(initialHead);
       if (!this.mounted || mountRevision !== this.revision) return stop;
       this.accessibility.mount();
       this.stopPage = firstPage.dispose;
       this.activePage = firstPage.page;
       if (firstPage.page) {
+        committedRegionIds.set(firstPage.page, firstPage.page.region.value);
         rememberRegion(firstPage.page, firstPage.url, firstPage.page.region.value);
       }
       if (firstPage.dispose) this.pendingPages.delete(firstPage.dispose);
       this.view.remember(firstPage.body, combineHead(this.options.getHead(), firstPage.head));
       this.currentURL = firstPage.url;
       this.history.initialize(firstPage.url);
+      this.publishReceipt(firstPage.url, firstPage.route, "mount", startedAt);
+      this.initialGeneration?.adopt?.();
+      this.initialGeneration?.resume();
+      try { initialHead.finalize(); } catch (error) { try { this.options.onError?.(error, firstPage.url); } catch { /* continue post-commit work */ } }
+      this.notifyFinalization(firstPage.url, firstPage.page, firstPage.status, true);
     }
 
     this.options.onLoading(false);
@@ -205,7 +237,7 @@ export class YveeClient {
   navigate(path: string | YveeURL, state?: Record<string, unknown>, replace = false) {
     const raw = typeof path === "string"
       ? toURL(path)
-      : toURL(`${path.path}${path.search}${path.hash}`);
+      : fromURLParts(path.path, path.search, path.hash);
 
     // While the initial page is loading the runtime owns the URL and history
     // entry; remember the raw request instead of corrupting the boot commit.
@@ -216,22 +248,28 @@ export class YveeClient {
 
     const target = this.rememberedTarget(raw);
 
-    if (urlKey(target) === urlKey(this.options.url.value)) return;
+    if (this.currentURL && urlKey(target) === urlKey(this.currentURL)) {
+      this.redirectReceipt = undefined;
+      return;
+    }
+    this.view.invalidate();
     if (!this.mounted) {
       this.options.url.value = target;
       return;
     }
     if (this.isHashNavigation(target)) {
+      this.redirectReceipt = undefined;
       this.navigateHash(target, state, replace);
       return;
     }
     const region = this.regionNavigation(target);
     if (region === "apply") {
+      this.redirectReceipt = undefined;
       void this.navigateRegion(target, state, replace);
       return;
     }
     // A region URL that resolves to the displayed region needs no work.
-    if (region === "noop") return;
+    if (region === "noop") { this.redirectReceipt = undefined; return; }
 
     this.history.saveCurrentScroll();
     const targetKey = urlKey(target);
@@ -307,6 +345,8 @@ export class YveeClient {
     // move wins over the region path because the search did not change.
     const hashOnly = this.isHashOnlyPop(url);
     const regionOnly = !hashOnly && this.isRegionOnlyPop(url);
+    if (this.currentURL && urlKey(url) === urlKey(this.currentURL)) return;
+    this.view.invalidate();
     const previous = this.currentURL;
     const scroll = this.history.pop(url, state);
     this.pendingNavigation = undefined;
@@ -336,8 +376,8 @@ export class YveeClient {
   }
 
   private applyHashPop(url: YveeURL) {
-    this.currentURL = url;
     const revision = this.revision;
+    this.currentURL = url;
     void this.scroll.scrollToRoute(url, revision).then(() => {
       if (this.mounted && revision === this.revision) {
         this.accessibility.focusFragment(url, () => this.mounted && revision === this.revision);
@@ -427,7 +467,7 @@ export class YveeClient {
     // An unknown id resolves to the default region; apply it so the address can
     // be canonicalized instead of no-opping with a stale parameter.
     if (canonicalRegionURL(page, target)) return "apply";
-    if (next !== page.region.value) return "apply";
+    if (next !== (committedRegionIds.get(page) ?? page.region.value)) return "apply";
     return target.hash === current.hash ? "noop" : "apply";
   }
 
@@ -451,9 +491,14 @@ export class YveeClient {
     state: Record<string, unknown> | undefined,
     replace: boolean,
   ) {
+    const requestEpoch = ++this.regionEpoch;
+    this.abortRegionGuards();
+    this.abortPendingRegionScopes();
     const page = this.activePage;
     const previous = this.currentURL;
     if (!page || !previous) return;
+    await waitForRegionPreparation(page);
+    if (!this.mounted || requestEpoch !== this.regionEpoch || this.activePage !== page) return;
     const resolution = resolveRegionId(page, target);
     const region = resolution?.id;
     if (!resolution || region === undefined) return;
@@ -471,12 +516,13 @@ export class YveeClient {
       return;
     }
 
-    if (region !== page.region.value) {
-      const epoch = this.regionEpoch;
+    const displayedRegion = committedRegionIds.get(page) ?? page.region.value;
+    if (region !== displayedRegion) {
+      const epoch = requestEpoch;
       // Region-scoped guards run first: a denied target never leaves the
       // displayed region, so the leave hook must not fire and no history entry
       // or scroll capture may happen. `stop` therefore costs nothing to undo.
-      const decision = await this.regionGuardDecision(page, target, region, page.region.value);
+      const decision = await this.regionGuardDecision(page, target, region, displayedRegion);
       if (decision === "stale") return;
       if (!this.mounted || revision !== this.revision || this.activePage !== page || epoch !== this.regionEpoch) return;
       if (decision.kind === "stop") return;
@@ -487,7 +533,7 @@ export class YveeClient {
       if (page.regionWillLeave) {
         try {
           await page.regionWillLeave({
-            from: page.region.value,
+            from: displayedRegion,
             to: region,
             url: target,
             params: page.params,
@@ -505,15 +551,20 @@ export class YveeClient {
           epoch !== this.regionEpoch
         ) return;
       }
+    } else if (!canonicalRegionURL(page, target)) {
+      this.history.write(target, state, replace);
+      this.currentURL = target;
+      this.updateURL(target);
+      this.history.trackDisplayedEntry();
+      return;
     }
 
     this.history.saveCurrentScroll();
     this.history.write(target, state, replace);
-    this.currentURL = target;
     this.updateURL(target);
     this.history.trackDisplayedEntry();
 
-    const token = { epoch: ++this.regionEpoch, revision };
+    const token = { epoch: requestEpoch, revision, urlKey: urlKey(target) };
     void this.swapRegion(page, target, region, token).then(result => {
       if (result === "failed") {
         if (this.isRegionCurrent(page, token)) this.rollbackRegion(previous, replace);
@@ -546,8 +597,13 @@ export class YveeClient {
   }
 
   private async applyRegionPop(previous: YveeURL, url: YveeURL, scroll?: ScrollPosition) {
+    const requestEpoch = ++this.regionEpoch;
+    this.abortRegionGuards();
+    this.abortPendingRegionScopes();
     const page = this.activePage;
     if (!page) return;
+    await waitForRegionPreparation(page);
+    if (!this.mounted || requestEpoch !== this.regionEpoch || this.activePage !== page) return;
     const resolution = resolveRegionId(page, url);
     const region = resolution?.id;
     if (!resolution || region === undefined) return;
@@ -571,21 +627,23 @@ export class YveeClient {
       deny(new Error(`Unknown Yvee region: ${resolution.unknown}`));
       return;
     }
-    if (region === page.region.value) {
+    const displayedRegion = committedRegionIds.get(page) ?? page.region.value;
+    if (region === displayedRegion) {
+      this.currentURL = url;
       settle();
       return;
     }
 
-    const epoch = this.regionEpoch;
+    const epoch = requestEpoch;
     // Region-scoped guards run before the leave hook and the view mutation. The
     // popstate already moved history, so a denial restores the previous URL.
-    const decision = await this.regionGuardDecision(page, url, region, page.region.value);
+    const decision = await this.regionGuardDecision(page, url, region, displayedRegion);
     if (decision === "stale") return;
     if (
       !this.mounted ||
       revision !== this.revision ||
       this.activePage !== page ||
-      this.currentURL !== url ||
+      urlKey(this.options.url.value) !== urlKey(url) ||
       epoch !== this.regionEpoch
     ) return;
     if (decision.kind === "stop") { deny(); return; }
@@ -594,7 +652,7 @@ export class YveeClient {
     if (page.regionWillLeave) {
       try {
         await page.regionWillLeave({
-          from: page.region.value,
+          from: displayedRegion,
           to: region,
           url,
           params: page.params,
@@ -609,12 +667,12 @@ export class YveeClient {
         !this.mounted ||
         revision !== this.revision ||
         this.activePage !== page ||
-        this.currentURL !== url ||
+        urlKey(this.options.url.value) !== urlKey(url) ||
         epoch !== this.regionEpoch
       ) return;
     }
 
-    const token = { epoch: ++this.regionEpoch, revision };
+    const token = { epoch: requestEpoch, revision, urlKey: urlKey(url) };
     void this.swapRegion(page, url, region, token).then(result => {
       if (!this.mounted || revision !== this.revision) return;
       if (result === "applied") { this.redirects = 0; settle(); }
@@ -678,6 +736,17 @@ export class YveeClient {
     catch { /* Abort listeners must not break navigation. */ }
   }
 
+  private abortPendingRegionScopes() {
+    for (const scope of [...this.pendingRegionScopes]) {
+      this.pendingRegionScopes.delete(scope);
+      try { scope.dispose(); }
+      catch (error) {
+        try { this.options.onError?.(error, this.currentURL ?? this.initialURL()); }
+        catch { /* cancellation keeps later route work moving */ }
+      }
+    }
+  }
+
   /**
    * Replace the active region's view. Scroll capture happens while the old DOM
    * is live, module loading and optional data refresh happen before any state
@@ -706,8 +775,10 @@ export class YveeClient {
     // Refresh runs in the incoming region's scope, before the previous scope is
     // disposed, so a failed fetch can retain the displayed region intact.
     let nextScope: DisposalScope | undefined;
+    let candidateData: Record<string, unknown> = page.data;
     if (page.refreshOnRegionChange && page.fetch) {
       nextScope = new DisposalScope();
+      this.pendingRegionScopes.add(nextScope);
       try {
         const fetched = await page.fetch({
           url,
@@ -716,7 +787,7 @@ export class YveeClient {
           signal: nextScope.signal,
           resources: nextScope,
         });
-        Object.assign(page.data, fetched);
+        candidateData = Object.assign(Object.create(null), page.data, fetched);
       } catch (error) {
         this.disposeScope(nextScope, url);
         if (!this.isRegionCurrent(page, token)) return "stale";
@@ -732,51 +803,31 @@ export class YveeClient {
     const previousScope = page.regionResources;
     const previousRegion = page.region.value;
     const previousHead = this.view.regionHead;
-    try { previousScope.dispose(); }
-    catch (error) { this.options.onError?.(error, url); }
 
     const scope = nextScope ?? new DisposalScope();
-    page.regionResources = scope;
-    page.region.value = region;
-
-    let nextHead: HeadConfig | undefined;
-    try {
-      nextHead = await regionHead(page, module);
-    } catch (error) {
-      this.disposeScope(scope, url);
-      if (!this.isRegionCurrent(page, token)) return "stale";
-      page.regionResources = new DisposalScope();
-      page.region.value = previousRegion;
-      this.options.onError?.(error, url);
-      return "failed";
-    }
-    if (!this.isRegionCurrent(page, token)) {
-      this.disposeScope(scope, url);
-      return "stale";
-    }
-
-    // Retained state is read before the view runs, so every await inside a
-    // render sees the entry snapshot. Writes only land while this swap still
-    // owns the region epoch.
+    this.pendingRegionScopes.add(scope);
     const cache = regionCache(page, region);
     const retained = cache.get();
     let content: unknown;
+    let nextHead: HeadConfig | undefined;
+    let pendingCacheWrite: { value: unknown } | undefined;
     try {
-      content = await module.default({
-        page,
-        cache: {
-          get: () => retained,
-          set: (value) => {
-            if (this.isRegionCurrent(page, token)) cache.set(value);
+      const prepared = await withRegionPreparation(page, { region, data: candidateData, resources: scope }, () => this.isRegionCurrent(page, token), async () => {
+        const head = await regionHead(page, module);
+        const value = await module.default({
+          page,
+          cache: {
+            get: () => retained,
+            set: value => { pendingCacheWrite = { value }; },
           },
-        },
+        });
+        return { head, value };
       });
+      nextHead = prepared.head;
+      content = prepared.value;
     } catch (error) {
       this.disposeScope(scope, url);
       if (!this.isRegionCurrent(page, token)) return "stale";
-      // The previous scope is already closed; give the retained region a fresh one.
-      page.regionResources = new DisposalScope();
-      page.region.value = previousRegion;
       this.options.onError?.(error, url);
       return "failed";
     }
@@ -785,86 +836,51 @@ export class YveeClient {
       return "stale";
     }
 
-    // Region heads are revision-stable: stage and activate without bumping the
-    // route revision. A failed activation restores the previously active head.
-    if ((nextHead || previousHead) && this.view.base) {
-      try {
-        const committed = await this.commitRegionHead(page, nextHead, previousHead, url, token);
-        if (!committed) {
-          this.disposeScope(scope, url);
-          return "stale";
-        }
-      } catch (error) {
-        this.disposeScope(scope, url);
-        if (!this.isRegionCurrent(page, token)) return "stale";
-        page.regionResources = new DisposalScope();
-        page.region.value = previousRegion;
-        this.options.onError?.(error, url);
-        return "failed";
-      }
-      if (!this.isRegionCurrent(page, token)) {
-        this.disposeScope(scope, url);
-        return "stale";
-      }
+    const hasHeadState = Boolean(this.view.base || nextHead || previousHead);
+    const staged = hasHeadState
+      ? this.view.stage(combineHead(this.view.base ?? {}, nextHead ?? {}), token.revision)
+      : Object.assign(() => {}, {
+          ready: Promise.resolve(), cancel() {}, async activate() {},
+          install() {}, async bind() {}, finalize() {}, capturePrevious() {}, suspend() {}, resume() {},
+        }) as import("../../rendering/head/browser").StagedHeadCleanup;
+    try {
+      await staged.ready;
+      if (!this.isRegionCurrent(page, token)) { staged(); this.disposeScope(scope, url); return "stale"; }
+      await this.view.commitRegion(
+        page.regionContent,
+        content,
+        staged,
+        token.revision,
+        () => this.isRegionCurrent(page, token),
+        () => {
+          this.currentURL = url;
+          page.data = candidateData;
+          page.regionResources = scope;
+          this.pendingRegionScopes.delete(scope);
+          committedRegionIds.set(page, region);
+          this.view.regionHead = nextHead;
+          rememberRegion(page, url, region);
+          if (pendingCacheWrite) cache.set(pendingCacheWrite.value);
+          return assignStateForRouteCommit(page.region as never, region as never);
+        },
+      );
+    } catch (error) {
+      try { staged(); } catch (cleanup) { this.options.onError?.(cleanup, url); }
+      this.disposeScope(scope, url);
+      if (!this.isRegionCurrent(page, token)) return "stale";
+      this.options.onError?.(error, url);
+      return "failed";
     }
-
-    page.regionContent.value = content;
-    try { await page.regionContent.flush(); }
-    catch (error) { this.options.onError?.(error, url); }
-    rememberRegion(page, url, region);
+    try { previousScope.dispose(); } catch (error) { try { this.options.onError?.(error, url); } catch { /* keep post-commit cleanup moving */ } }
+    try { this.view.retireOutgoing(); } catch (error) { try { this.options.onError?.(error, url); } catch { /* keep post-commit work moving */ } }
+    if (!this.isRegionCurrent(page, token)) return "stale";
     this.restoreRegionScrollAfterFrame(page, region, token);
     this.fireRegionDidEnter(page, region, url, token);
     return "applied";
   }
 
-  /**
-   * Combine a region head on top of the route base head and activate it without
-   * a revision bump. The previous region head is re-staged when activation
-   * fails so the displayed document keeps its head.
-   */
-  private async commitRegionHead(
-    page: Page,
-    next: HeadConfig | undefined,
-    previous: HeadConfig | undefined,
-    url: YveeURL,
-    token: { epoch: number; revision: number },
-  ): Promise<boolean> {
-    const base = this.view.base!;
-    const head = this.view.stage(combineHead(base, next ?? {}), token.revision);
-    const previousActive = this.view.active;
-    try {
-      await head.ready;
-      if (!this.isRegionCurrent(page, token)) {
-        try { head(); } catch (cleanup) { this.options.onError?.(cleanup, url); }
-        return false;
-      }
-      previousActive?.();
-      await head.activate();
-      if (!this.isRegionCurrent(page, token)) {
-        try { head(); } catch (cleanup) { this.options.onError?.(cleanup, url); }
-        return false;
-      }
-    } catch (error) {
-      try { head(); } catch (cleanup) { this.options.onError?.(cleanup, url); }
-      try {
-        const fallback = this.view.stage(combineHead(base, previous ?? {}), token.revision);
-        await fallback.ready;
-        await fallback.activate();
-        this.view.active = fallback;
-        this.view.regionHead = previous;
-        this.view.releasePending(fallback);
-      } catch (rollback) {
-        throw new AggregateError([error, rollback], "Region head commit and rollback failed.");
-      }
-      throw error;
-    }
-    this.view.active = head;
-    this.view.regionHead = next;
-    this.view.releasePending(head);
-    return true;
-  }
-
   private disposeScope(scope: DisposalScope, url: YveeURL) {
+    this.pendingRegionScopes.delete(scope);
     try { scope.dispose(); }
     catch (error) { this.options.onError?.(error, url); }
   }
@@ -905,11 +921,12 @@ export class YveeClient {
     return typeof document === "undefined" ? undefined : document;
   }
 
-  private isRegionCurrent(page: Page, token: { epoch: number; revision: number }) {
+  private isRegionCurrent(page: Page, token: { epoch: number; revision: number; urlKey?: string }) {
     return this.mounted &&
       this.activePage === page &&
       token.epoch === this.regionEpoch &&
-      token.revision === this.revision;
+      token.revision === this.revision &&
+      (token.urlKey === undefined || token.urlKey === urlKey(this.options.url.value));
   }
 
   private rollbackRegion(previous: YveeURL, replace: boolean) {
@@ -956,9 +973,12 @@ export class YveeClient {
   }
 
   private async transition(url: YveeURL, fromHistory = false, restoredScroll?: ScrollPosition) {
+    if (urlKey(url) !== urlKey(this.options.url.value)) return;
     const revision = this.revision + 1;
+    const receipt = this.redirectReceipt ?? { source: fromHistory ? "history" as const : "navigation" as const, startedAt: monotonicNow() };
+    this.redirectReceipt = undefined;
     try {
-      await this.runTransition(url, fromHistory, restoredScroll);
+      await this.runTransition(url, fromHistory, restoredScroll, receipt);
     } catch (error) {
       if (!this.mounted || revision !== this.revision) return;
       const errors = [error];
@@ -974,10 +994,13 @@ export class YveeClient {
     url: YveeURL,
     fromHistory = false,
     restoredScroll?: ScrollPosition,
+    receipt: { source: "navigation" | "history"; startedAt: number } = { source: fromHistory ? "history" : "navigation", startedAt: monotonicNow() },
   ) {
+    this.view.invalidate();
     const revision = ++this.revision;
     this.regionEpoch++;
     this.abortRegionGuards();
+    this.abortPendingRegionScopes();
     this.history.beginTransition();
     this.view.discardPending();
     this.discardPendingPages();
@@ -1011,6 +1034,7 @@ export class YveeClient {
     }
     if (result.kind === "redirect") {
       this.options.onLoading(false);
+      this.redirectReceipt = receipt;
       this.followRedirect(result);
       return;
     }
@@ -1028,35 +1052,31 @@ export class YveeClient {
       return;
     }
 
-    await this.view.setBody(result.body, revision);
-    if (!this.mounted || revision !== this.revision || controller.signal.aborted) {
-      nextHead();
-      return;
-    }
-
     const navigationScroll = this.pendingNavigation?.key === urlKey(url)
       ? this.pendingNavigation.scroll
       : undefined;
-    await this.view.activate(nextHead, revision);
-    if (!this.mounted || revision !== this.revision) { nextHead(); return; }
-    this.view.active = nextHead;
-    this.view.releasePending(nextHead);
-    this.clearPendingNavigation(url);
     const previousPage = this.stopPage;
-    this.stopPage = result.dispose;
-    this.activePage = result.page;
-    if (result.page) {
-      rememberRegion(result.page, result.url, result.page.region.value);
-    }
-    if (result.dispose) this.pendingPages.delete(result.dispose);
-    try { previousPage?.(); } catch (error) { this.options.onError?.(error, result.url); }
-    this.view.base = combineHead(this.options.getHead(), result.baseHead ?? result.head);
-    this.view.regionHead = result.regionHead;
-    this.view.remember(result.body, combineHead(this.options.getHead(), result.head));
-    this.currentURL = result.url;
-    // Keep the SSR body marker in step with the committed page so a hydrated
-    // error page cannot leave a stale marker after a successful navigation.
-    reconcileBodyError(result.status);
+    await this.view.commit(result.body, nextHead, revision, () => {
+      this.clearPendingNavigation(url);
+      this.stopPage = result.dispose;
+      this.activePage = result.page;
+      if (result.page) {
+        committedRegionIds.set(result.page, result.page.region.value);
+        rememberRegion(result.page, result.url, result.page.region.value);
+      }
+      if (result.dispose) this.pendingPages.delete(result.dispose);
+      this.view.base = combineHead(this.options.getHead(), result.baseHead ?? result.head);
+      this.view.regionHead = result.regionHead;
+      this.view.remember(result.body, combineHead(this.options.getHead(), result.head));
+      this.currentURL = result.url;
+      reconcileBodyError(result.status);
+      this.publishReceipt(result.url, result.route, receipt.source, receipt.startedAt);
+      this.redirectReceipt = undefined;
+    }, () => this.mounted && revision === this.revision && urlKey(this.options.url.value) === urlKey(url));
+    try { previousPage?.(); } catch (error) { try { this.options.onError?.(error, result.url); } catch { /* post-commit errors cannot undo the visible pair */ } }
+    try { this.view.retireOutgoing(); } catch (error) { try { this.options.onError?.(error, result.url); } catch { /* keep later post-commit work running */ } }
+    this.notifyFinalization(result.url, result.page, result.status, false);
+    if (!this.mounted || revision !== this.revision) return;
     if (!this.options.useHistory) {
       this.accessibility.commit(result.url, () => this.mounted && revision === this.revision);
       this.options.onLoading(false);
@@ -1077,9 +1097,42 @@ export class YveeClient {
     }
   }
 
+  private publishReceipt(
+    url: YveeURL,
+    route: string | undefined,
+    source: "mount" | "navigation" | "history",
+    startedAt: number,
+  ) {
+    const commitMs = Math.max(0, monotonicNow() - startedAt);
+    try { this.analyticsSink?.(Object.freeze({
+      pathname: url.path,
+      ...(route === undefined ? {} : { route }),
+      source,
+      commitMs,
+    })); } catch { /* Analytics cannot fail an already committed route. */ }
+  }
+
+  private notifyFinalization(url: YveeURL, page: Page | undefined, status: number | undefined, initial: boolean) {
+    for (const error of publishRouteFinalized({ appId: this.options.id, url, page, status, initial })) {
+      try { this.options.onError?.(error, url); } catch { /* continue notifying and retire committed owners */ }
+    }
+  }
+
   private async watchURL() {
     this.stopURL = await StateHook(async (url) => {
       if (!this.mounted || this.ignoreURLHook) return;
+      if (this.currentURL && urlKey(url) === urlKey(this.currentURL)) return;
+      this.view.invalidate();
+      if (this.currentURL && this.isHashNavigation(url)) {
+        this.navigateHash(url);
+        return;
+      }
+      const region = this.regionNavigation(url);
+      if (region === "apply") {
+        void this.navigateRegion(url, undefined, true);
+        return;
+      }
+      if (region === "noop") return;
       await this.transition(url);
     }, [this.options.url], { id: `${this.options.id}_url` });
   }
@@ -1151,24 +1204,35 @@ export class YveeClient {
     const stopURL = this.stopURL; this.stopURL = undefined;
     const stopPage = this.stopPage; this.stopPage = undefined;
     const activeLoad = this.activeLoad; this.activeLoad = undefined;
+    const mountController = this.mountController; this.mountController = undefined;
     this.activePage = undefined;
     this.regionEpoch++;
     const errors: unknown[] = [];
     const cleanup = (fn: () => void) => { try { fn(); } catch (error) { errors.push(error); } };
     cleanup(() => activeLoad?.abort());
+    cleanup(() => mountController?.abort());
     cleanup(() => this.abortRegionGuards());
+    cleanup(() => this.abortPendingRegionScopes());
     cleanup(() => stopURL?.());
+    cleanup(() => this.view.invalidate());
     cleanup(() => this.view.releaseActive());
     cleanup(() => this.view.discardPending());
     cleanup(() => this.discardPendingPages());
     cleanup(() => this.navigation.stop());
+    cleanup(() => this.bodyOwner?.retire());
+    this.bodyOwner = undefined;
+    this.initialGeneration = undefined;
     cleanup(() => { if (this.element?.id) Wizard.resetScope(this.element.id); });
+    cleanup(() => this.releaseManagedRoot?.());
+    this.releaseManagedRoot = undefined;
     cleanup(() => stopPage?.());
     cleanup(() => this.accessibility.dispose());
     if (this.element?.dataset.app === this.options.id) delete this.element.dataset.app;
     cleanup(() => this.options.onUnmount());
     this.options.onLoading(false);
     this.currentURL = undefined;
+    this.analyticsSink = undefined;
+    this.redirectReceipt = undefined;
     this.view.reset();
     this.pendingNavigation = undefined;
     this.history.reset();
@@ -1179,6 +1243,12 @@ export class YveeClient {
 function reconcileBodyError(status: number, body: HTMLElement = document.body) {
   if (status >= 400) body.dataset.error = String(status);
   else delete body.dataset.error;
+}
+
+function monotonicNow() {
+  return typeof performance !== "undefined" && typeof performance.now === "function"
+    ? performance.now()
+    : Date.now();
 }
 
 /** Run one frame callback, falling back to a macrotask outside a browser. */

@@ -2,6 +2,50 @@ import type { RegionCache, RegionLoader, RegionModule, Page } from "../pages/pag
 import { normalizeHeadValue, type HeadConfig } from "../rendering/head/config";
 import { resolveHeadAssets } from "../rendering/head/asset";
 import type { YveeURL } from "../routing/path";
+import { assignStateForRouteCommit } from "@/core/state/stateful.core";
+
+const regionPreparationTails = new WeakMap<Page, Promise<void>>();
+
+/** Wait until the current legacy factory lease on this Page has restored its committed fields. */
+export async function waitForRegionPreparation(page: Page) {
+  await regionPreparationTails.get(page);
+}
+
+/** Run a legacy region factory against incoming fields with an exclusive Page lease. */
+export async function withRegionPreparation<T>(
+  page: Page,
+  candidate: { region: string; data: Record<string, unknown>; resources: import("@/core/disposal.core").DisposalScope },
+  isCurrent: () => boolean,
+  prepare: () => T | Promise<T>,
+): Promise<T> {
+  if (!isCurrent()) throw new Error("Region preparation was superseded.");
+  const previousTail = regionPreparationTails.get(page) ?? Promise.resolve();
+  let release!: () => void;
+  const lease = new Promise<void>(resolve => { release = resolve; });
+  const tail = previousTail.then(() => lease);
+  regionPreparationTails.set(page, tail);
+  await previousTail;
+  if (!isCurrent()) {
+    release();
+    if (regionPreparationTails.get(page) === tail) regionPreparationTails.delete(page);
+    throw new Error("Region preparation was superseded.");
+  }
+  const previousData = page.data;
+  const previousRegion = page.region.value;
+  const previousResources = page.regionResources;
+  page.data = candidate.data;
+  page.regionResources = candidate.resources;
+  assignStateForRouteCommit(page.region as never, candidate.region as never);
+  try {
+    return await prepare();
+  } finally {
+    page.data = previousData;
+    page.regionResources = previousResources;
+    assignStateForRouteCommit(page.region as never, previousRegion as never);
+    release();
+    if (regionPreparationTails.get(page) === tail) regionPreparationTails.delete(page);
+  }
+}
 
 type RegionPage = Page & {
   regions: Record<string, RegionLoader>;

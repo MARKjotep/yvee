@@ -135,9 +135,9 @@ CDN, or cache invalidation behavior is implied.
 
 ## Compatibility and migration
 
-Starting with `0.2.0`, the package `exports` map and the 257 named exports in
-the owner-approved API inventory are
-stable. Their documented signatures, types and behavior form the supported
+Starting with `0.2.0`, the package `exports` map and the Yvee exports retained
+in the documented API inventory after the [Qt extraction](#browser-query-package)
+are stable. Their documented signatures, types and behavior form the supported
 public contract. This is a stricter-than-usual pre-1.0 promise: a patch release
 fixes defects without intentionally changing documented behavior; a minor
 release adds backward-compatible APIs or behavior and may deprecate APIs; do
@@ -147,8 +147,23 @@ API through at least one subsequent minor release. Security or correctness
 emergencies may require an earlier behavior change and must include impact and
 migration guidance in release notes.
 
-The initial stability inventory covers 257 unique names across the package
-export map. Later additions such as `ErrorBoundary`, `ErrorBoundaryProps`,
+### Route matching migration for 0.2.0
+
+Yvee route matching follows Rossa 0.2.0. Route params are raw pathname
+segments instead of percent-decoded values; decode once at the application
+boundary where needed, and handle malformed escapes there. `YveeURL.path`
+preserves the parsed `URL.pathname`, including internal repeated slashes and
+percent escapes. Matching removes at most one trailing slash before matching
+and permits one additional slash, so non-root paths accept zero to two trailing
+slashes and root accepts `/`, `//` and `///`. Internal repeated slashes do not
+collapse during dispatch. Static Unicode declarations should use the encoded
+spelling found in `URL.pathname` (for example, `/caf%C3%A9` for `/café`). Route
+URL builders encode each supplied parameter once. These changes can affect
+applications that relied on decoded captures, collapsed request slashes, raw
+Unicode route declarations, or broader trailing-slash aliases.
+
+The stability inventory covers documented exports across the package export map.
+Later additions such as `ErrorBoundary`, `ErrorBoundaryProps`,
 `preloadRegion`, and `PreloadRegionOptions` must be visibly marked experimental
 or approved for inclusion as stable in the API reference. The typed-routing
 exports `defineRoute`, `RouteParamNames`, `RouteParams` and `DefinedRoute` are
@@ -190,22 +205,19 @@ state updates, representative rendered HTML, and route registration with base
 every consumer or API. See the published-tarball report
 and the earlier source-snapshot rehearsal.
 
-## `$` helper and deferred extraction
+## Browser query package
 
-The current `$` export is a browser DOM query/wrapper utility, not an alias for
-Yvee state or TSX. It accepts a CSS selector string, a `{ id, class }` selector
-object, or an existing HTML/SVG element and returns an `Elem` wrapper (or
-`undefined` when a query does not match). `Elem` supplies direct class,
-attribute, event, content, query and animation operations. It requires DOM
-facilities when called; importing the package remains safe in server-like
-contexts. This helper remains part of Yvee's current root exports.
+Starting with the 0.2.0 candidate, import `$`, `Elem`, the `_$` and `$_`
+type aliases, and the content-renderer utilities from
+[`@yvee/qt`](../packages/qt/README.md). Install it separately when it is
+published. Yvee carries zero runtime dependencies. The framework still
+exports its element lookup and registry utilities, the `Elements` and
+`TagNames` types, and `Toggled`.
 
-A future, deferred proposal considers extracting the `$` helper to a separately
-published `@yvee/x` package and reducing code consumers need to include. It has
-not shipped: current imports, exports and behavior remain unchanged. Any
-future proposal will first measure the package boundary and migration cost,
-then define compatibility and rollback before considering removal or shims.
-No `@yvee/x` package or migration command is available in this release.
+Qt's content setters escape values as text by default. For reactive Yvee content,
+put the content and its state inside a Yvee render tree. Applications that
+supply their own renderer to Qt can configure it with `setContentRenderer`
+from `@yvee/qt`.
 
 ## 0.2.0 candidate upgrade rehearsal
 

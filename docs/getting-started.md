@@ -222,7 +222,8 @@ for server rendering and static HTML export.
 | --- | --- | --- |
 | `src/core/` | Reactive values, hooks, references, scopes, and storage helpers | `State`, `RecState`, `SetState`, `StateHook`, `useRef` |
 | `src/dom/` | TSX nodes, HTML and SVG attributes, rendering, and reactive DOM bindings | HTML tags in TSX, `renderDom`, `DOMContext` |
-| `src/$/` | Querying and working with browser elements | `$`, `Elem`, class and attribute helpers, events, animation |
+| `src/core/util/` | Framework utilities | Scoped element lookup, attribute validation, conditional values |
+| `packages/qt/` | Standalone browser query package | `$`, `Elem`, class and attribute helpers, events, animation |
 | `src/yvee/` | App composition, pages, navigation, head metadata, server rendering, and transports | `Yvee`, `Page`, `route`, guards, WebSocket routes |
 | `src/utils.ts` | Shared implementation utilities | Type checks, maps, and comparison helpers |
 

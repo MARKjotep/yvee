@@ -52,6 +52,7 @@ export const routeMetadata = (controller: Function) =>
   metadataByController.get(controller) ?? [];
 
 function compilePath(path: string, base: string) {
+  validatePath(path);
   const normalizedBase = normalizePath(base);
   const normalizedRoute = normalizePath(path);
   const prefix = normalizedBase === "/" ? "" : normalizedBase;
@@ -60,24 +61,18 @@ function compilePath(path: string, base: string) {
   const names: string[] = [];
 
   if (normalized === "/") {
-    return { path: normalized, expression: /^\/?$/, names };
+    return { path: normalized, expression: /^\/{1,2}$/, names };
   }
 
   const segments = normalized.slice(1).split("/");
   const pattern = segments.map((segment) => {
     if (!segment.startsWith(":")) {
       const escaped = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      const encoded = encodeURIComponent(segment);
-      // `URL.pathname` percent-encodes Unicode while route declarations are
-      // naturally written as Unicode. Accept both forms so direct path
-      // matching and URL-derived matching share the same route grammar.
-      return encoded === segment
-        ? escaped(segment)
-        : `(?:${escaped(segment)}|${escaped(encoded)})`;
+      return escaped(segment);
     }
 
     const name = segment.slice(1);
-    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) || names.includes(name)) {
+    if (!/^[A-Za-z0-9_]+$/.test(name) || names.includes(name)) {
       throw new TypeError(`Invalid route parameter: ${segment}`);
     }
 
@@ -90,6 +85,19 @@ function compilePath(path: string, base: string) {
     expression: new RegExp(`^/${pattern}/?$`),
     names,
   };
+}
+
+function validatePath(path: string) {
+  if (!path || /[?#\\\s\x00-\x1f\x7f]/.test(path)) {
+    throw new TypeError(`Invalid route path: ${path}`);
+  }
+  for (const segment of path.split("/")) {
+    if (segment.includes(":")) {
+      if (!/^:[A-Za-z0-9_]+$/.test(segment)) {
+        throw new TypeError(`Invalid route parameter: ${segment}`);
+      }
+    }
+  }
 }
 
 export class RouteBook<T = unknown> {
@@ -111,7 +119,11 @@ export class RouteBook<T = unknown> {
   }
 
   find(path: string, transport: Transport = "page"): RouteMatch<T> | undefined {
-    const candidate = normalizePath(path);
+    const inputPath = path.split(/[?#]/, 1)[0] || "/";
+    const absolute = inputPath.startsWith("/") ? inputPath : `/${inputPath}`;
+    const candidate = absolute.length > 1 && absolute.endsWith("/")
+      ? absolute.slice(0, -1)
+      : absolute;
 
     for (const entry of this.entries) {
       if (entry.transport !== transport) continue;
@@ -124,7 +136,7 @@ export class RouteBook<T = unknown> {
         Object.defineProperty(params, name, {
           configurable: true,
           enumerable: true,
-          value: decodeURIComponent(match[index + 1] ?? ""),
+          value: match[index + 1] ?? "",
           writable: true,
         });
       });
@@ -138,6 +150,16 @@ export class RouteBook<T = unknown> {
   all(transport?: Transport) {
     return this.entries.filter((entry) => !transport || entry.transport === transport);
   }
+
+  /** @internal The declared pattern without the app mount prefix. */
+  patternFor(entry: RouteEntry): string {
+    const base = normalizePath(this.base);
+    if (base === "/") return entry.path;
+    if (entry.path === base) return "/";
+    return entry.path.startsWith(`${base}/`)
+      ? entry.path.slice(base.length)
+      : entry.path;
+  }
 }
 
 export const interpolate = (
@@ -146,7 +168,7 @@ export const interpolate = (
 ) => {
   let index = 0;
 
-  return pattern.replace(/:([A-Za-z_][A-Za-z0-9_]*)/g, (_whole, key: string) => {
+  return pattern.replace(/:([A-Za-z0-9_]+)/g, (_whole, key: string) => {
     const value = Array.isArray(values) ? values[index++] : values[key];
     return encodeURIComponent(String(value ?? ""));
   });

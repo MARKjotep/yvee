@@ -7,7 +7,7 @@ import {
 } from "./doc-example-sync";
 
 const root = new URL("..", import.meta.url).pathname;
-const docsExamples = `${root}/type-tests/docs-examples`;
+const docsExamples = `${root}/test/docs-examples`;
 const failures: string[] = [];
 const sourceFiles = [
   "README.md",
@@ -49,7 +49,6 @@ const fixturePaths = filePaths.filter((path) => path.endsWith(".ts") || path.end
 const explicitSupport = new Set([
   "fences/app.ts",
   "fences/static/favicon.d.svg.ts",
-  "native-forms.tsx",
 ]);
 const supportingAsset = "fences/static/favicon.svg";
 for (const supportPath of [...explicitSupport, supportingAsset]) {

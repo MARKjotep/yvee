@@ -167,7 +167,7 @@ an unmatched deep link receives a generated file, the app entry, or an HTTP
 
 This uses Bun's built-in [HTTP and directory routes](https://bun.sh/docs/runtime/http/routing)
 and adds no Yvee runtime dependency. The repository's runnable
-[Bun SSR fixture](../test/yvee-bun/server.ts) exercises the same status and
+[Bun SSR fixture](../examples/yvee-bun/server.ts) exercises the same status and
 signal boundary in the configured browser suite. Other server runtimes can
 adapt the standard `Request` and `Response` boundary, but are not covered by
 this recipe.

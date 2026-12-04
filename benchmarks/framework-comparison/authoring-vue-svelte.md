@@ -1,6 +1,6 @@
 # Vue and Svelte behavioral comparison
 
-This compares Vue 3 and Svelte 5/SvelteKit with the Yvee reference case in `test/yvee/reference-examples.test.tsx`. Each source sketch covers a reactive counter, an ID-keyed book list, a required title form whose JSON response is runtime-validated, a denied `/books` route, and server-rendered HTML. The isolated [Vue](runtime/vue/) and [SvelteKit](runtime/svelte/) fixtures exercise equivalent observable behavior through SSR and Chromium; the sketches are not verbatim app files.
+This compares Vue 3 and Svelte 5/SvelteKit with the Yvee reference case in `examples/reference/index.tsx`. Each source sketch covers a reactive counter, an ID-keyed book list, a required title form whose JSON response is runtime-validated, a denied `/books` route, and server-rendered HTML. The isolated [Vue](runtime/vue/) and [SvelteKit](runtime/svelte/) fixtures exercise equivalent observable behavior through SSR and Chromium; the sketches are not verbatim app files.
 
 ## Evidence and setup
 

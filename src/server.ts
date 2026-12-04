@@ -5,3 +5,6 @@ export type {
   ServerOptions, ServerRequest, ServerRenderer, ServerStatusResult, ServerDataContext,
 } from "./yvee/rendering/server";
 export * from "./yvee/app/public";
+/** @experimental Declarative, managed page metadata. */
+export { Seo } from "./yvee/rendering/head";
+export type { SeoProps } from "./yvee/rendering/head";

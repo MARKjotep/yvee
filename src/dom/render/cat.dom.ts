@@ -1,10 +1,25 @@
-import { validateAttribute } from "./trust.dom";
+import { validateAttribute } from "../../core/util/attribute-validation.core";
 import { escapeHTML } from "./escape.dom";
 import { Mapper, reCamel } from "@/utils";
 import { Idm } from "./idm.dom";
 import { OZ } from "./oz.dom";
 import type { OutputBudget } from "./output-budget.dom";
 import { attr_value, attr_value_spanned } from "@/dom/attr/value.dom";
+import type { Stateful } from "@/core/state/stateful.core";
+import type { Elements } from "@/core/util/element.core";
+import type { ManagedRendererOwnerContext, RendererContentTarget } from "./route-ownership.dom";
+
+/** Private source-preserving description of one renderer binding in a plan. */
+export interface RendererBindingPlan<T = unknown> {
+  readonly source: Stateful<T>;
+  readonly callback: (this: Elements, value: T, update: import("@/core/state/stateful.core").StateUpdate) => unknown;
+  readonly phase: "update" | "loaded";
+  readonly nodeKey: string;
+  readonly setup: (id: string) => Promise<() => void>;
+  readonly setupIdentity: object;
+  /** Absent for bindings that belong to the element rather than its children. */
+  readonly contentTarget?: RendererContentTarget<T>;
+}
 
 interface DeferredAttributeValue {
   readonly __boundedAttributeValue: true;
@@ -19,11 +34,14 @@ const isDeferredAttributeValue = (value: AttributeSegment): value is DeferredAtt
 export class CATT {
   map: Mapper<string, AttributeSegment[]> = new Mapper();
   states: ((id: string) => Promise<() => void>)[] = [];
+  /** Binding metadata accompanies legacy closures until managed acquisition is wired. */
+  bindingPlans: RendererBindingPlan<any>[] = [];
   events: Mapper<string, (...arg: any) => any> = new Mapper();
   OZ: OZ;
   private internalId?: string;
   scoped = false;
   boundedAttributes = false;
+  proposedValues: ReadonlyMap<object, unknown> = new Map();
   constructor(
     public xid: string,
     public IDM = new Idm(),
@@ -33,8 +51,15 @@ export class CATT {
     this.scoped = IDM.scopedTargets;
   }
   ownerTag = "";
-  addOwner(id: string, activate: (element: import("@/$/query.$").Elements) => () => void) {
+  addOwner(id: string, activate: (element: import("@/core/util/element.core").Elements, managed?: boolean, ownerContext?: ManagedRendererOwnerContext) => () => void) {
     this.OZ.addOwner(id, activate);
+  }
+  addBinding<T>(binding: RendererBindingPlan<T>) {
+    this.bindingPlans.push(binding);
+    return this;
+  }
+  stateValue<T>(state: Stateful<T>): T {
+    return (this.proposedValues.has(state) ? this.proposedValues.get(state) : state.value) as T;
   }
   setScopedRow(id: string) {
     if (this.map.has("data-yv-row")) throw new TypeError("The data-yv-row attribute is reserved by Yvee.");

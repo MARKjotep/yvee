@@ -5,6 +5,7 @@ import type { Page } from "../pages/page";
 import { normalizePath, type YveeURL } from "../routing/path";
 import { RouteBook, errorStatus, routeMetadata, type Constructor, type Transport } from "../routing/routes";
 import type { Layout } from "./types";
+import type { SiteAnalyticsCallback } from "../analytics";
 
 const appByCore = new WeakMap<object, unknown>();
 
@@ -23,11 +24,23 @@ export class YveeAppCore<
   readonly globalGuards: Guard<TApp, Page<TData>, TData>[] = [];
   /** @internal */
   layout: Layout | undefined;
+  private analyticsCallback?: SiteAnalyticsCallback;
 
   constructor(id: string, base = "/") {
     super();
     this.id = id;
     this.routes = new RouteBook(normalizePath(base));
+  }
+
+  /** @experimental Register the page-view receiver; a later call replaces it. */
+  analytics(callback: SiteAnalyticsCallback): this {
+    this.analyticsCallback = callback;
+    return this;
+  }
+
+  /** @internal Receiver lookup used when a mount-scoped sink consumes a receipt. */
+  protected getAnalyticsCallback() {
+    return this.analyticsCallback;
   }
 
   /** Bind the public facade used in guard contexts and hydration ownership. */

@@ -25,8 +25,8 @@ function context(seed: number, index: number, action: string): string {
 
 function normalize(input: string): string {
   const raw = input.split(/[?#]/, 1)[0] || "/";
-  const compact = (`/${raw}`).replace(/\/{2,}/g, "/");
-  return compact.length > 1 ? compact.replace(/\/+$/, "") : "/";
+  const absolute = raw.startsWith("/") ? raw : `/${raw}`;
+  return absolute.length > 1 && absolute.endsWith("/") ? absolute.slice(0, -1) : absolute;
 }
 
 function referenceFind(
@@ -48,7 +48,7 @@ function referenceFind(
       const actual = candidateSegments[i]!;
       if (expected.startsWith(":")) {
         if (actual.length === 0) { matches = false; break; }
-        params[expected.slice(1)] = decodeURIComponent(actual);
+        params[expected.slice(1)] = actual;
       } else if (expected !== actual) {
         matches = false;
         break;

@@ -95,6 +95,7 @@ async function createWorkspace(name: string): Promise<string> {
   await mkdir(workspace, { recursive: true });
   for (const file of [
     "builder.ts",
+    "builder-phases.ts",
     "package.json",
     "tsconfig.json",
     "tsconfig.build.json",

@@ -4,7 +4,7 @@ import { join, relative, resolve, sep } from "node:path";
 import { Oven } from "@xyrah/oven";
 
 const root = resolve(import.meta.dir, "..");
-const sourcePath = join(root, "test/yvee-bun/public/assets/greenhouse-hero.png");
+const sourcePath = join(root, "examples/yvee-bun/public/assets/greenhouse-hero.png");
 const originalBytes = await readFile(sourcePath);
 const scratch = await mkdtemp(join(tmpdir(), "yvee-oven-asset-hashing-"));
 const publicPath = "/__oven-hash-check__/";

@@ -1,9 +1,8 @@
 import { CATT } from "./cat.dom";
-import { CTX, processCTXStateful, setNestedDOMRenderer } from "./ctx.dom";
-import { OZ, Wizard } from "./oz.dom";
+import { CTX, setNestedDOMRenderer } from "./ctx.dom";
+import { OZ } from "./oz.dom";
 import { Idm } from "./idm.dom";
 import type { maybePromise } from "@/utils";
-import { setContentRenderer } from "../../$/renderer.$";
 import { ATTR } from "../attr/attr.dom";
 import { DOM } from "./node.dom";
 import type { OutputBudget } from "./output-budget.dom";
@@ -31,12 +30,14 @@ export async function renderDomWithBudget(
   pid: Idm | string = new Idm(),
   budget?: OutputBudget,
   signal?: AbortSignal,
+  proposedValues?: ReadonlyMap<object, unknown>,
 ): Promise<RenderedDOM> {
   const { tag, attr, ctx } = await Promise.resolve(node);
 
   const idm = pid instanceof Idm ? pid : Idm.fromId(pid);
   const id = idm.nextId;
   const catt = new CATT(id, idm);
+  if (proposedValues) catt.proposedValues = proposedValues;
   const nonceAttr = ["script", "style"].includes(tag.toLowerCase()) && idm.nonce !== undefined ? { ...attr, nonce: idm.nonce } : attr;
   const attributes = new ATTR(nonceAttr);
   catt.ownerTag = tag;
@@ -55,13 +56,5 @@ export async function renderDomWithBudget(
   };
 }
 
-setNestedDOMRenderer((node, parentId, budget, signal) => renderDomWithBudget(node, parentId, budget, signal));
-
-setContentRenderer(async (value, parentId) => {
-  const { ctx, catt } = await processCTXStateful(value, parentId);
-  return {
-    html: ctx,
-    commit: () => Wizard.RPS(catt.OZ).then(() => undefined),
-  };
-});
+setNestedDOMRenderer((node, parentId, budget, signal, proposedValues) => renderDomWithBudget(node, parentId, budget, signal, proposedValues));
 

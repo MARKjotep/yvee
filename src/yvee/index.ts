@@ -8,6 +8,8 @@ export * from "./jsx-runtime";
 export { MissingPage } from "./pages/page";
 export { FailurePage } from "./pages/page";
 export type { YveeOptions, MountOptions, RenderResult, Layout } from "./app";
+/** @experimental Page-view callback event and receiver types. */
+export type { SiteAnalyticsEvent, SiteAnalyticsCallback } from "./analytics";
 export { Page } from "./pages/page";
 export type {
   PageFetchContext,
@@ -44,6 +46,10 @@ export type {
 export { isClient } from "./platform/env";
 export { HeadDefaults, applyHead } from "./rendering/head";
 export type { HeadConfig, HeadResult } from "./rendering/head";
+/** @experimental Declarative, managed page metadata. */
+export { Seo } from "./rendering/head";
+/** @experimental Props for the experimental Seo component. */
+export type { SeoProps } from "./rendering/head";
 export { toURL, normalizePath } from "./routing/path";
 export type { YveeURL } from "./routing/path";
 export type { ServerOptions, ServerRequest, ServerRenderer, ServerStatusResult, ServerDataContext } from "./rendering/server";

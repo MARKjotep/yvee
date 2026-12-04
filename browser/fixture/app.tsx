@@ -2,8 +2,9 @@ import { Yvee, Page, State, Ref } from '../../src';
 import { DOM, dom, frag } from '../../src/dom/render/node.dom';
 import { JsxProbe, KeyedList } from './jsx-runtime';
 
-export const metrics = { clicks: 0, live: 0, globalEvents: 0, pages: 0, pageEvents: 0, lateReadyReturned: 0, delayedLoaderDisposed: 0, delayedLoaderReturned: 0, hydrationReady: 0 };
+export const metrics = { clicks: 0, live: 0, readyCommits: 0, globalEvents: 0, pages: 0, pageEvents: 0, lateReadyReturned: 0, delayedLoaderDisposed: 0, delayedLoaderReturned: 0, hydrationReady: 0, appDeadlineExpired: 0, appDeadlineAborted: false };
 export const counter = State(0);
+export const preferenceTheme = State<'light' | 'dark'>('light');
 export const refTarget = new Ref<HTMLButtonElement>();
 export const refBranch = State<unknown>(<button id="ref-target" ref={refTarget}>Ref target</button>);
 export const hostile = '<img src=x onerror="globalThis.injected=true"></script>';
@@ -63,10 +64,20 @@ export function createApp(id: string | undefined = undefined, history = true, cl
         await fetch('/gate');
         metrics.delayedLoaderReturned++;
       }
+      if (typeof window !== 'undefined' && this.params.name === 'app-deadline') {
+        const requestedDeadline = Number(new URL(location.href).searchParams.get('deadline') ?? 1_500);
+        const deadline = AbortSignal.timeout(Number.isSafeInteger(requestedDeadline) && requestedDeadline > 0 ? requestedDeadline : 1_500);
+        const signal = AbortSignal.any([this.resources.signal, deadline]);
+        signal.addEventListener('abort', () => {
+          metrics.appDeadlineAborted = true;
+          if (deadline.aborted) metrics.appDeadlineExpired++;
+        }, { once: true });
+        await fetch('/deadline-gate', { signal });
+      }
       return {};
     }
     override head() {
-      const name = this.params.name ?? 'a';
+      const name = this.params.name ?? this.params.slug ?? 'a';
       if (name === 'badheadready') return { title: 'Broken head', elements: [new DOM('meta', { name: 'broken', content: 'x', on: { ready() { throw new Error('head ready failed'); } } }, [])] };
       if (name === 'badhead') return { meta: [{ name: 'temporary', content: 'remove-me' }, { onload: 'bad' }] };
       return {
@@ -80,7 +91,7 @@ export function createApp(id: string | undefined = undefined, history = true, cl
       };
     }
     override body(): unknown {
-      const name = this.params.name ?? 'a';
+      const name = this.params.name ?? this.params.slug ?? 'a';
       if (name === 'chunk-recovery' && typeof window !== 'undefined') {
         const routeEntryURL = new URL('/generated/route-a.js', window.location.href).href;
         return import(routeEntryURL).then(async routeModule => {
@@ -88,7 +99,6 @@ export function createApp(id: string | undefined = undefined, history = true, cl
           return <section><h1>{name}</h1></section>;
         });
       }
-      if (name === 'badcommit') return () => { throw new Error('commit failed'); };
       if (name === 'ssr-parser-parity') return <section id="ssr-parser-fixture">
         <p id="invalid-paragraph">
           paragraph start
@@ -125,6 +135,7 @@ export function createApp(id: string | undefined = undefined, history = true, cl
       if (name === 'styles') return <section id="style-fixture">
         <div id="style-target" class={['style-card', 'active']} style={{ backgroundColor: styleBackground, '--accent': styleAccent }} />
       </section>;
+      if (name === 'preferences') return <main id="preferences"><h1>Preferences</h1><p data-theme>{preferenceTheme}</p></main>;
       if (name === 'accessible' || name === 'accessible-next') return <section>
         <h1>{name}</h1>
         <nav aria-label='Pages'><a href='/accessible-next'>Next page</a></nav>
@@ -197,9 +208,11 @@ export function createApp(id: string | undefined = undefined, history = true, cl
         <button on={{ click() { metrics.clicks++; counter.value++; },
           async ready() {
             if (name === 'badready') throw new Error('ready failed');
+            if (name === 'badcommit') throw new Error('commit failed');
             if (name === 'slowready') { await fetch('/ready-gate'); metrics.lateReadyReturned++; }
+            if (name === 'slowreadybad') { await fetch('/ready-gate'); metrics.lateReadyReturned++; throw new Error('late ready failed'); }
             if (name === 'hydration-effects') metrics.hydrationReady++;
-            metrics.live++; return () => { metrics.live--; };
+          metrics.live++; metrics.readyCommits++; return () => { metrics.live--; };
           },
           resize() { metrics.globalEvents++; },
         }}>{counter}</button>
@@ -213,6 +226,7 @@ export function createApp(id: string | undefined = undefined, history = true, cl
     }
   }
   const app = new Yvee(id === undefined ? { history, client, base } : { id, history, client, base });
+  app.route('/articles/:slug')(FixturePage);
   app.route('/:name')(FixturePage);
   app.route('/')(FixturePage);
   return app;

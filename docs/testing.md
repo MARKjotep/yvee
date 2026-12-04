@@ -62,7 +62,7 @@ is protected.
 
 Run `bun run test:docs` from the repository root. The gate first checks that
 each supported TypeScript/TSX fence in `README.md` and `docs/**/*.md` has a
-matching fixture in `type-tests/docs-examples/`, then compiles those fixtures
+matching fixture in `test/docs-examples/`, then compiles those fixtures
 with `tsconfig.docs-examples.json`. A message about a missing mapping, changed
 fence, source-body marker, or unaccounted fixture points to a documentation /
 fixture synchronization problem; update the mapped fixture to match the

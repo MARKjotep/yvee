@@ -4,6 +4,7 @@ import type { YveeURL } from "../routing/path";
 import type { ServerOptions, ServerRenderer } from "../rendering/server";
 import type { IStateful } from "@/core/state/stateful.core";
 import type { Layout, MountOptions } from "./types";
+import { createAnalyticsSink, type CommittedRouteReceipt, type SiteAnalyticsCallback } from "../analytics";
 
 interface BrowserCore<TData extends Record<string, unknown>, TApp> {
   id: string;
@@ -31,6 +32,7 @@ export class BrowserAppSupport<TData extends Record<string, unknown>, TApp> {
     load: (url: YveeURL, signal: AbortSignal, error?: number) => Promise<import("../client/load-page").PageLoad>,
     private readonly options: { base: string; history: boolean; hasGeneratedId: boolean },
     hooks: BrowserHooks,
+    private readonly getAnalyticsCallback: () => SiteAnalyticsCallback | undefined = () => undefined,
   ) {
     this.client = new YveeClient({
       id: core.id,
@@ -46,7 +48,13 @@ export class BrowserAppSupport<TData extends Record<string, unknown>, TApp> {
       onError: (error, url) => hooks.onError?.(error, url),
       onMount: () => hooks.onMount?.(),
       onUnmount: () => hooks.onUnmount(),
+      createAnalyticsSink: () => this.createAnalyticsSink(),
     });
+  }
+
+  /** @internal Create an independent analytics consumer for each mount. */
+  createAnalyticsSink(): (receipt: CommittedRouteReceipt) => void {
+    return createAnalyticsSink(this.getAnalyticsCallback);
   }
 
   render(

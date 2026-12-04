@@ -250,10 +250,10 @@ contracts:
 | Storage schema and migrations | Existing `local` and `session` BrowserStore instances add `versioned()` keys with sequential migrations and runtime validation. `watch()` exposes native storage events independently of state. Core IndexedDB is exported through the package. | Migration failures preserve old keys. Unit tests cover transactions, upgrades, rollback, migration validation and watcher cleanup. Browser cases cover temporary IndexedDB drafts and real cross-tab notifications/session separation. Temporary IndexedDB data needs explicit expiry/deletion. |
 | Derived state | `await Derived(inputs, compute, options)` installs explicit fixed dependencies and returns a TypeScript read-only value compatible with bindings and chained derivations. | Tests cover batched final values, equality suppression, chains, calculation errors and disposal. Calculations are synchronous; async work uses `StateEffect`. No implicit dependency tracking is introduced. |
 | Accessibility audit | Axe checks an accessible SSR/hydrated route and its navigation destination for accessible names, landmarks, contrast and other enabled rules. Keyboard checks traverse the route's controls and verify navigation focus. | Runs in Chromium, Firefox and WebKit. This is a representative framework fixture audit; application pages, custom widgets and assistive-technology behavior still need application-specific audits. |
-| Authentication example | `examples/auth.tsx` composes `requireGuard` with request-owned public identity and a login fallback. | Concurrent SSR tests cover anonymous and two distinct signed-in users. The server adapter owns session verification and API authorization; no token/session format is prescribed. |
+| Authentication example | `examples/auth/index.tsx` composes `requireGuard` with request-owned public identity and a login fallback. | Concurrent SSR tests cover anonymous and two distinct signed-in users. The server adapter owns session verification and API authorization; no token/session format is prescribed. |
 
 Tests are grouped under `test/core`, `test/dom`, `test/network`, `test/storage`
-and `test/yvee`; the runnable demo remains in `test/yvee-bun`. IndexedDB tests
+and `test/yvee`; the runnable demo remains in `examples/yvee-bun`. IndexedDB tests
 moved out of source to `test/storage/indexeddb.test.ts` and are now included by
 `bun test`. `fake-indexeddb` and `@axe-core/playwright` are development-only
 dependencies. Browser suites remain in `browser/`.

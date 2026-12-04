@@ -36,7 +36,7 @@ app.register(UserPage);
 await app.render({ id: "app-root" });
 ```
 
-Named segments such as `:id` are decoded into `this.params.id`. A page also has
+Named segments such as `:id` capture the raw pathname text into `this.params.id`. A page also has
 `url`, `path`, `data`, `status`, `error` and its own `resources` disposal scope.
 `fetch(context)` receives the parsed URL, string params, request data, an abort
 signal and the page's `resources`.
@@ -47,18 +47,25 @@ programmatic registration.
 
 ### Route patterns and matching
 
-Route paths are normalized when registered and when matched: they get a leading
-slash, repeated slashes collapse to one, and trailing slashes are removed
-(except for `/`). A query or hash is discarded before path matching. The same
-normalization applies to the app base path.
+Route declarations are validated before registration normalization. They get a
+leading slash, repeated slashes collapse to one, and one trailing slash is
+removed (except for `/`). Declarations cannot contain query or hash delimiters,
+whitespace, controls or backslashes. A query or hash on a request is discarded
+before path matching. The app base path keeps its separate normalization rules.
 
-A segment written as `:name` captures one non-empty path segment. Names must
-start with a letter or underscore, continue with letters, digits or underscores,
-and be unique within the pattern. Captured values are percent-decoded strings.
-Other segments are literal text; in particular, `*` is a literal asterisk, not
-a wildcard. Patterns match the whole normalized path, with the final slash
-optional. There are no optional parameters, catch-all segments or automatic
-specificity sorting.
+A segment written as `:name` captures one non-empty path segment. Names may
+contain ASCII letters, digits and underscores, including a leading digit, and
+must be unique within the pattern. Captured values are raw pathname text: for
+example, `%2F` and malformed `%` escapes remain unchanged. Decode values once
+at an application boundary if decoded data is needed, and handle malformed
+input there. Other segments are exact literal text; `*` is a literal asterisk,
+not a wildcard. Static Unicode declarations must use the percent-encoded
+spelling present in `URL.pathname`. Matching is case-sensitive and checks the
+whole pathname. It removes at most one trailing slash before matching, then
+allows one more: non-root routes accept zero, one or two trailing slashes;
+root accepts `/`, `//` and `///`, while `////` misses. Internal repeated
+slashes are preserved during matching. There are no optional parameters,
+catch-all segments or automatic specificity sorting.
 
 Matching checks routes in registration order and returns the first matching
 route for the requested transport (`page` by default, or `socket`). A parameter
@@ -80,7 +87,7 @@ region settings.
 ### Async route loading and readiness
 
 Guards decide whether to enter a route before `Page.fetch` runs. The fetch
-callback receives the target URL, decoded string params, page data, a
+callback receives the target URL, raw string params, page data, a
 page-lifetime `AbortSignal`, and its disposal resources. It settles before the
 new body/head is committed. Yvee stages route stylesheets and waits for them
 before swapping the page head; a newer navigation cancels the older route work
@@ -490,8 +497,11 @@ const accountUrl = accountRoute.to({ account_id: 42 });
 `defineRoute`, `RouteParamNames`, `RouteParams` and `DefinedRoute` are
 **experimental** and outside the stable API inventory. The builder checks required parameter names
 and accepts `string | number` values at compile time, then URL-encodes them
-using `interpolate`'s behavior. Route parameters remain strings at runtime;
-the builder does not check that a route is registered or validate page data
+using `interpolate`'s behavior. `interpolate` encodes each supplied value once.
+`YveeURL.path` and `toURL()` preserve the parsed `URL.pathname`, including
+percent escapes and repeated slashes; `normalizePath()` remains for app-base
+and presentation uses and must not be used to derive a route match key. Route
+parameters remain raw strings at runtime; the builder does not check that a route is registered or validate page data
 schemas. Append query strings and fragments in the caller, for example
 `accountRoute.to({ account_id: 42 }) + "?tab=details#activity"`.
 

@@ -15,12 +15,13 @@ import type { Guard } from "../guards";
 import { loadPage, type PageLoad } from "../client/load-page";
 import { FailurePage, type Page } from "../pages/page";
 import type { YveeURL } from "../routing/path";
-import { toURL } from "../routing/path";
+import { fromURLParts, toURL } from "../routing/path";
 import type { Constructor, RouteBook } from "../routing/routes";
 import type { maybePromise } from "@/utils";
 import { renderJSONScript, renderJSONScriptBounded } from "@/dom/render/trust.dom";
 import { escapeHTML } from "@/dom/render/escape.dom";
 import { writeEscapedHTML } from "@/dom/render/escape.dom";
+import { resolveHeadSeo } from "./head/seo";
 
 export interface ServerRequest<TData> {
   /** URL used to select the page for this render. */
@@ -255,6 +256,7 @@ function renderBootstrap(data: unknown, nonce: string | undefined, fallback: unk
 }
 
 async function renderHead(head: HeadConfig, owner: string, nonce?: string, budget?: OutputBudget, signal?: AbortSignal): Promise<string[]> {
+  head = await resolveHeadSeo(head);
   head = resolveHeadAssets(head);
   const parts: string[] = [];
 
@@ -335,5 +337,5 @@ function asArray(value: string | string[] | undefined) {
 
 function toYveeURL(value: string | URL | YveeURL): YveeURL {
   if (typeof value === "string" || value instanceof URL) return toURL(value);
-  return toURL(`${value.path}${value.search}${value.hash}`);
+  return fromURLParts(value.path, value.search, value.hash);
 }

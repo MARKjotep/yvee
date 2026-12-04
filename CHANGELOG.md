@@ -12,13 +12,16 @@ announce a publication.
 
 ### Compatibility
 
-- Starting with 0.2.0, the 257 documented package exports are stable. Future
+- Starting with 0.2.0, the documented Yvee exports retained after the companion
+  package extraction are stable. Future
   0.x releases must remain backward-compatible; intentional breaking changes
   and stable API removals are reserved for 1.0.0 or a later major release.
   See the [versioning and migration policy](docs/build-and-migration.md#compatibility-and-migration).
 
 ### Changed
 
+- The browser query and element wrapper moved to the independently
+  published `@yvee/qt` package. [Migration guide](docs/build-and-migration.md#browser-query-package).
 - The build toolchain now uses the published `@xyrah/oven` ^0.0.5 dev
   dependency instead of the previous linked local build (0.0.1). Oven remains a
   dev-only dependency; no runtime dependency was added.
@@ -47,7 +50,7 @@ announce a publication.
   safe requests, plus redacted diagnostics in JSON and form request helpers.
   Defaults remain unchanged.
 
-These additions are outside the initial 257-name stable API inventory and are
+These additions are outside the stable Yvee API inventory and are
 marked experimental in the API reference. Their contracts may change before
 1.0.0.
 

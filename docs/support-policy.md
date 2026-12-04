@@ -69,8 +69,8 @@ package/version or target and are not supported claims for this release. See
 ## Feature evidence map
 
 These rows identify tested package paths and behaviors; they do not expand the
-API inventory. From v0.2.0, the 257 names in the initial owner-approved package
-export inventory are stable. `ErrorBoundary`, `ErrorBoundaryProps`,
+API inventory. From v0.2.0, the documented Yvee names retained after the
+[Qt extraction](build-and-migration.md#browser-query-package) are stable. `ErrorBoundary`, `ErrorBoundaryProps`,
 `preloadRegion`, and `PreloadRegionOptions` are later experimental additions.
 The opt-in `RequestRetry` exponential-backoff
 fields and safe request diagnostic options are experimental and add no export
@@ -88,7 +88,7 @@ inclusion in the stable inventory or a visible experimental label. See the [API 
 
 ## Representative application bundle measurements
 
-The following numbers come from the Yvee `test/yvee-bun` representative demo
+The following numbers come from the Yvee `examples/yvee-bun` representative demo
 in the source checkout, measured with Bun `1.4.5` using a minified browser ESM
 split build and Bun's output metadata. The repository manifest identifies this
 checkout as `yvee@0.1.7`; these are application-graph measurements, not the
@@ -164,8 +164,8 @@ be feature-detected or injected by consumers as appropriate.
 
 ## 0.2.0 package and API compatibility
 
-The owner-approved v0.2.0 baseline covers 257 unique names across the package
-export map, including the root, browser, server and JSX runtime entries. These
+The v0.2.0 stability baseline covers documented Yvee names across the root,
+browser, server and JSX runtime entries. These
 names and their documented signatures, types and behavior are stable from
 0.2.0. Later exports such as `ErrorBoundary`, `ErrorBoundaryProps`,
 `preloadRegion`, and `PreloadRegionOptions` are explicitly experimental.

@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { dom, renderDom } from "../../src/dom/dom.dom";
 import { State } from "../../src/core/state/stateful.core";
-import { Elem } from "../../src/$/element/element.$";
 
 class NativeTestElement extends EventTarget {
   isConnected = true;
@@ -97,19 +96,6 @@ describe("native attribute grammar", () => {
     await title.flush();
     expect(element.attributes.get("title")).toBe("");
     rendered.oz.reset([rendered.id!]);
-  });
-
-  it("keeps attr.set attribute-oriented and supports explicit removal", () => {
-    const element = new NativeTestElement("attributes");
-    new Elem(element as any).attr.set({ disabled: true, title: true, "aria-hidden": false });
-
-    expect(element.attributes.get("disabled")).toBe("");
-    expect(element.attributes.get("title")).toBe("true");
-    expect(element.attributes.get("aria-hidden")).toBe("false");
-    new Elem(element as any).attr.set({ disabled: false });
-    expect(element.hasAttribute("disabled")).toBe(false);
-    new Elem(element as any).attr.del("title");
-    expect(element.hasAttribute("title")).toBe(false);
   });
 
   it("updates boolean state attributes by adding and removing the native attribute", async () => {

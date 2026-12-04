@@ -1,6 +1,6 @@
 # React, Preact and Solid authoring comparison
 
-This compares the same small application behaviors covered by Yvee's [composed reference example](../../test/yvee/reference-examples.test.tsx): a counter, a keyed book list, a validated form, a guarded `/books` route, and an HTML server render. The fenced snippets explain the APIs and are not verbatim app files; the isolated [React](runtime/react/), [Preact](runtime/preact/) and [Solid](runtime/solid/) apps exercise equivalent observable behavior in SSR and Chromium. This is an authoring comparison, not a performance study.
+This compares the same small application behaviors covered by Yvee's [composed reference example](../../examples/reference/index.tsx): a counter, a keyed book list, a validated form, a guarded `/books` route, and an HTML server render. The fenced snippets explain the APIs and are not verbatim app files; the isolated [React](runtime/react/), [Preact](runtime/preact/) and [Solid](runtime/solid/) apps exercise equivalent observable behavior in SSR and Chromium. This is an authoring comparison, not a performance study.
 
 ## Scope and local package evidence
 
@@ -205,4 +205,4 @@ The shared observed output is a button labeled `Clicks: 0` initially, the initia
 - React: [`useState`](https://react.dev/reference/react/useState), [rendering lists and keys](https://react.dev/learn/rendering-lists), [React DOM form](https://react.dev/reference/react-dom/components/form), [React Router `Navigate`](https://reactrouter.com/api/components/Navigate), [React DOM `renderToString`](https://react.dev/reference/react-dom/server/renderToString).
 - Preact: [Hooks and `useState`](https://preactjs.com/guide/v11/hooks/), [TypeScript/JSX setup](https://preactjs.com/guide/v11/typescript/), [preact-iso routing and location navigation](https://preactjs.com/guide/v11/preact-iso/), [server-side rendering](https://preactjs.com/guide/v11/server-side-rendering/).
 - Solid: [`createSignal`](https://docs.solidjs.com/reference/solid-js/reactivity/create-signal/), [list rendering](https://docs.solidjs.com/concepts/control-flow/list-rendering), [Router 2 `createRouter`](https://docs.solidjs.com/reference/solid-router/router-factory/), [navigation primitives](https://docs.solidjs.com/reference/solid-router/navigation/), [`renderToString`](https://docs.solidjs.com/reference/solid-web/rendering-ssr/render-to-string/).
-- Local baseline and versions: [Yvee reference test](../../test/yvee/reference-examples.test.tsx), [`package.json`](../../package.json), [`bun.lock`](../../bun.lock).
+- Local baseline and versions: [Yvee reference test](../../examples/reference/index.tsx), [`package.json`](../../package.json), [`bun.lock`](../../bun.lock).

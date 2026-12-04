@@ -28,7 +28,7 @@ function run(command: string, args: string[], cwd: string, env?: NodeJS.ProcessE
 
 try {
   await Promise.all([mkdir(build), mkdir(packDir), mkdir(consumer), mkdir(cache)]);
-  for (const path of ["package.json", "builder.ts", "tsconfig.json", "tsconfig.build.json", "src", "README.md", "LICENSE", ".npmignore"]) {
+  for (const path of ["package.json", "builder.ts", "builder-phases.ts", "tsconfig.json", "tsconfig.build.json", "src", "README.md", "LICENSE", ".npmignore"]) {
     await cp(join(root, path), join(build, path), { recursive: true });
   }
   await symlink(join(root, "node_modules"), join(build, "node_modules"), "dir");

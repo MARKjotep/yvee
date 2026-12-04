@@ -15,7 +15,7 @@ export default defineConfig({
     url: `http://127.0.0.1:${fixturePort}/health`,
     reuseExistingServer: false,
   }, {
-    command: `YVEE_BUN_PORT=${bunDemoPort} bun run test/yvee-bun/server.ts`,
+    command: `YVEE_BUN_PORT=${bunDemoPort} bun run examples/yvee-bun/server.ts`,
     url: `http://127.0.0.1:${bunDemoPort}/`,
     reuseExistingServer: false,
   }],

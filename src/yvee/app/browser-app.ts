@@ -58,6 +58,7 @@ export class BrowserYvee<
         },
         onUnmount: () => this.resources.dispose(),
       },
+      () => this.getAnalyticsCallback(),
     );
     this.history = {
       navigate: (path, state) => this.browser.client.navigate(path, state),

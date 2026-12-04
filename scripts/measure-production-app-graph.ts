@@ -1,10 +1,16 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { gzipSync } from "node:zlib";
 
 const root = resolve(import.meta.dir, "..");
-const appRoot = join(root, "test/yvee-bun");
+const requestedFixtureRoot = Bun.argv[2] ?? "examples/yvee-bun";
+if (requestedFixtureRoot.startsWith("/") || requestedFixtureRoot.split(/[\\/]/).includes("..")) {
+  throw new Error("Demo fixture root must be a repository-relative path without parent traversal");
+}
+const fixtureRoot = normalized(requestedFixtureRoot);
+const appRoot = resolve(root, fixtureRoot);
 const scratch = await mkdtemp(join(tmpdir(), "yvee-production-app-graph-"));
 
 type Import = { path: string; kind: string; external?: boolean };
@@ -48,7 +54,53 @@ function packageName(path: string) {
   return match?.[1];
 }
 
+async function sourceFiles(directory: string, prefix = ""): Promise<string[]> {
+  const entries = await readdir(join(directory, prefix), { withFileTypes: true });
+  const files: string[] = [];
+  for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+    const path = prefix ? `${prefix}/${entry.name}` : entry.name;
+    if (entry.isDirectory()) files.push(...await sourceFiles(directory, path));
+    else if (entry.isFile()) files.push(path);
+  }
+  return files;
+}
+
+async function contentIdentity(directory: string, paths: string[]) {
+  const hash = createHash("sha256");
+  for (const path of [...paths].sort()) {
+    hash.update(path.replaceAll("\\", "/"));
+    hash.update("\0");
+    hash.update(await readFile(join(directory, path)));
+    hash.update("\0");
+  }
+  return hash.digest("hex");
+}
+
 try {
+  const requiredFixtureFiles = [
+    "index.tsx",
+    ...routes.flatMap((route) => [route.source, ...route.views, ...route.css.map((file) => `styles/${file}`)]),
+    "styles/shared.css",
+  ];
+  for (const file of requiredFixtureFiles) {
+    try {
+      await readFile(join(appRoot, file));
+    } catch {
+      throw new Error(`Demo fixture ${fixtureRoot} is missing required workload file ${file}`);
+    }
+  }
+  // Hash the fixture's authored workload sources. Generated public assets, documentation,
+  // and the server entry are outside this browser graph measurement.
+  const workloadFiles = (await sourceFiles(appRoot)).filter((file) =>
+    !file.startsWith("public/") && file !== "README.md" && file !== "server.ts" &&
+    /\.(?:tsx?|mts|cts|css)$/.test(file),
+  );
+  const workloadHash = createHash("sha256");
+  workloadHash.update(await contentIdentity(appRoot, workloadFiles));
+  workloadHash.update(JSON.stringify(routes));
+  const fixtureIdentity = `sha256:${workloadHash.digest("hex")}`;
+  const frameworkFiles = (await sourceFiles(join(root, "src"))).map((file) => `src/${file}`);
+  const frameworkSourceIdentity = `sha256:${await contentIdentity(root, frameworkFiles)}`;
   const outdir = join(scratch, "dist");
   const result = await Bun.build({
     entrypoints: [join(appRoot, "index.tsx")],
@@ -72,8 +124,9 @@ try {
   const graph = result.metafile as Metafile;
   const outputEntries = Object.entries(graph.outputs).map(([path, meta]) => [resolve(outdir, path), meta] as const);
   const byPath = new Map(outputEntries);
-  const entry = outputEntries.find(([, meta]) => meta.entryPoint && normalized(meta.entryPoint).endsWith("test/yvee-bun/index.tsx"));
-  if (!entry) throw new Error("Production app graph did not emit an entry output for test/yvee-bun/index.tsx");
+  const expectedEntry = `${fixtureRoot}/index.tsx`;
+  const entry = outputEntries.find(([, meta]) => meta.entryPoint && normalized(meta.entryPoint).endsWith(expectedEntry));
+  if (!entry) throw new Error(`Production app graph did not emit an entry output for ${expectedEntry}`);
 
   const reachable = new Map<string, Set<string>>();
   const visit = (start: string, includeDynamicImports = false) => {
@@ -171,7 +224,11 @@ try {
   const report = {
     schemaVersion: 1,
     generatedBy: `Bun ${Bun.version}`,
-    fixture: "test/yvee-bun/index.tsx (representative Yvee Bun demo; production minified browser split build)",
+    fixture: `${fixtureRoot}/index.tsx (production minified browser split build)`,
+    fixtureIdentity,
+    fixturePath: fixtureRoot,
+    workloadFiles,
+    frameworkSourceIdentity,
     methodology: {
       build: "Bun.build, browser ESM, splitting/minify enabled, metafile enabled, scratch output removed after report generation",
       bootstrap: "Entry plus statically reachable JS and any emitted assets; route JS is associated through dynamic-import output attribution to route/view source inputs.",

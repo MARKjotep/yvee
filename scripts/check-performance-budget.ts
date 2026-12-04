@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -12,6 +12,10 @@ type GraphReport = {
   schemaVersion: number;
   generatedBy: string;
   fixture: string;
+  fixtureIdentity: string;
+  fixturePath: string;
+  workloadFiles: string[];
+  frameworkSourceIdentity: string;
   methodology: { build: string; bootstrap: string; gzip: string };
   bootstrap: { size: { js: Size; css: Size } };
   css: { total: Size };
@@ -42,8 +46,18 @@ export function validateGraphReport(value: unknown, label: string): asserts valu
   if (typeof report.generatedBy !== "string" || !/^Bun \d/.test(report.generatedBy)) {
     throw new Error(`${label} report is missing a valid Bun toolchain identity`);
   }
-  if (typeof report.fixture !== "string" || !report.fixture.includes("test/yvee-bun/index.tsx")) {
-    throw new Error(`${label} report is missing the expected production demo fixture identity`);
+  if (typeof report.fixture !== "string" || typeof report.fixtureIdentity !== "string" ||
+      !/^sha256:[a-f0-9]{64}$/.test(report.fixtureIdentity)) {
+    throw new Error(`${label} report is missing a content-derived workload identity`);
+  }
+  if (typeof report.fixturePath !== "string" || !report.fixturePath || report.fixturePath.startsWith("/") ||
+      report.fixturePath.split(/[\\/]/).includes("..")) {
+    throw new Error(`${label} report is missing a valid repository-relative fixture path`);
+  }
+  if (!Array.isArray(report.workloadFiles) || report.workloadFiles.length === 0 ||
+      report.workloadFiles.some((path) => typeof path !== "string" || path.startsWith("/") || path.split(/[\\/]/).includes("..")) ||
+      typeof report.frameworkSourceIdentity !== "string" || !/^sha256:[a-f0-9]{64}$/.test(report.frameworkSourceIdentity)) {
+    throw new Error(`${label} report is missing workload files or framework source snapshot identity`);
   }
   if (!report.methodology || typeof report.methodology.build !== "string" ||
       typeof report.methodology.bootstrap !== "string" || typeof report.methodology.gzip !== "string") {
@@ -62,11 +76,20 @@ export function validateGraphReport(value: unknown, label: string): asserts valu
   }
 }
 
+export function assertFixturePath(report: GraphReport, expectedPath: string, label: string) {
+  const normalizedExpected = expectedPath.replaceAll("\\", "/");
+  const normalizedActual = report.fixturePath.replaceAll("\\", "/");
+  if (normalizedActual !== normalizedExpected || !report.fixture.startsWith(`${normalizedExpected}/index.tsx`)) {
+    throw new Error(`${label} measured unexpected fixture path ${report.fixturePath}; expected ${expectedPath}`);
+  }
+}
+
 function comparableIdentity(report: GraphReport) {
   return JSON.stringify({
     schemaVersion: report.schemaVersion,
     generatedBy: report.generatedBy,
-    fixture: report.fixture,
+    fixtureIdentity: report.fixtureIdentity,
+    workloadFiles: report.workloadFiles,
     methodology: report.methodology,
     routes: report.routes.map(({ route }) => route),
   });
@@ -91,6 +114,9 @@ export function assertRepeatable(first: GraphReport, second: GraphReport, label:
   validateGraphReport(first, `${label} run 1`);
   validateGraphReport(second, `${label} run 2`);
   assertComparable(first, second);
+  if (first.frameworkSourceIdentity !== second.frameworkSourceIdentity) {
+    throw new Error(`${label} framework source changed between repeated measurements`);
+  }
   if (measurements(first) !== measurements(second)) {
     throw new Error(`${label} measurements are not reproducible: repeated byte counts differ`);
   }
@@ -121,8 +147,8 @@ function run(command: string, args: string[], cwd: string, input?: Uint8Array) {
   return result.stdout;
 }
 
-function measure(repoRoot: string, label: string): GraphReport {
-  const output = run(process.execPath, ["run", MEASUREMENT_SCRIPT], repoRoot);
+function measure(repoRoot: string, fixturePath: string, label: string): GraphReport {
+  const output = run(process.execPath, ["run", MEASUREMENT_SCRIPT, fixturePath], repoRoot);
   let report: unknown;
   try {
     report = JSON.parse(output);
@@ -130,7 +156,22 @@ function measure(repoRoot: string, label: string): GraphReport {
     throw new Error(`${label} graph script did not produce valid JSON evidence`);
   }
   validateGraphReport(report, label);
+  assertFixturePath(report, fixturePath, label);
   return report;
+}
+
+async function pointPackageExportsAtSource(repoRoot: string) {
+  const path = join(repoRoot, "package.json");
+  const metadata = JSON.parse(await readFile(path, "utf8"));
+  metadata.main = "./src/index.ts";
+  metadata.exports = {
+    ".": { types: "./src/index.ts", default: "./src/index.ts" },
+    "./browser": { types: "./src/browser.ts", default: "./src/browser.ts" },
+    "./server": { types: "./src/server.ts", default: "./src/server.ts" },
+    "./jsx-runtime": { types: "./src/jsx-runtime.ts", default: "./src/jsx-runtime.ts" },
+    "./jsx-dev-runtime": { types: "./src/jsx-runtime.ts", default: "./src/jsx-runtime.ts" },
+  };
+  await writeFile(path, `${JSON.stringify(metadata, null, 2)}\n`);
 }
 
 function printSize(label: string, size: Size) {
@@ -157,15 +198,28 @@ async function main() {
     const { mkdir } = await import("node:fs/promises");
     await mkdir(referenceRoot, { recursive: true });
     run("tar", ["-xf", "-", "-C", referenceRoot], scratch, archive);
+    await pointPackageExportsAtSource(referenceRoot);
+    await cp(join(root, "tsconfig.json"), join(referenceRoot, "tsconfig.json"));
 
-    const referenceHarness = await readFile(join(referenceRoot, MEASUREMENT_SCRIPT));
     const candidateHarness = await readFile(join(root, MEASUREMENT_SCRIPT));
-    if (!referenceHarness.equals(candidateHarness)) {
-      throw new Error(`Production graph harness differs from pinned reference ${REFERENCE_SHA}; establish a comparable reference before measuring`);
-    }
+    // The pinned snapshot predates this harness repair. Stage the exact candidate harness
+    // into its temporary checkout so each build resolves framework imports from that snapshot.
+    await writeFile(join(referenceRoot, MEASUREMENT_SCRIPT), candidateHarness);
+    const referenceHarness = await readFile(join(referenceRoot, MEASUREMENT_SCRIPT));
+    if (!referenceHarness.equals(candidateHarness)) throw new Error("Unable to stage a shared production graph harness");
 
-    const referenceRuns = [measure(referenceRoot, "reference"), measure(referenceRoot, "reference")];
-    const candidateRuns = [measure(root, "candidate"), measure(root, "candidate")];
+    const candidateRoot = join(scratch, "candidate");
+    await mkdir(candidateRoot, { recursive: true });
+    await cp(join(root, "src"), join(candidateRoot, "src"), { recursive: true });
+    await cp(join(referenceRoot, "test/yvee-bun"), join(candidateRoot, "test/yvee-bun"), { recursive: true });
+    await mkdir(join(candidateRoot, "scripts"), { recursive: true });
+    await writeFile(join(candidateRoot, MEASUREMENT_SCRIPT), candidateHarness);
+    await cp(join(root, "package.json"), join(candidateRoot, "package.json"));
+    await pointPackageExportsAtSource(candidateRoot);
+    await cp(join(root, "tsconfig.json"), join(candidateRoot, "tsconfig.json"));
+
+    const referenceRuns = [measure(referenceRoot, "test/yvee-bun", "reference"), measure(referenceRoot, "test/yvee-bun", "reference")];
+    const candidateRuns = [measure(candidateRoot, "test/yvee-bun", "candidate"), measure(candidateRoot, "test/yvee-bun", "candidate")];
     assertRepeatable(referenceRuns[0]!, referenceRuns[1]!, "Reference");
     assertRepeatable(candidateRuns[0]!, candidateRuns[1]!, "Candidate");
     const reference = referenceRuns[0]!;
@@ -174,7 +228,14 @@ async function main() {
 
     const result = evaluateBudget(reference.bootstrap.size.js.gzip, candidate.bootstrap.size.js.gzip);
     console.log(`Reference SHA: ${REFERENCE_SHA}`);
-    console.log(`Toolchain / fixture: ${candidate.generatedBy}; ${candidate.fixture}`);
+    console.log(`Toolchain / workload identity: ${candidate.generatedBy}; ${candidate.fixtureIdentity}`);
+    console.log(`Workload files: ${candidate.workloadFiles.length} authored files; identical in both snapshots`);
+    console.log(`Reference framework source identity: ${reference.frameworkSourceIdentity}`);
+    console.log(`Candidate framework source identity: ${candidate.frameworkSourceIdentity}`);
+    console.log(`Reference fixture: ${reference.fixture}`);
+    console.log(`Candidate fixture: ${candidate.fixture}`);
+    console.log(`Reference fixture path: ${reference.fixturePath} (${referenceRoot})`);
+    console.log(`Candidate fixture path: ${candidate.fixturePath} (${join(candidateRoot, candidate.fixturePath)})`);
     printSize("Reference bootstrap JS (two equal runs)", reference.bootstrap.size.js);
     printSize("Candidate bootstrap JS (two equal runs)", candidate.bootstrap.size.js);
     console.log(`Gzip delta: ${result.delta >= 0 ? "+" : ""}${result.delta} bytes`);

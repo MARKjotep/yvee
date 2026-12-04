@@ -6,8 +6,8 @@ are compile-time contracts unless a runtime validator is explicitly described.
 Public signatures are authoritative; internal source paths are not stable
 subpath imports.
 
-**0.2.0 compatibility:** The 257 names in the initial v0.2.0 API inventory
-are stable from this release, including their documented signatures, types and
+**0.2.0 compatibility:** The documented Yvee exports retained in the
+v0.2.0 API inventory are stable from this release, including their signatures, types and
 behavior. Later experimental additions remain explicitly labeled and do not
 receive that stability promise. This is a stricter-than-usual
 compatibility promise for a pre-1.0 package: future 0.x releases must not make
@@ -30,11 +30,8 @@ receive abort signals, but cancellation is cooperative: application transports
 must honor the signal. Request helpers accept a custom fetch implementation
 when an application needs to compose transport behavior.
 
-For rendering, use TSX/`DOM`, documented attributes and events, custom element
-types, or the public element helpers. `setContentRenderer()` is a module-level
-override used by the `$` helpers, not an app-scoped plugin slot; its returned
-cleanup function clears only the renderer it installed. Treat this shared
-configuration as one owner per package instance and avoid competing installations.
+For rendering, use TSX/`DOM`, documented attributes and events, or custom
+element types. Use the browser's DOM APIs for direct element access.
 The renderer's internal scheduler, binding tables and ownership maps are not
 extension contracts.
 
@@ -310,21 +307,16 @@ from `yvee/browser` and `yvee/server` are described in the root tables above.
 | `DVal<T>` | Reactive or direct DOM value contract used by attributes and children. |
 | `renderDom(value, idm?)` | Converts a DOM tree into markup plus deferred browser binding instructions. |
 | `RenderedDOM` / `renderedDom` | Markup, binding instructions and optional root ID returned from rendering. Lowercase alias is retained for compatibility. |
-| `$<Element>(selector, parent?)` | Queries one element and wraps it in `Elem`; returns undefined when no match or when no document exists. It also wraps an existing element directly. |
-| `Elem<Element>` | Chainable browser element wrapper for class, event, content, query, animation and attribute/property operations. Its `.value` getter and setter access the live DOM property; JSX and reactive `value` attributes update the HTML attribute/default instead. `insert().sanitizedHTML(source, callback)` inserts a sanitizer-produced `DocumentFragment` directly; the application owns the sanitizer and policy. `insert().unsafeHTML()` inserts trusted raw markup, and deprecated `insert().HTML()` is its compatibility alias. Raw property APIs also require trusted input. |
 | `Elements` / `TagNames` | Union types of supported HTML/SVG element instances and tag names. |
-| `_$` / `$_` | Optional and required `Elem` wrapper aliases. |
 | `Toggled(condition, value, otherwise?)` | Returns one of two values according to a boolean condition. |
-| `setContentRenderer(renderer)` | Installs an application content renderer for `$` helpers and returns a conditional reset function. |
-| `renderContent(value, parentId?)` | Renders through the configured content renderer or escapes a value as text by default. |
-| `ContentRenderer` / `RenderedContent` | Renderer callback and its HTML plus optional async commit operation. |
 | `CSSStyle` | Style-object type accepted by element helpers. |
 | `ElementAttributes` | Mapping from HTML/SVG tag names to their typed attribute interfaces. |
 | `getElementById(id)` | Typed `document.getElementById` helper returning an `Elements` value. |
 | `IDNotConnected()` | Reports ids referenced by the page that are not currently connected (used by element helpers). |
 
-The root entry also re-exports typed HTML/SVG attributes, DOM event types, style
-values and the `$` query/class/attribute/event/animation helpers.
+The root entry also re-exports typed HTML/SVG attributes, DOM event types and
+style values. The query and element wrapper APIs live in
+[`@yvee/qt`](../packages/qt/README.md).
 
 The individual intrinsic attribute interfaces are also exported. Each is the
 typed attribute shape for the corresponding HTML element; common fields are
@@ -408,8 +400,8 @@ Storage's staged and immediate operations have distinct behavior and both remain
 supported. Low-level exports are retained for compatibility; new application
 code should use the documented entry points and avoid depending on private maps.
 
-The owner-approved v0.2.0 stability policy covers the 257 names in the initial
-package export inventory. `ErrorBoundary`, `ErrorBoundaryProps`,
+The v0.2.0 stability policy covers the Yvee names retained in the documented
+package export inventory after the [Qt extraction](build-and-migration.md#browser-query-package). `ErrorBoundary`, `ErrorBoundaryProps`,
 `preloadRegion`, `PreloadRegionOptions`, `defineRoute`, `RouteParamNames`,
 `RouteParams`, and `DefinedRoute` are later experimental additions.
 The opt-in `RequestRetry` backoff fields and safe

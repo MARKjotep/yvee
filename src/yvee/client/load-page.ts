@@ -1,7 +1,7 @@
 import { checkGuards, checkRegionGuards, guardsFor, type Guard } from "../guards";
 import { combineHead, normalizeHeadValue, type HeadConfig, type HeadResult } from "../rendering/head/config";
 import { bindHydrationPass, FailurePage, MissingPage, type Page } from "../pages/page";
-import type { YveeURL } from "../routing/path";
+import { normalizePath, type YveeURL } from "../routing/path";
 import { RouteBook, type Constructor } from "../routing/routes";
 import { clearRegionCache, regionCache, regionHead, regionModule, resolveRegionId } from "./regions";
 
@@ -15,6 +15,8 @@ export type PageLoad =
       regionHead?: HeadConfig;
       /** Route-level head before the region contribution, for later recombination. */
       baseHead?: HeadConfig;
+      /** Matched, normalized registered route pattern for eligible page views. */
+      route?: string;
       url: YveeURL;
       page?: Page;
       failure?: unknown;
@@ -64,7 +66,17 @@ export async function loadPage<TData extends Record<string, unknown>, TApp>({
 
     const loaded = await renderPage(page, url, app, signal);
     if ("decision" in loaded) { disposePage(page); return loaded.decision; }
-    return { ...loaded, url, dispose: pageDispose(page) };
+    return {
+      ...loaded,
+      url,
+      ...(
+        status === undefined && match && loaded.status < 400 &&
+          !(page instanceof FailurePage) && !(page instanceof MissingPage) && !("failure" in loaded)
+      ? { route: routes.patternFor(match.entry) }
+          : {}
+      ),
+      dispose: pageDispose(page),
+    };
   } catch (failure) {
     disposePage(page);
     if (signal.aborted) throw signal.reason ?? failure;
@@ -88,7 +100,7 @@ function assignRoute(
   data: Record<string, unknown>,
 ) {
   page.url = url;
-  page.path = url.path;
+  page.path = normalizePath(url.path);
   page.params = params ?? {};
   page.data = Object.assign(Object.create(null), page.data, data);
 }

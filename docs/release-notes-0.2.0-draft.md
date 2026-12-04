@@ -2,7 +2,7 @@
 
 **Status:** Candidate documentation only. `yvee@0.2.0` has not been approved
 for publication. Yvee remains pre-1.0; the owner-approved API stability policy
-for the 257 documented exports starts with this release.
+for the documented Yvee exports starts with this release.
 
 ## Highlights since the 0.1.7 source snapshot
 
@@ -22,13 +22,13 @@ for the 257 documented exports starts with this release.
 - Experimental additions include component `ErrorBoundary`, typed route
   builders, bounded region preloading, opt-in exponential backoff for eligible
   bodyless safe requests, and redacted JSON/form request diagnostics. These
-  APIs are outside the initial 257-name stable inventory, are labeled
+  APIs are outside the stable inventory, are labeled
   experimental in the [API reference](api-reference.md), and may change before
   1.0.0. Defaults remain unchanged.
 
 ## Migration notes
 
-The published-tarball rehearsal compared the current build with the exact
+The earlier published-tarball rehearsal compared a pre-extraction build with the exact
 `yvee@0.1.7` npm artifact (SHA-256
 `81d568027c6186933ae1f6b5de32f1445b9de631417f8316bdd232a02d091a64`). It found
 12 added root runtime exports and no removals; representative state, rendered
@@ -36,7 +36,9 @@ HTML and route probes matched. The current package also adds `yvee/browser` and
 `yvee/server` subpaths. This bounded runtime fixture does not cover every API,
 consumer bundler or TypeScript declaration migration. Review the current
 [migration guide](build-and-migration.md) and run application-specific tests
-before upgrading.
+before upgrading. The browser query and element wrapper now come from the
+separate [`@yvee/qt` package](build-and-migration.md#browser-query-package).
+Update those imports when migrating from 0.1.7.
 
 `QState` and `eventStream` remain available with deprecation guidance. Under
 the owner-approved v0.2.0 policy, documented exports remain compatible through
@@ -45,7 +47,7 @@ future 0.x releases; intentional breaking changes and removals are reserved for
 
 ## Verification boundary
 
-The current dirty local `0.2.0` worktree passed 501 unit tests (25,272
+The earlier local pre-extraction `0.2.0` worktree passed 501 unit tests (25,272
 assertions), strict source and consumer types, documentation examples (84
 TypeScript/TSX fences across 85 modules), the isolated asset graph, packed
 npm/Bun consumer checks and reproducible package-build checks. The full browser

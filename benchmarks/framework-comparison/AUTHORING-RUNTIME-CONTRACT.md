@@ -38,7 +38,7 @@ framework quality, assistive-technology output, production authorization
 security, or production deployment behavior.
 
 The Yvee reference behavior is in
-[`test/yvee/reference-examples.test.tsx`](../../test/yvee/reference-examples.test.tsx)
+[`examples/reference/index.tsx`](../../examples/reference/index.tsx)
 and its route/form semantics are documented in the main guides. Yvee's guard
 stop renders HTTP 403 during SSR; competitor fixtures must record their
 framework-specific denial response rather than claim exact status parity when

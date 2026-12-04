@@ -37,7 +37,6 @@ const subsystems = [
     name: "Yvee app, runtime, and SSR",
     matches: (p: string) => p.startsWith("src/yvee/"),
   },
-  { name: "Utility element API", matches: (p: string) => p.startsWith("src/$/") },
   { name: "Package and platform entries", matches: (p: string) => p.startsWith("src/") },
 ];
 

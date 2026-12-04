@@ -7,9 +7,6 @@ const client = await build.outputs[0]!.text();
 const csrfBuild = await Bun.build({ entrypoints: [`${import.meta.dir}/csrf.ts`], target: 'browser', format: 'esm' });
 if (!csrfBuild.success) throw new AggregateError(csrfBuild.logs, 'CSRF fixture build failed');
 const csrfClient = await csrfBuild.outputs[0]!.text();
-const sanitizedHTMLBuild = await Bun.build({ entrypoints: [`${import.meta.dir}/sanitized-html.ts`], target: 'browser', format: 'esm' });
-if (!sanitizedHTMLBuild.success) throw new AggregateError(sanitizedHTMLBuild.logs, 'Sanitized HTML fixture build failed');
-const sanitizedHTMLClient = await sanitizedHTMLBuild.outputs[0]!.text();
 const interactionBuild = await Bun.build({
   entrypoints: [`${import.meta.dir}/interaction/client.ts`],
   target: 'browser', format: 'iife', write: false,
@@ -37,12 +34,28 @@ const generatedManifest = {
   routeB: { js: 'route-b.js', css: 'route-b.css' },
 };
 const fixtureSvg = await Bun.file(`${import.meta.dir}/assets/media/fixture.svg`).arrayBuffer();
+const accountDashboardWorker = await Bun.file(`${import.meta.dir}/account-dashboard-offline-sw.js`).text();
 const hydrationEffectHits = new Map<string, number>();
 const render = createApp('fixture', true, '/client.js').server();
 const staticPortalRender = createApp(undefined, true, '/portal/client.js', '/portal').server();
 Bun.serve({ hostname: '127.0.0.1', port: Number(process.env.YVEE_FIXTURE_PORT ?? 3851), async fetch(request) {
   const url = new URL(request.url);
   if (url.pathname === '/health') return new Response('ok');
+  if (url.pathname === '/account-dashboard/sw.js') {
+    return new Response(accountDashboardWorker, { headers: { 'content-type': 'text/javascript', 'service-worker-allowed': '/account-dashboard/' } });
+  }
+  if (url.pathname === '/account-dashboard/' || url.pathname === '/account-dashboard/settings') {
+    return new Response('<!doctype html><html><head><meta charset="utf-8"><title>Account dashboard</title><link rel="stylesheet" href="/account-dashboard/assets/dashboard.7ac31f2b.css"></head><body><main><h1>Account dashboard</h1><p id="shell-proof">Public dashboard shell</p><script src="/account-dashboard/assets/dashboard.7ac31f2b.js"></script><script>navigator.serviceWorker.register("/account-dashboard/sw.js", { scope: "/account-dashboard/" });</script></main></body></html>', { headers: { 'content-type': 'text/html' } });
+  }
+  if (url.pathname === '/account-dashboard/assets/dashboard.7ac31f2b.js') {
+    return new Response('globalThis.accountDashboardAsset = "public-dashboard-asset-v1";', { headers: { 'content-type': 'text/javascript' } });
+  }
+  if (url.pathname === '/account-dashboard/assets/dashboard.7ac31f2b.css') {
+    return new Response('#shell-proof { color: rgb(12, 34, 56); }', { headers: { 'content-type': 'text/css' } });
+  }
+  if (url.pathname === '/account-dashboard/api/profile') {
+    return Response.json({ account: 'private-user', email: 'private@example.test' }, { headers: { 'cache-control': 'no-store' } });
+  }
   if (url.pathname === '/__yvee_fixture__/fixture.svg') {
     return new Response(fixtureSvg, { headers: { 'content-type': 'image/svg+xml' } });
   }
@@ -51,10 +64,6 @@ Bun.serve({ hostname: '127.0.0.1', port: Number(process.env.YVEE_FIXTURE_PORT ??
   if (url.pathname === '/csrf-ok') return Response.json({ ok: true });
   if (url.pathname === '/csrf-redirect') return Response.redirect('https://evil.test/collect', 307);
   if (url.pathname === '/csrf-mint-redirect') return Response.redirect('https://evil.test/mint', 302);
-  if (url.pathname === '/sanitized-html/client.js') return new Response(sanitizedHTMLClient, { headers: { 'content-type': 'text/javascript' } });
-  if (url.pathname === '/sanitized-html') {
-    return new Response('<!doctype html><html><head><meta charset="utf-8"><title>Sanitized HTML fixture</title></head><body><main id="fixture"><div id="host"></div></main><script type="module" src="/sanitized-html/client.js"></script></body></html>', { headers: { 'content-type': 'text/html' } });
-  }
   if (url.pathname === '/region-preload/client.js') return new Response(regionPreloadClient, { headers: { 'content-type': 'text/javascript' } });
   if (url.pathname === '/region-preload.css') return new Response('#preload-proof { color: rgb(1, 2, 3); }', { headers: { 'content-type': 'text/css' } });
   if (url.pathname === '/region-preload') {
@@ -92,7 +101,11 @@ Bun.serve({ hostname: '127.0.0.1', port: Number(process.env.YVEE_FIXTURE_PORT ??
   if (url.pathname === '/client.js') return new Response(client, { headers: { 'content-type': 'text/javascript' } });
   if (url.pathname === '/interaction.js') return new Response(interactionClient, { headers: { 'content-type': 'text/javascript' } });
   if (url.pathname === '/gate') return new Response('released');
-  if (url.pathname.startsWith('/style/')) return new Response('body { margin: 8px }', { headers: { 'content-type': 'text/css' } });
+  if (url.pathname.startsWith('/style/')) {
+    const route = url.pathname.split('/').at(-1)?.replace('.css', '');
+    const colors: Record<string, string> = { a: 'rgb(161, 0, 0)', b: 'rgb(0, 128, 0)', c: 'rgb(0, 0, 161)', slowready: 'rgb(0, 128, 0)', slowreadybad: 'rgb(0, 128, 0)' };
+    return new Response(`body { margin: 8px } h1 { color: ${colors[route ?? ''] ?? 'rgb(0, 0, 0)'} }`, { headers: { 'content-type': 'text/css' } });
+  }
   if (url.pathname === '/trusted-types') {
     const result = await render.withStatus({ url });
     const html = result.html.replace('</head>', `${renderJSONScript({ text: hostile }, { id: 'bootstrap' })}</head>`);

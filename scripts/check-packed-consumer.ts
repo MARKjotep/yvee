@@ -39,7 +39,7 @@ async function filesBelow(path: string, prefix = ""): Promise<string[]> {
 }
 
 function moduleSpecifiers(source: string, path: string): string[] {
-  const script = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, path.endsWith(".d.ts") ? ts.ScriptKind.TS : ts.ScriptKind.JS);
+  const script = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true);
   const found = new Set<string>();
   const add = (node: ts.Expression | undefined) => {
     if (node && ts.isStringLiteralLike(node)) found.add(node.text);
@@ -53,6 +53,10 @@ function moduleSpecifiers(source: string, path: string): string[] {
   visit(script);
   for (const reference of script.referencedFiles) found.add(reference.fileName);
   return [...found];
+}
+
+function importsQt(specifier: string): boolean {
+  return specifier === "@yvee/qt" || specifier.startsWith("@yvee/qt/") || /(?:^|\/)packages\/qt(?:\/|$)/.test(specifier);
 }
 
 function isSourceAlias(specifier: string): boolean {
@@ -292,6 +296,7 @@ try {
   // of the tracked workspace and the node_modules link provides installed tools.
   for (const path of [
     "package.json", "builder.ts", "tsconfig.json", "tsconfig.build.json",
+    "builder-phases.ts",
     "src", "README.md", "LICENSE", ".npmignore",
   ]) {
     await cp(join(root, path), join(build, path), { recursive: true });
@@ -342,6 +347,12 @@ try {
     throw new Error(`Could not parse ${sourceConfigPath}: ${parsedSourceConfig.errors.map(error => ts.flattenDiagnosticMessageText(error.messageText, "\n")).join("; ")}`);
   }
   const sourceProgram = ts.createProgram(parsedSourceConfig.fileNames, parsedSourceConfig.options);
+  for (const file of sourceProgram.getSourceFiles()) {
+    if (sourceProgram.isSourceFileDefaultLibrary(file) || sourceProgram.isSourceFileFromExternalLibrary(file)) continue;
+    if (file.fileName.startsWith(join(root, "packages", "qt")) || moduleSpecifiers(file.text, file.fileName).some(importsQt)) {
+      throw new Error(`Yvee source must be independent of @yvee/qt: ${file.fileName}`);
+    }
+  }
   await checkPackedExports(manifest, join(build, "dist"), sourceProgram);
   const runtimeRoots = exports.map(([, entry]) => entry.default.slice("./dist/".length));
   const declarationRoots = exports.map(([, entry]) => entry.types.slice("./dist/".length));
@@ -353,7 +364,9 @@ try {
   }
   for (const path of [...runtimeReachable, ...declarationReachable]) {
     const source = await readFile(join(build, "dist", path), "utf8");
-    if (moduleSpecifiers(source, path).some(isSourceAlias)) throw new Error(`Packed artifact ${path} contains a source alias or source-tree import`);
+    const specifiers = moduleSpecifiers(source, path);
+    if (specifiers.some(isSourceAlias)) throw new Error(`Packed artifact ${path} contains a source alias or source-tree import`);
+    if (specifiers.some(importsQt)) throw new Error(`Packed artifact ${path} imports @yvee/qt`);
   }
   const packed = JSON.parse(run("npm", ["pack", "--ignore-scripts", "--json", "--pack-destination", packDir, "--cache", npmCache], build)) as {
     filename: string;
@@ -473,7 +486,12 @@ void [item, group, custom, invalid, invalidCustom, unknown, dom, frag, DOM];
     exports: Record<string, { default: string; types: string }>;
     dependencies?: Record<string, string>;
     devDependencies?: Record<string, string>;
+    optionalDependencies?: Record<string, string>;
+    peerDependencies?: Record<string, string>;
   };
+  for (const dependencies of [packageJson.dependencies, packageJson.devDependencies, packageJson.optionalDependencies, packageJson.peerDependencies]) {
+    if (dependencies && Object.hasOwn(dependencies, "@yvee/qt")) throw new Error("Yvee must not declare a dependency on @yvee/qt");
+  }
   if (packageJson.dependencies?.dompurify) throw new Error("DOMPurify must not be a packed runtime dependency");
   if (packageJson.devDependencies?.dompurify !== "3.5.0") throw new Error("The sanitizer fixture must use the reviewed DOMPurify 3.5.0 dev dependency");
   for (const path of runtimeReachable) {

@@ -1,4 +1,4 @@
-import type { Elements } from "@/$/query.$";
+import type { Elements } from "@/core/util/element.core";
 import type { c_events } from "../attr/events.dom";
 
 declare global {

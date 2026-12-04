@@ -31,7 +31,7 @@ authentication and its settings belong to your application and server, not
 Yvee. Your application must also partition data by account or tenant and clear
 the appropriate entries when users switch accounts or log out. Yvee does not
 provide account isolation or automatic storage cleanup. The small
-[account-scoped storage example](../examples/account-storage.ts) namespaces a
+[account-scoped storage example](../examples/account-storage/index.ts) namespaces a
 known key set and clears that set on account change; a namespace is organization,
 not an access-control or confidentiality boundary.
 

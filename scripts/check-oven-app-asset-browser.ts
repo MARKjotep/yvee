@@ -8,7 +8,7 @@ const root = resolve(import.meta.dir, "..");
 const scratch = await mkdtemp(join(tmpdir(), "yvee-oven-assets-browser-"));
 const source = join(scratch, "app");
 const output = join(scratch, "out");
-const pngBytes = await readFile(join(root, "test/yvee-bun/public/assets/greenhouse-hero.png"));
+const pngBytes = await readFile(join(root, "examples/yvee-bun/public/assets/greenhouse-hero.png"));
 const fontBytes = await readFile(join(root, "node_modules/@fontsource/roboto/files/roboto-latin-400-normal.woff2"));
 const svgBytes = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8" viewBox="0 0 8 8"><rect width="8" height="8" fill="#246"/></svg>');
 const css = '.hero { background-image: url("./greenhouse.svg"); }';

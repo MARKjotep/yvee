@@ -1,6 +1,6 @@
 import { afterEach, expect, it } from "bun:test";
 import { BrowserStore } from "../../src/yvee/platform/storage";
-import { accountStorageKey, clearAccountStorage } from "../../examples/account-storage";
+import { accountStorageKey, clearAccountStorage } from "../../examples/account-storage/index";
 
 const previousWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
 afterEach(() => {

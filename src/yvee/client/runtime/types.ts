@@ -3,6 +3,7 @@ import type { HeadConfig } from "../../rendering/head/config";
 import type { PageLoad } from "../load-page";
 import type { Layout } from "../../app/types";
 import type { YveeURL } from "../../routing/path";
+import type { CommittedRouteReceipt } from "../../analytics";
 
 export interface RuntimeOptions {
   id: string;
@@ -23,6 +24,8 @@ export interface RuntimeOptions {
   onError?(error: unknown, url: YveeURL): void;
   onMount?(): void;
   onUnmount(): void;
+  /** Per-mount internal analytics consumer; called only after a committed pair. */
+  createAnalyticsSink?(): (receipt: CommittedRouteReceipt) => void;
 }
 
 export interface RuntimeMountOptions {

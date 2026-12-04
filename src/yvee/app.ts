@@ -18,6 +18,7 @@ import { SocketHub } from "./platform/websocket";
 
 export type { Layout } from "./app/types";
 export type { YveeOptions, MountOptions } from "./app/types";
+export type { SiteAnalyticsEvent, SiteAnalyticsCallback } from "./analytics";
 
 /**
  * The value returned by `render()` can be called on a server to create HTML.
@@ -97,6 +98,7 @@ export class Yvee<
           if (errors.length) throw new AggregateError(errors, "Owned app resources failed to close.");
         },
       },
+      () => this.getAnalyticsCallback(),
     );
     this.history = {
       navigate: (path, state) => this.browser.client.navigate(path, state),

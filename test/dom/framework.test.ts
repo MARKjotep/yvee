@@ -47,8 +47,7 @@ const restoreGlobals = () => {
 
 installTestBrowser();
 
-const { Elem } = await import("../../src/$/element/element.$");
-const { $, getElementById } = await import("../../src/$/query.$");
+const { getElementById } = await import("../../src/core/util/element.core");
 const { Ref, RefState } = await import("../../src/core/ref.core");
 const { RecState, State, Stateful } = await import("../../src/core/state/stateful.core");
 const { dom, renderDom } = await import("../../src/dom/dom.dom");
@@ -254,41 +253,6 @@ describe("framework basics", () => {
     state.value = 2;
 
     expect(detail).toBe(2);
-  });
-
-  it("registers and receives a native event listener", () => {
-    const target = new EventTarget();
-    const element = new Elem(target as unknown as HTMLElement);
-    let received = false;
-
-    element.on("click", () => {
-      received = true;
-    });
-    target.dispatchEvent(new Event("click"));
-
-    expect(received).toBe(true);
-  });
-
-  it("attaches and removes a custom event through Elem", () => {
-    const target = new EventTarget();
-    const element = new Elem(target as unknown as HTMLElement);
-    let received = 0;
-    const handler = () => { received++; };
-
-    element.on("yvee-custom", handler, true);
-    target.dispatchEvent(new Event("yvee-custom"));
-    element.remove_on("yvee-custom", handler, true);
-    target.dispatchEvent(new Event("yvee-custom"));
-
-    expect(received).toBe(1);
-  });
-
-  it("wraps an element passed directly to the selector", () => {
-    const element = new TestElement("direct-target");
-
-    expect($(element as unknown as HTMLElement)?.e).toBe(
-      element as unknown as HTMLElement,
-    );
   });
 
   it("resolves mounted element ids", () => {

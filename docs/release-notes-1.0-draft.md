@@ -32,9 +32,8 @@ the current release candidate.
   API documentation describes their alternatives and behavior. They remain
   available through 1.0; no removal dates or general semver deprecation
   schedule are set.
-- The `$` DOM query/wrapper utility remains in Yvee's root exports. The
-  proposed `@yvee/x` extraction is deferred; it has not shipped and no
-  migration command or compatibility shim is available.
+- The `$` DOM query and element wrapper are part of the separate
+  [`@yvee/qt` package](build-and-migration.md#browser-query-package).
 
 ## Compatibility and limitations
 

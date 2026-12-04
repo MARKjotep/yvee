@@ -21,7 +21,7 @@ const run = (command: string, args: string[], cwd: string) => {
 
 try {
   for (const path of [build, packDir, npmConsumer, bunConsumer, npmCache, bunCache]) await mkdir(path);
-  for (const path of ["package.json", "builder.ts", "tsconfig.json", "tsconfig.build.json", "src", "README.md", "LICENSE", ".npmignore"]) {
+  for (const path of ["package.json", "builder.ts", "builder-phases.ts", "tsconfig.json", "tsconfig.build.json", "src", "README.md", "LICENSE", ".npmignore"]) {
     await cp(join(root, path), join(build, path), { recursive: true });
   }
   await symlink(join(root, "node_modules"), join(build, "node_modules"), "dir");

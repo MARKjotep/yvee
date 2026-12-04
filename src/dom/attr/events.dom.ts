@@ -1,4 +1,4 @@
-import type { Elements } from "@/$/query.$";
+import type { Elements } from "@/core/util/element.core";
 import type { IStateful } from "@/core/state/stateful.core";
 import type { maybePromise } from "@/utils";
 

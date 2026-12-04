@@ -4,6 +4,8 @@ This index follows common tasks. The package root is `yvee`; source folders are
 not stable package import paths. See [API reference](api-reference.md) for the
 complete exported surface and [getting started](getting-started.md) for setup.
 
+For an at-a-glance capability map, see [Yvee features](features.md).
+
 ## Start and render
 
 1. [Install and configure TSX](getting-started.md#install) with the automatic
@@ -66,7 +68,7 @@ complete exported surface and [getting started](getting-started.md) for setup.
 - [API reference](api-reference.md) — root exports, types and deprecated aliases.
 - [Authentication example](../examples/README.md) — request-owned identity and
   guards.
-- [Bun SSR/client demo](../test/yvee-bun/README.md) — lazy views and hydration.
+- [Bun SSR/client demo](../examples/yvee-bun/README.md) — lazy views and hydration.
 - [Guard design notes](guard-design.md) — departure checks that are not in the
   current guard API.
 

@@ -10,7 +10,7 @@ it("renders the authenticated dashboard from a minified production server bundle
   try {
     const outputDir = join(scratch, "bundle");
     const build = await Bun.build({
-      entrypoints: [join(process.cwd(), "test/yvee-bun/create-app.tsx")],
+      entrypoints: [join(process.cwd(), "examples/yvee-bun/create-app.tsx")],
       outdir: outputDir,
       target: "bun",
       format: "esm",

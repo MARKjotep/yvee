@@ -31,3 +31,5 @@ export { keyed } from "@/dom/render/keyed.dom";
 export type { KeyedList, KeyedListKey, KeyedListOptions, KeyedListSource, KeyedRow } from "@/dom/render/keyed.dom";
 export type { HeadConfig, HeadResult } from "../rendering/head";
 export type { Layout } from "./types";
+/** @experimental Page-view callback event and receiver types. */
+export type { SiteAnalyticsEvent, SiteAnalyticsCallback } from "../analytics";

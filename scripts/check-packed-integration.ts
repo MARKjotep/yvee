@@ -64,7 +64,7 @@ try {
   await cp(join(root, "test/build/packed-integration", "integrated.ts"), join(scratch, "consumer", "integrated.ts"));
 
   // Build in a disposable copy so the checked-in dist and all user work stay untouched.
-  for (const path of ["package.json", "builder.ts", "tsconfig.json", "tsconfig.build.json", "src", "README.md", "LICENSE", ".npmignore"]) {
+  for (const path of ["package.json", "builder.ts", "builder-phases.ts", "tsconfig.json", "tsconfig.build.json", "src", "README.md", "LICENSE", ".npmignore"]) {
     await cp(join(root, path), join(buildDir, path), { recursive: true });
   }
   await symlink(join(root, "node_modules"), join(buildDir, "node_modules"), "dir");

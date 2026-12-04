@@ -19,6 +19,7 @@ const sourceInputs = [
   "package.json",
   "bun.lock",
   "builder.ts",
+  "builder-phases.ts",
   "tsconfig.json",
   "tsconfig.build.json",
   "src",

@@ -1,5 +1,5 @@
-import { validateAttribute } from "@/dom/render/trust.dom";
-import type { Elements } from "@/$/query.$";
+import { validateAttribute } from "@/core/util/attribute-validation.core";
+import type { Elements } from "@/core/util/element.core";
 import { Ref } from "@/core/ref.core";
 import { Stateful } from "@/core/state/stateful.core";
 import { CATT } from "@/dom/render/cat.dom";
@@ -75,11 +75,12 @@ export class ATTR {
         catt.attr_push(k, valueForOutput(v, pre ? undefined : k), pre);
       } else if (v instanceof Stateful) {
         const entry = pre ? `${pre}_${k}` : k;
-        catt.states.push(
-          v.call(Callback(k, pre) as (this: Elements, arg: any) => void, entry),
-        );
+        const callback = Callback(k, pre) as (this: Elements, arg: any) => void;
+        const setup = v.call(callback, entry);
+        catt.states.push(setup);
+        catt.addBinding({ source: v, callback, phase: "update", nodeKey: catt.id ?? catt.xid, setup, setupIdentity: {} });
 
-        processValue(k, v.value);
+        processValue(k, catt.stateValue(v));
       } else if (isObject(v)) {
         if (isPlainObject(v) && !pre) {
           this.populate(catt, v as any, k);
@@ -102,12 +103,7 @@ export class ATTR {
         if (v instanceof Ref) {
           catt.events.obj({
             element() {
-              v.element = this;
-              return () => {
-                // A later mount may have claimed this ref in the meantime.
-                // Releasing this element must not clear that newer owner.
-                if (v.element === this) v.element = undefined;
-              };
+              return v.claim(this);
             },
           });
         }

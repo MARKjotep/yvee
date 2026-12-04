@@ -1,16 +1,16 @@
 import { Page, route, toURL } from "../../src/yvee";
 import { loadPage } from "../../src/yvee/client/load-page";
-import { NotFoundPage } from "../yvee-bun/routes/not-found";
+import { NotFoundPage } from "../../examples/yvee-bun/routes/not-found";
 import { describe, expect, it } from "bun:test";
-import { createDemoApp } from "../yvee-bun/create-app";
+import { createDemoApp } from "../../examples/yvee-bun/create-app";
 import {
   createRequestData,
   handlePayloadPost,
   serializePayload,
   type PostPayloadResponse,
-} from "../yvee-bun/data";
-import { MetadataRoute } from "../yvee-bun/routes/metadata";
-import DemoApp from "../yvee-bun/index";
+} from "../../examples/yvee-bun/data";
+import { MetadataRoute } from "../../examples/yvee-bun/routes/metadata";
+import DemoApp from "../../examples/yvee-bun/index";
 
 describe("Yvee Bun SSR handoff demo", () => {
   it("exports the shared app entry as a server-callable HTML renderer", async () => {

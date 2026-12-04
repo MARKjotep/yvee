@@ -1,5 +1,5 @@
 import { expect, it } from "bun:test";
-import { createAuthApp } from "../../examples/auth";
+import { createAuthApp } from "../../examples/auth/index";
 
 it("guards account rendering with independent request identities", async () => {
   const render = createAuthApp().server();

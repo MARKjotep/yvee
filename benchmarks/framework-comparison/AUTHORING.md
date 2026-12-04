@@ -2,7 +2,7 @@
 
 This guide compares how five frameworks express the same small application tasks: a reactive counter, a book list whose records have stable IDs, a required form with runtime response validation, a guarded route, and server-rendered initial HTML. The examples describe authoring APIs and responsibility boundaries. They do not rank frameworks or make performance, accessibility, security, or production-readiness claims.
 
-Yvee's reference is [`reference-examples.test.tsx`](../../test/yvee/reference-examples.test.tsx). The source-level sketches are [React, Preact and Solid](authoring-react-preact-solid.md) and [Vue and Svelte](authoring-vue-svelte.md). The common observed behavior and verification limits are in the [runtime contract](AUTHORING-RUNTIME-CONTRACT.md).
+Yvee's reference is [`reference/index.tsx`](../../examples/reference/index.tsx). The source-level sketches are [React, Preact and Solid](authoring-react-preact-solid.md) and [Vue and Svelte](authoring-vue-svelte.md). The common observed behavior and verification limits are in the [runtime contract](AUTHORING-RUNTIME-CONTRACT.md).
 
 ## Local executable fixtures
 

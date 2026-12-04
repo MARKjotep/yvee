@@ -145,7 +145,7 @@ test("production startup CDP metrics on Chromium", async ({ browser, browserName
     contextMode: "fresh non-persistent context per sample; network cache disabled",
     traceCategories,
     sampleCount: samples.length,
-    buildMode: "YVEE_BUN_PRODUCTION=1; minified/split demo served by test/yvee-bun/server.ts",
+    buildMode: "YVEE_BUN_PRODUCTION=1; minified/split demo served by examples/yvee-bun/server.ts",
     interpretation: "CDP metric deltas cover observed page work during navigation/readiness, not isolated parser or script-execution time. V8CompileDuration remains unavailable when zero. Trace spans are observed events during the collection window, potentially including other threads or processes, nested work and unrelated activity; they do not establish an exclusive route cost. Missing spans do not imply zero cost. JSHeapUsedSize is a gauge; its delta is only the before/after change. Navigation timings are separate browser timing fields.",
     samples,
   }, null, 2));

@@ -49,10 +49,8 @@ const view = (
 JSX `on` handlers are registered as direct native listeners when the rendered
 node is staged. The event map stays fixed for that node's lifetime; replacement
 rendering cleans up the old node's listeners. JSX does not provide delegated
-events or capture, passive, or once options. For direct element access, `Elem.on`
-and `Elem.remove_on` accept native event names, including custom names. `on`
-accepts a capture boolean and marks event names containing `touch` as passive;
-`remove_on` accepts the matching capture boolean and the same handler reference.
+events or capture, passive, or once options. Use the element's native
+`addEventListener` and `removeEventListener` APIs for these options.
 
 State values can appear in children and supported attributes. The renderer
 registers bindings so updates change the corresponding browser content. App
@@ -226,27 +224,21 @@ with DOM APIs does not clear the ref immediately; the next OZ staging sweep
 detects the disconnected node and runs its owner cleanup. Use the renderer's
 normal replacement or disposal path when the ref should be released promptly.
 
-## Browser element helpers (`$`)
+## Direct browser element access
 
-`$` selects a browser element and returns an `Elem` wrapper. A selector that
-matches nothing returns `undefined`. You can also wrap an existing element.
+Use an element ref or the native DOM API for direct access to a browser node.
+Page markup and reactive bindings are provided by the DOM renderer.
 
 ```ts
-import { $ } from "yvee";
-
-const panel = $("#details");
-panel?.add("is-open");
-panel?.attr.set({ "aria-expanded": true });
+const panel = document.querySelector("#details");
+panel?.classList.add("is-open");
+panel?.setAttribute("aria-expanded", "true");
 ```
 
-`Elem` includes class, attribute, event, content, query and animation helpers.
-Use these when you need direct access to an existing browser node; page markup
-and reactive bindings are provided by the DOM renderer.
-
-Other helpers exported from the root entry include `getElementById`,
-`Toggled(condition, value, otherwise?)`, `setContentRenderer(renderer)` and
-`renderContent(value, parentId?)`. The lowercase `renderedDom` type alias is
-retained for compatibility.
+The jQuery-style selector and wrapper are available in the companion
+[`@yvee/qt` package](../packages/qt/README.md). Yvee's root still exposes
+`getElementById`, `Toggled(condition, value, otherwise?)`, and the
+compatibility type alias `renderedDom`.
 
 ## Server rendering
 
@@ -578,28 +570,24 @@ DOM rendering, reactive attributes, configured head attributes and
   is emitted as code, so JavaScript operators such as `<` and `&&` retain
   meaning.
 
-`Elem.insert(position).sanitizedHTML(source, sanitize)` is the explicit path for
-untrusted rich text. The application supplies a maintained sanitizer and owns
-its allowlist. Yvee calls it once and inserts the returned `DocumentFragment`
-directly, without serializing or parsing its HTML again. For example, this
+For untrusted rich text, have an application-owned sanitizer return a
+`DocumentFragment` and append it directly to an application-owned host. This
 reference policy permits a small set of formatting elements and no attributes:
 
 ```ts
 import DOMPurify from "dompurify";
-import { Elem } from "yvee";
 
 const formattingTags = ["p", "strong", "em", "ul", "ol", "li", "blockquote", "br", "code"];
 
 function appendRichText(host: HTMLDivElement, source: string) {
-  new Elem(host).insert("beforeend").sanitizedHTML(source, (value) =>
-    DOMPurify.sanitize(value, {
-      ALLOWED_TAGS: formattingTags,
-      ALLOWED_ATTR: [],
-      ALLOW_DATA_ATTR: false,
-      ALLOW_ARIA_ATTR: false,
-      RETURN_DOM_FRAGMENT: true,
-    }),
-  );
+  const fragment = DOMPurify.sanitize(source, {
+    ALLOWED_TAGS: formattingTags,
+    ALLOWED_ATTR: [],
+    ALLOW_DATA_ATTR: false,
+    ALLOW_ARIA_ATTR: false,
+    RETURN_DOM_FRAGMENT: true,
+  });
+  host.append(fragment);
 }
 ```
 
@@ -613,27 +601,17 @@ application's responsibility.
 Yvee 1.0 does not support enforcing Trusted Types across its framework sinks.
 With `require-trusted-types-for 'script'`, Chromium can reject framework
 string-parser inputs used by mount and hydration, document-head updates,
-keyed rendering, and the legacy `unsafeHTML()` path. A rejection can stop mount
+and keyed rendering. A rejection can stop mount
 before the app becomes ready. Yvee creates no Trusted Types policy, including
 no default policy; an application policy that blesses framework strings would
 weaken this boundary and is not a supported workaround.
 
-`sanitizedHTML()` inserts the sanitizer's `DocumentFragment` directly and does
-not pass its HTML through another string parser. That isolated path is not
-evidence of framework-wide Trusted Types support: other rendering and head
-paths still use string-parser sinks. The [Chromium enforcement fixture](../browser/trusted-types.spec.ts)
+Direct fragment insertion avoids a second parse. The
+[Chromium enforcement fixture](../browser/trusted-types.spec.ts)
 demonstrates the current mount failure. Keep the existing CSP nonce checks
 separate: a nonce authorizes selected scripts or styles, but does not satisfy
 Trusted Types enforcement. Treat the directive as unsupported with Yvee 1.0
 and test the complete application before enabling it.
-
-`Elem.insert(position).unsafeHTML(...)` deliberately inserts trusted raw HTML.
-`HTML(...)` remains a deprecated compatibility alias for this operation.
-`newChild`/`newChildNS` properties and direct DOM APIs also require trusted
-code. Use `insert(...).text(...)` or normal rendered content for untrusted data.
-`inner`, `append` and `appendfirst` use the renderer and escape ordinary
-strings. Raw HTML and arbitrary property assignments bypass the validation
-rules above.
 
 For JSON handoff, use `renderJSONScript(payload, { id, nonce })` or
 `serializePayload(payload)` inside a trusted JSON script container. These
@@ -817,4 +795,4 @@ and their local UI state, so data that must survive belongs outside the list.
 - [API reference: DOM, TSX and browser element helpers](api-reference.md#dom-tsx-and-browser-element-helpers)
 - [Routing](routing.md)
 - [State](state.md)
-- [The Bun demo](../test/yvee-bun/README.md)
+- [The Bun demo](../examples/yvee-bun/README.md)
