@@ -1,4 +1,4 @@
-import type { YveeURL } from "../../routing/path";
+import { decodeHash, type YveeURL } from "../../routing/path";
 
 /** Owns the live region; the coordinator supplies transition ownership checks. */
 export class RouteAccessibility {
@@ -28,12 +28,27 @@ export class RouteAccessibility {
     this.status = status;
   }
 
+  /** Focus only an explicitly focusable in-app fragment target, without moving scroll. */
+  focusFragment(url: YveeURL, isCurrent: () => boolean) {
+    if (!isCurrent() || !url.hash) return;
+    const element = this.element();
+    if (!element) return;
+    const hash = decodeHash(url.hash);
+    if (hash === undefined) return;
+    const target = document.getElementById(hash);
+    if (
+      !target ||
+      !(element === target || element.contains(target)) ||
+      !target.hasAttribute("tabindex")
+    ) return;
+    target.focus({ preventScroll: true });
+  }
+
   commit(url: YveeURL, isCurrent: () => boolean) {
     const element = this.element();
     if (!isCurrent() || !element) return;
-    const hashTarget = url.hash
-      ? document.getElementById(decodeURIComponent(url.hash.slice(1)))
-      : null;
+    const hash = url.hash ? decodeHash(url.hash) : undefined;
+    const hashTarget = hash === undefined ? null : document.getElementById(hash);
     const target = hashTarget && (element === hashTarget || element.contains(hashTarget))
       ? hashTarget
       : (element.matches("[data-yvee-focus]") ? element : null)

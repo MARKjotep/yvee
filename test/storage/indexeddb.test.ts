@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
+import type { Column } from "../../src/core/indexeddb/column";
 import { IndexedDatabase, Schema, t } from "../../src/core/indexeddb";
 
 interface User {
@@ -43,6 +44,24 @@ describe("client IndexedDB", () => {
       first.preferences.theme = "dark";
       expect(second.preferences.theme).toBe("light");
     } finally { database.close(); }
+  });
+
+  test("treats inherited schema names as missing and defines defaults as own fields", () => {
+    type Row = { id: number; __proto__: unknown; constructor: string };
+    const definitions = Object.fromEntries([
+      ["id", t.serial().primary],
+      ["__proto__", t.json().default({ supplied: false })],
+      ["constructor", t.text().default("default-constructor")],
+    ]) as Record<keyof Row, Column>;
+    const schema = new Schema<Row>("hostile", definitions);
+
+    const row = schema.prepare({} as Partial<Row>);
+
+    expect(Object.getPrototypeOf(row)).toBe(Object.prototype);
+    expect(Object.hasOwn(row, "__proto__")).toBe(true);
+    expect(Object.hasOwn(row, "constructor")).toBe(true);
+    expect((row as Record<string, unknown>).__proto__).toEqual({ supplied: false });
+    expect((row as Record<string, unknown>).constructor).toBe("default-constructor");
   });
 
   test("queries indexes, counts, patches, replaces and deletes", async () => {

@@ -1,11 +1,11 @@
 import { CATT } from "./cat.dom";
-import { CTX, processCTXStateful, setNestedDOMRenderer } from "./ctx.dom";
-import { OZ, Wizard } from "./oz.dom";
+import { CTX, setNestedDOMRenderer } from "./ctx.dom";
+import { OZ } from "./oz.dom";
 import { Idm } from "./idm.dom";
 import type { maybePromise } from "@/utils";
-import { setContentRenderer } from "../../$/renderer.$";
 import { ATTR } from "../attr/attr.dom";
 import { DOM } from "./node.dom";
+import type { OutputBudget } from "./output-budget.dom";
 
 export * from "../attr/attr.dom";
 
@@ -21,16 +21,32 @@ export async function renderDom(
   node: maybePromise<DOM>,
   pid: Idm | string = new Idm(),
 ): Promise<RenderedDOM> {
+  return renderDomWithBudget(node, pid);
+}
+
+/** Internal SSR variant; the public low-level renderDom contract stays unchanged. */
+export async function renderDomWithBudget(
+  node: maybePromise<DOM>,
+  pid: Idm | string = new Idm(),
+  budget?: OutputBudget,
+  signal?: AbortSignal,
+  proposedValues?: ReadonlyMap<object, unknown>,
+): Promise<RenderedDOM> {
   const { tag, attr, ctx } = await Promise.resolve(node);
 
   const idm = pid instanceof Idm ? pid : Idm.fromId(pid);
   const id = idm.nextId;
   const catt = new CATT(id, idm);
+  if (proposedValues) catt.proposedValues = proposedValues;
   const nonceAttr = ["script", "style"].includes(tag.toLowerCase()) && idm.nonce !== undefined ? { ...attr, nonce: idm.nonce } : attr;
   const attributes = new ATTR(nonceAttr);
-  const context = new CTX(tag, ctx);
+  catt.ownerTag = tag;
 
-  attributes.get(catt);
+  if (budget) attributes.getBounded(catt);
+  else attributes.get(catt);
+  const scopedRow = idm.takeScopedRow();
+  if (scopedRow) catt.setScopedRow(scopedRow);
+  const context = CTX.withBudget(tag, ctx, budget, signal);
   const html = await context.get(catt);
 
   return {
@@ -40,13 +56,5 @@ export async function renderDom(
   };
 }
 
-setNestedDOMRenderer(renderDom);
-
-setContentRenderer(async (value, parentId) => {
-  const { ctx, catt } = await processCTXStateful(value, parentId);
-  return {
-    html: ctx,
-    commit: () => Wizard.RPS(catt.OZ).then(() => undefined),
-  };
-});
+setNestedDOMRenderer((node, parentId, budget, signal, proposedValues) => renderDomWithBudget(node, parentId, budget, signal, proposedValues));
 

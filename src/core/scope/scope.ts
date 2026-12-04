@@ -32,10 +32,9 @@ class _Scope {
 /** Describes the static interface of the Scope class. */
 interface ScopeStatic {
   create<C extends ScopeConfig>(config: C): ScopeSet<C>;
-  register<Config extends Record<string, Record<string, any>>>(
-    data: Config,
-  ): ScopeSet<Config>;
-  use<T extends Record<string, any>>(name: string): T;
+  register<C extends ScopeConfig>(config: C): ScopeSet<C>;
+  /** Caller-selected type only; no runtime validator checks the returned value. */
+  use<TValue extends object>(name: string): TValue;
 }
 
 export type Scope = _Scope;

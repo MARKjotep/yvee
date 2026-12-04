@@ -1,0 +1,1 @@
+function i(r,l){let e=[];function a(){let t=document.createDocumentFragment();for(let o of e){let n=document.createElement("li");if(n.dataset.row=String(o.id),n.textContent=o.label,o.selected)n.setAttribute("aria-selected","true");t.append(n)}r.replaceChildren(t)}return{get rows(){return e},setRows(t){e=t,a()},dispose(){r.replaceChildren(),e=[]}}}window.mountComparisonApp=i;

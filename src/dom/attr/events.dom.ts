@@ -1,4 +1,4 @@
-import type { Elements } from "@/$/query.$";
+import type { Elements } from "@/core/util/element.core";
 import type { IStateful } from "@/core/state/stateful.core";
 import type { maybePromise } from "@/utils";
 
@@ -19,7 +19,7 @@ export interface c_events<T extends Elements = HTMLElement> {
         [(...args: any[]) => void, IStateful<any>[], boolean?, boolean?]
       >[])
     | undefined;
-  ready?: ((this: T, e: T) => maybePromise<void | (() => void)>) | undefined;
+  ready?: ((this: T, e: Event) => maybePromise<void | (() => void)>) | undefined;
   resize?: ((this: T, e: UIEvent) => void) | undefined;
   beforeunload?: ((this: T, e: BeforeUnloadEvent) => void) | undefined;
   popstate?: ((this: T, e: PopStateEvent) => void) | undefined;

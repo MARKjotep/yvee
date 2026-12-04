@@ -36,7 +36,7 @@ export class RouteHistory {
 
   restoreAddress(url: YveeURL) {
     if (this.options.enabled && location.protocol !== "file:") {
-      history.replaceState(history.state, "", urlKey(url));
+      history.replaceState({ ...asRecord(history.state), path: urlKey(url) }, "", historyAddress(url));
     }
   }
 
@@ -49,7 +49,7 @@ export class RouteHistory {
     if (!this.options.enabled || location.protocol === "file:") return;
     const method = replace ? "replaceState" : "pushState";
     const scroll = savedScroll ?? (replace ? getCurrentScroll() : { x: 0, y: 0 });
-    history[method]({ ...state, path: urlKey(url), scroll, yveeScrollEntry: this.newEntryKey() }, "", urlKey(url));
+    history[method]({ ...state, path: urlKey(url), scroll, yveeScrollEntry: this.newEntryKey() }, "", historyAddress(url));
   }
 
   private newEntryKey() {
@@ -99,8 +99,17 @@ export class RouteHistory {
   replaceAddressIfNeeded(url: YveeURL) {
     if (!this.options.enabled || location.protocol === "file:") return;
     if (urlKey(url) === `${location.pathname}${location.search}${location.hash}`) return;
-    history.replaceState(history.state, "", urlKey(url));
+    history.replaceState(history.state, "", historyAddress(url));
   }
+}
+
+function historyAddress(url: YveeURL) {
+  if (!url.path.startsWith("//")) return urlKey(url);
+  const address = new URL(location.href);
+  address.pathname = url.path;
+  address.search = url.search;
+  address.hash = url.hash;
+  return address.href;
 }
 
 function getCurrentScroll() {
@@ -113,4 +122,8 @@ function getScrollPosition(state: unknown): { x: number; y: number } | undefined
   if (!scroll || typeof scroll !== 'object' || !('x' in scroll) || !('y' in scroll)) return undefined;
   if (typeof scroll.x !== 'number' || typeof scroll.y !== 'number') return undefined;
   return { x: scroll.x, y: scroll.y };
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" ? value as Record<string, unknown> : {};
 }

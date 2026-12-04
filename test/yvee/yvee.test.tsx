@@ -29,14 +29,15 @@ class ItemPage extends Page<{ label?: string }> {
 }
 
 describe("Yvee routes", () => {
-  it("normalizes route paths and decodes named parameters", () => {
+  it("matches raw paths without collapsing internal slashes or decoding parameters", () => {
     const routes = new RouteBook("/portal/");
     routes.add("/items/:itemId/", ItemPage);
 
-    const match = routes.find("/portal//items/a%20b/?view=full");
+    expect(routes.find("/portal//items/a%20b/?view=full")).toBeUndefined();
+    const match = routes.find("/portal/items/a%20b/?view=full");
 
     expect(match?.entry.path).toBe("/portal/items/:itemId");
-    expect(match?.params).toEqual({ itemId: "a b" });
+    expect(match?.params).toEqual({ itemId: "a%20b" });
   });
 
   it("rejects duplicates for the same transport", () => {
@@ -113,6 +114,81 @@ describe("Yvee server rendering", () => {
 
     const html = await app.server()({ url: "/private" });
     expect(html).toContain("Home route");
+  });
+
+  it("bounds a self-targeting guard redirect", async () => {
+    class LoopPage extends Page {
+      override body() {
+        return <h1>Loop page</h1>;
+      }
+    }
+
+    let redirectCount = 0;
+    const app = new Yvee({ history: false });
+    app.register(route("/loop")(LoopPage));
+    app.use(({ url }) => {
+      if (url.path !== "/loop") return { kind: "allow" };
+      redirectCount++;
+      return { kind: "redirect", to: "/loop" };
+    });
+
+    await expect(app.server()({ url: "/loop" })).rejects.toThrow(
+      "Yvee redirect limit exceeded during server rendering.",
+    );
+    expect(redirectCount).toBe(11);
+  });
+
+  it("bounds a two-route guard redirect cycle", async () => {
+    class FirstPage extends Page {
+      override body() {
+        return <h1>First cycle page</h1>;
+      }
+    }
+    class SecondPage extends Page {
+      override body() {
+        return <h1>Second cycle page</h1>;
+      }
+    }
+
+    let redirectCount = 0;
+    const app = new Yvee({ history: false });
+    app.register(route("/first")(FirstPage), route("/second")(SecondPage));
+    app.use(({ url }) => {
+      if (url.path !== "/first" && url.path !== "/second") {
+        return { kind: "allow" };
+      }
+      redirectCount++;
+      return {
+        kind: "redirect",
+        to: url.path === "/first" ? "/second" : "/first",
+      };
+    });
+
+    await expect(app.server()({ url: "/first" })).rejects.toThrow(
+      "Yvee redirect limit exceeded during server rendering.",
+    );
+    expect(redirectCount).toBe(11);
+  });
+
+  it("resolves an absolute external redirect as an app URL during SSR", async () => {
+    class LocalPage extends Page {
+      override body() {
+        return <h1>Local destination {this.url.path}{this.url.search}{this.url.hash}</h1>;
+      }
+    }
+
+    const app = new Yvee({ history: false });
+    app.register(route("/local")(LocalPage));
+    app.use(({ url }) =>
+      url.path === "/start"
+        ? { kind: "redirect", to: "https://outside.example/local?from=redirect#section" }
+        : { kind: "allow" },
+    );
+
+    const html = await app.server()({ url: "/start" });
+
+    expect(html).toContain("Local destination /local?from=redirect#section");
+    expect(html).not.toContain("outside.example");
   });
 
   it("resolves a 403 result when a server guard stops it", async () => {

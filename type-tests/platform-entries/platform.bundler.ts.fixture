@@ -1,0 +1,35 @@
+import { BrowserYvee, DOM as BrowserDOM, Page, State, page, route } from "yvee/browser";
+import { DOM as ServerDOM, Page as ServerPage, ServerYvee, State as ServerState, page as serverPage } from "yvee/server";
+import { DOM, ServerOutputLimitError as RootOutputLimitError, State as RootState, type Guard, type Page as RootPage, type ServerRenderer } from "yvee";
+import { ServerOutputLimitError as ServerOutputLimitErrorExport } from "yvee/server";
+
+const browser = new BrowserYvee<{ value: string }>();
+const server = new ServerYvee<{ value: string }>();
+const pageIdentity: typeof Page = (null as unknown as typeof import("yvee").Page);
+const serverPageIdentity: typeof Page = ServerPage;
+const browserDomIdentity: typeof DOM = BrowserDOM;
+const serverDomIdentity: typeof DOM = ServerDOM;
+const serverStateIdentity: typeof State = ServerState;
+const rootStateIdentity: typeof State = RootState;
+const serverDecoratorIdentity: typeof page = serverPage;
+const rootPage: RootPage = null as unknown as RootPage;
+const routeIdentity: typeof route = (null as unknown as typeof import("yvee").route);
+const decoratorIdentity: typeof page = (null as unknown as typeof import("yvee").page);
+const serverRenderer: ServerRenderer<{ value: string }> = server.server();
+const boundedRenderer: ServerRenderer<{ value: string }> = server.server({ maxOutputBytes: 4096 });
+const sameOutputError: typeof RootOutputLimitError = ServerOutputLimitErrorExport;
+const outputError = new RootOutputLimitError(10);
+const outputLimit: number = outputError.maxOutputBytes;
+// @ts-expect-error The reported limit is read-only.
+outputError.maxOutputBytes = 20;
+const browserGuard: Guard<typeof browser> = context => { const app: typeof browser = context.app; void app; };
+const serverGuard: Guard<typeof server> = context => { const app: typeof server = context.app; void app; };
+const state = State("ok");
+const dom = null as unknown as DOM;
+
+// @ts-expect-error Server-only API is absent from the browser facade.
+browser.renderHTML("/");
+// @ts-expect-error Browser-only API is absent from the server facade.
+server.mount();
+
+void [pageIdentity, serverPageIdentity, browserDomIdentity, serverDomIdentity, serverStateIdentity, rootStateIdentity, serverDecoratorIdentity, rootPage, routeIdentity, decoratorIdentity, serverRenderer, boundedRenderer, sameOutputError, outputLimit, browserGuard, serverGuard, state, dom];

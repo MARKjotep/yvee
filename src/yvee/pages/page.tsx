@@ -2,7 +2,7 @@ import { DisposalScope } from "@/core/disposal.core";
 import { State, type IStateful } from "@/core/core.core";
 import type { YveeURL } from "../routing/path";
 import type { HeadResult } from "../rendering/head";
-import type { RegionGuard } from "../guards/guards";
+import type { GuardResult, RegionGuardContext } from "../guards/guards";
 import { dom } from "@/dom/render/node.dom";
 import type { DOM } from "@/dom/render/node.dom";
 import type { maybePromise } from "@/utils";
@@ -20,6 +20,17 @@ export interface RegionCache {
   /** Store `value` for this region's next render. */
   set(value: unknown): void;
 }
+
+/**
+ * Page-stored region guards keep their data context while remaining
+ * assignable through the framework's non-generic `Page` constructor surface.
+ * The method form gives callback parameters TypeScript's standard bivariance;
+ * the opaque app/page slots are intentional because `Page` has no app or
+ * subclass generic. Consumers can still annotate a `RegionGuard` explicitly.
+ */
+type PageRegionGuard<TData extends Record<string, unknown>> = {
+  bivarianceHack(context: RegionGuardContext<unknown, unknown, TData>): GuardResult | Promise<GuardResult>;
+}["bivarianceHack"];
 
 /** A lazily imported in-page region view, using the same `default` contract as `body()`. */
 export interface RegionModule {
@@ -69,15 +80,23 @@ export interface HydrationPass {
 }
 
 let activeHydration: HydrationPass | undefined;
+const hydrationByOwner = new WeakMap<object, HydrationPass>();
+const hydrationOwner = new WeakMap<HydrationPass, object>();
+const hydrationByPage = new WeakMap<object, HydrationPass>();
 
 /**
  * Open the hydration window for an initial browser render.
  * `Yvee.render()` calls this before the first page is constructed.
  * @internal
  */
-export function startHydrationPass(): HydrationPass {
+export function startHydrationPass(owner?: object): HydrationPass {
   const pass: HydrationPass = { consumed: false, closed: false };
-  activeHydration = pass;
+  if (owner) {
+    hydrationByOwner.set(owner, pass);
+    hydrationOwner.set(pass, owner);
+  } else {
+    activeHydration = pass;
+  }
   return pass;
 }
 
@@ -89,6 +108,15 @@ export function startHydrationPass(): HydrationPass {
 export function finishHydrationPass(pass: HydrationPass) {
   pass.closed = true;
   if (activeHydration === pass) activeHydration = undefined;
+  const owner = hydrationOwner.get(pass);
+  if (owner && hydrationByOwner.get(owner) === pass) hydrationByOwner.delete(owner);
+}
+
+/** Bind a page created by the initial load to its app's hydration pass. @internal */
+export function bindHydrationPass(page: object, owner: unknown) {
+  if ((typeof owner !== "object" || owner === null) && typeof owner !== "function") return;
+  const pass = hydrationByOwner.get(owner as object);
+  if (pass && !pass.closed) hydrationByPage.set(page, pass);
 }
 
 function captureHydrationPass(): HydrationPass | undefined {
@@ -157,7 +185,7 @@ export class Page<TData extends Record<string, unknown> = Record<string, unknown
    * restores the previous URL. Guards are not run when the target region is
    * already displayed.
    */
-  regionGuards?: Record<string, RegionGuard<any, any, any>[]>;
+  regionGuards?: Record<string, PageRegionGuard<TData>[]>;
   /**
    * Re-run `fetch` in the incoming region's scope on every in-page region
    * change, so a region can load its own data without a full page load. The
@@ -213,10 +241,12 @@ export class Page<TData extends Record<string, unknown> = Record<string, unknown
    * renders are deterministic. In the browser it returns the hydrated payload
    * for the first call of the initial mount and `undefined` for later calls,
    * re-renders and client-side navigations. `page.data` is never modified.
+   * The optional generic is a caller-selected type assertion; no runtime check
+   * verifies it against the data seeded into the page.
    */
   ssrData<T extends Record<string, unknown> = TData>(): T | undefined {
     if (typeof document === "undefined") return this.data as unknown as T;
-    const pass = this.#hydration;
+    const pass = hydrationByPage.get(this) ?? this.#hydration;
     if (!pass || pass.closed || pass.consumed) return undefined;
     pass.consumed = true;
     return this.data as unknown as T;

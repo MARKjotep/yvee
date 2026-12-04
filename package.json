@@ -1,6 +1,6 @@
 {
   "name": "yvee",
-  "version": "0.1.7",
+  "version": "0.2.0",
   "description": "TypeScript UI framework with reactive state, a TSX renderer, client-side routing with guards, server-side rendering, and browser storage and network helpers.",
   "keywords": [
     "typescript",
@@ -23,6 +23,14 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./browser": {
+      "types": "./dist/browser.d.ts",
+      "default": "./dist/browser.js"
+    },
+    "./server": {
+      "types": "./dist/server.d.ts",
+      "default": "./dist/server.js"
+    },
     "./jsx-runtime": {
       "types": "./dist/index.d.ts",
       "default": "./dist/jsx-runtime.js"
@@ -41,7 +49,9 @@
     "test": "bun test",
     "test:browser": "playwright test",
     "test:types": "tsc --noEmit -p tsconfig.consumer.json",
-    "demo": "bun run test/yvee-bun/server.ts",
+    "typecheck:examples": "tsc --noEmit -p tsconfig.examples.json",
+    "test:docs": "bun run scripts/check-doc-examples.ts",
+    "demo": "bun run examples/yvee-bun/server.ts",
     "build": "bun builder.ts",
     "prepublishOnly": "bun test && bun run build"
   },
@@ -55,13 +65,17 @@
   "homepage": "https://github.com/MARKjotep/yvee#readme",
   "dependencies": {},
   "devDependencies": {
-    "@xyrah/u": "link:@xyrah/u",
-    "@xyrah/oven": "^0.0.3",
     "@axe-core/playwright": "^4.14.1",
-    "@playwright/test": "^1.65.1",
+    "@fontsource/roboto": "^5.3.0",
+    "@playwright/test": "^1.65.2",
     "@types/bun": "^1.4.5",
+    "@xyrah/oven": "^0.0.6",
+    "@xyrah/u": "^0.0.2",
+    "dompurify": "3.5.0",
     "fake-indexeddb": "^6.2.8",
-    "typescript": "5.9.3"
+    "typescript": "5.9.3",
+    "vite": "^8.4.1",
+    "rossa": "^0.2.1"
   },
   "peerDependencies": {},
   "directories": {

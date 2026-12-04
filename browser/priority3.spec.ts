@@ -3,9 +3,11 @@ import { test, expect } from '@playwright/test';
 test('route commits move focus and announce the new title; reduced motion disables smooth route scrolling', async ({ page }) => {
   await page.goto('/a');
   await expect(page.locator('html')).toHaveAttribute('data-ready', 'yes');
+  const appId = await page.evaluate(() => window.fixture.app.id);
+  const routeStatus = page.locator(`[data-yvee-route-status=${JSON.stringify(appId)}]`);
   await page.getByText('Go B', { exact: true }).click();
   await expect(page.locator('h1')).toBeFocused();
-  await expect(page.locator('[data-route-status="fixture"]')).toHaveText('Route b');
+  await expect(routeStatus).toHaveText('Route b');
 
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.evaluate(() => {
@@ -19,7 +21,7 @@ test('route commits move focus and announce the new title; reduced motion disabl
   });
   await expect(page.locator('#fixture-anchor')).toBeFocused();
   expect(await page.evaluate(() => (window as Window & { routeScrollBehavior?: string }).routeScrollBehavior)).toBe('auto');
-  await expect(page.locator('[data-route-status="fixture"]')).toHaveText('Route c');
+  await expect(routeStatus).toHaveText('Route c');
 });
 
 test('records list rendering and route transition baselines', async ({ page }) => {

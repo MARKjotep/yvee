@@ -6,9 +6,42 @@ are compile-time contracts unless a runtime validator is explicitly described.
 Public signatures are authoritative; internal source paths are not stable
 subpath imports.
 
+**0.2.0 compatibility:** The documented Yvee exports retained in the
+v0.2.0 API inventory are stable from this release, including their signatures, types and
+behavior. Later experimental additions remain explicitly labeled and do not
+receive that stability promise. This is a stricter-than-usual
+compatibility promise for a pre-1.0 package: future 0.x releases must not make
+intentional breaking changes. New APIs require owner inclusion in the stable
+inventory or a visible `experimental` label. `QState` and `eventStream` remain
+available and deprecated; removals require a major release under the
+[versioning and deprecation policy](build-and-migration.md#compatibility-and-migration).
+
 For usage guidance see [Getting started](getting-started.md), [State](state.md),
 [Scopes](scopes.md), [Routing](routing.md), [Rendering](rendering.md) and
 [Data](data.md).
+
+## Extension points and ownership
+
+The stable extension points are the documented package APIs in this reference
+and the v0.2.0 compatibility inventory above. Use `Page.fetch`, `body` and
+`head`, route registration and guards to supply application behavior; use the
+browser/server entries to choose where an app runs. Fetch and guard callbacks
+receive abort signals, but cancellation is cooperative: application transports
+must honor the signal. Request helpers accept a custom fetch implementation
+when an application needs to compose transport behavior.
+
+For rendering, use TSX/`DOM`, documented attributes and events, or custom
+element types. Use the browser's DOM APIs for direct element access.
+The renderer's internal scheduler, binding tables and ownership maps are not
+extension contracts.
+
+Yvee does not currently provide a generic plugin registry, framework/bundler
+plugin, static deployment adapter, or stable development instrumentation hook.
+Use the documented browser/server facades, application fetch callbacks and
+ordinary build-tool configuration instead. Later additions such as
+`defineRoute`, `preloadRegion`, `ErrorBoundary`, retry backoff and request
+diagnostics remain explicitly experimental unless the owner adds them to the
+stable inventory.
 
 ## App, page and routing
 
@@ -31,19 +64,56 @@ For usage guidance see [Getting started](getting-started.md), [State](state.md),
 | `Constructor<T>` | Constructor type used by route registration APIs. |
 | `Transport` | Route kind: `page` or `socket`. |
 | `interpolate(pattern, params)` | Fills named route segments from supplied parameter values. |
+| `defineRoute(path)` | **Experimental.** Normalizes and validates one existing route pattern, then exposes its literal `path` and a typed `.to(params)` URL builder. |
+| `RouteParamNames<Path>` / `RouteParams<Path>` / `DefinedRoute<Path>` | **Experimental.** Extract whole-segment `:name` parameters and describe the route builder. |
 | `toURL(value)` | Parses a string or URL into Yvee's normalized path, search, hash and query parameters. |
 | `normalizePath(path)` | Normalizes leading, repeated and trailing slashes in a route path. |
 | `YveeURL` | Parsed URL shape containing normalized `path`, `search`, `hash`, and `URLSearchParams`. |
+| `buildReturnTo(url, to)` | Adds a rejected destination URL to a target URL as its `returnTo` query parameter. |
+| `readReturnTo(url)` | Reads and validates a `returnTo` destination from a URL; returns `undefined` when absent or invalid. |
+| `GuardContextInput<TApp,TPage,TData>` | Input shape accepted by the guard runner when constructing a `GuardContext`. |
+| `GuardRedirect` | Redirect result shape, including destination and optional replace/return-to settings. |
+| `RegionGuard<TApp,TPage,TData>` | Guard callback type for a region transition. |
+| `RegionGuardContext<TApp,TPage,TData>` | Guard context extended with the region transition details. |
+
+### Nested regions
+
+| Export | Description |
+| --- | --- |
+| `RegionCache` | Per-page region cache interface with `get()` and `set(value)`; values are retained under the page's documented keep-alive behavior. |
+| `RegionModule` | Lazy region module with a `default({ page, cache })` renderer and optional head contribution. |
+| `RegionLoader` | Async loader that resolves a `RegionModule`. |
+| `preloadRegion(page, id, options?)` | **Experimental.** Explicitly preloads one region module and up to eight static stylesheet URLs by default (hard cap 16); does not render or change navigation state. Abort stops waiting and future stylesheet hints, not a native module download. |
+| `PreloadRegionOptions` | **Experimental.** Optional `AbortSignal` and bounded `maxStyles` setting for `preloadRegion`. |
+| `RegionLeaveContext<TData>` | Page region-leave hook context containing source/target ids, target URL, params, data and page-lifetime signal. |
+| `RegionEnterContext` | Page region-enter hook context containing the settled region id. |
+| `regionLevel(options)` | Marks a level configuration with lazy shared chrome and child views for `regionTree`. |
+| `RegionLevelOptions` | Chrome loader, optional default view and child view loaders accepted by `regionLevel`. |
+| `RegionLevel` | Marked level configuration returned by `regionLevel`. |
+| `regionTree(entries)` | Flattens plain loaders and marked levels into the flat region loader map used by `Page.regions`. |
+| `RegionLevelMetadata` | Metadata for a level id: its default view and declared view segments. |
+| `RegionChromeContext` | Context passed to a level chrome renderer: owning page, region cache and child outlet. |
+| `RegionChromeModule` | Lazy level chrome module with a default outlet renderer and optional head contribution. |
+| `RegionChromeLoader` | Async loader resolving a `RegionChromeModule`. |
+| `regionLevelIds(regions)` | Returns level ids recorded by `regionTree`, in declaration order. |
+| `defaultViewFor(regions, regionId)` | Returns a recorded level's default view, or `undefined` for other ids. |
 
 `RouteMatch` exists in `src/yvee/routing/routes.ts` but is not exported from the
 package root; treat it as internal.
+
+`defineRoute`, `RouteParamNames`, `RouteParams` and `DefinedRoute` are
+experimental additions outside the stable inventory. The builder checks
+parameter names and required values at compile time and URL-encodes `string | number`
+values; matching still produces string params at runtime. It does not verify
+route registration or page data schemas, and callers append query strings and
+hashes themselves.
 
 ## Guards
 
 | Export | Description |
 | --- | --- |
 | `Guard<TApp,TPage,TData>` | Sync or async route decision callback. It can allow, stop or redirect based on the supplied context. |
-| `GuardContext<TApp,TPage,TData>` | Per-transition app, page, URL, readonly string params, data and abort signal. |
+| `GuardContext<TApp,TPage,TData>` | Per-transition app, page, URL, readonly string params, data and abort signal. Generic data types describe values supplied by the application; they do not validate runtime data. |
 | `GuardResult` | `allow`, `stop`, `redirect` with optional replace behavior, or `void` to continue. |
 | `GuardApp<TData>` | Minimal app shape with data and reactive URL for guard typing. |
 | `GuardFactory<Args,Context>` | Typed factory for producing reusable guards from configuration. |
@@ -52,7 +122,7 @@ package root; treat it as internal.
 | `requireGuard(predicate, fallback)` | Allows when a boolean predicate passes; otherwise returns a stop or configured/context-derived redirect. |
 | `allGuards(...guards)` | Runs guards sequentially and returns the first stop/redirect decision. Checks cancellation around each guard. |
 | `whenGuard(predicate, guard)` | Runs a guard only when its condition passes. |
-| `paramsGuard(validators, fallback)` | Requires each named route parameter to exist and pass its sync/async validator before page fetch. |
+| `paramsGuard(validators, fallback)` | Requires each named route parameter string to exist and pass its sync/async validator before page fetch; it accepts or rejects and does not parse or transform params. |
 | `ContextGuard<Context>` | Guard function type for a chosen context shape. |
 | `GuardPredicate<Context>` | Sync or async predicate used by conditional guard helpers. |
 | `GuardFallback<Context>` | Stop/redirect result or a callback that derives one from guard context. |
@@ -66,7 +136,8 @@ in [guard-design.md](guard-design.md).
 
 | Export | Description |
 | --- | --- |
-| `ServerOptions<TData>` | SSR app options including document root metadata, data defaults and a per-request `dataFactory`. |
+| `ServerOptions<TData>` | SSR app options including document root metadata, data defaults, a per-request `dataFactory`, and an optional inclusive `maxOutputBytes` limit for uncompressed UTF-8 document output. |
+| `ServerOutputLimitError` | Error exported from `yvee` and `yvee/server` when a bounded SSR render exceeds `maxOutputBytes`; it exposes the configured limit. |
 | `ServerRequest<TData>` | One render request: URL, optional data/error, CSP nonce and abort signal. |
 | `ServerStatusResult` | `{ html, status, reason? }` returned by `ServerRenderer.withStatus()`. `reason` is `"guard-stop"` only when a guard stopped the page and the 403 error result was rendered. |
 | `ServerDataContext<TData>` | Request data-factory input with normalized signal and `onDispose` registration. |
@@ -129,6 +200,10 @@ internal helper and is not a supported package export.
 | `Stored<T>` | Legacy shallow-sealed object helper with one-time `bind`, nested `set`, `safe` and a callback wrapper `fn`. It is not reactive storage. |
 | `successStatus<T>` | Generic success response shape with `success`, `data` and optional `message`. |
 | `errorStatus` | Generic error response shape with `success` and an `error` record. |
+| `statefulValue<T>` | Mapped tuple type that replaces each `IStateful<U>` entry with its value type `U`. |
+| `SetStateful<T>` | Concrete `Stateful<Set<T>>` implementation used by `SetState`. |
+| `RecStateful<T>` | Concrete `Stateful<T>` implementation used by `RecState`. |
+| `StateFeedbackError` | Error reported when a state's configured feedback notification limit suppresses further notifications. |
 
 ## Browser storage, IndexedDB and network
 
@@ -136,6 +211,7 @@ internal helper and is not a supported package export.
 | --- | --- |
 | `BrowserStore` | JSON wrapper for local or session storage with staged/immediate writes, versioned values and cross-document watchers. |
 | `local` / `session` | Preconfigured `BrowserStore` instances for `localStorage` and `sessionStorage`. |
+| `readCookie(name)` | Reads a named browser cookie, returning `undefined` when no document or cookie is available. |
 | `StoredValue<T>` | Staged JSON value. Assign/set changes memory; `save()` persists and `remove()` deletes its key. |
 | `VersionedValue<T>` | Validated versioned-key accessor with sequential migrations, fallback, set/remove and event watching. |
 | `StorageSchema<T>` | Version, type-guard validator, fallback factory and destination-version migration map. |
@@ -143,16 +219,21 @@ internal helper and is not a supported package export.
 | `StorageWatchOptions` | Abort signal or disposal scope for a storage-event listener. |
 | `IndexedDatabase.open(name, version, schemas, options)` | Opens/upgrades a browser IndexedDB database and returns repositories for registered schema objects. Call `close()` to release the connection. |
 | `OpenOptions` | IndexedDB factory override, blocked-upgrade callback and synchronous upgrade transaction callback. |
-| `Schema<T>` | Typed object-store schema with one primary column, validation defaults and index declarations. |
+| `Schema<T>` | Typed object-store schema with one primary column, write-time validation defaults and index declarations. IndexedDB reads trust records already stored and do not revalidate them. |
 | `Column` / `ColumnType` | IndexedDB field definition and its supported value-type name. |
 | `t` | Column builders: text, safe integer, finite number, boolean, timestamp, structured-clone JSON and generated serial key. |
-| `DbRepository<T>` | Async store operations: insert/put/find/findAll/index query/count/update/delete/clear. Each operation uses its own transaction. |
+| `DbRepository<T>` | Async store operations: insert/put/find/findAll/index query/count/update/delete/clear. Each operation uses its own transaction; read results are typed as `T` without revalidation. |
 | `requestJSON<T>(input, options)` | Fetches and parses JSON, checks HTTP status, validates through a caller type predicate, forwards cancellation and supports bounded safe-method retries. |
-| `JSONRequestOptions<T>` | Fetch options plus required validator and optional retry policy/custom fetch implementation. |
-| `RequestRetry` | Additional-attempt count and fixed retry delay for eligible idempotent methods. |
+| `JSONRequestOptions<T>` | Fetch options plus required validator, optional retry policy/custom fetch implementation, and an experimental `onDiagnostic` callback for redacted failure details. |
+| `RequestRetry` | Additional-attempt count, fixed delay, and optional experimental exponential backoff for eligible safe methods. |
 | `HTTPError` | Error carrying the non-success `Response` from `requestJSON`. |
+| `CsrfOptions` | Request CSRF configuration for token header/body field, minting endpoint and allowed origins. |
+| `requestForm<T>(url, options)` | Submits a JSON or `FormData` body and resolves to a success/error result without throwing. Optional `validate` checks parsed success JSON; without it `T` is a caller assertion. |
+| `FormRequestOptions<T>` | Request body/data, optional type guard, CSRF, fetch override, standard request options and experimental `diagnostics: true` opt-in. |
+| `FormResult<T>` | Non-throwing form result with status, optional typed success data and optional error text. Its experimental `diagnostic` field appears only for opted-in failures. |
 | `SocketHub` | App-owned WebSocket route loader, reconnect policy, unload and close-all manager. |
 | `SocketController` | Base route controller with lifecycle callbacks, JSON sending and typed/validated message handling. |
+| `SocketConnectionState` | Connection state type exposed by `SocketController.state`: `connecting`, `open` or `closed`. |
 | `SocketLoadOptions` | Socket abort signal and optional bounded reconnect policy. |
 | `JsonMessageOptions<T>` | Socket payload type guard and parse/validation/handler error callback. |
 | `MessageFailure` | Socket error phase: parse, validation or handler. |
@@ -162,6 +243,18 @@ internal helper and is not a supported package export.
 | `EventStream` | Explicit shared EventSource owner; closing an owner releases only its callbacks and the last owner closes the shared connection. |
 | `eventStream(...)` | Deprecated shared-stream convenience alias; prefer `eventStreams` for dedicated connections. |
 | `EventMap` | Record of named EventSource handlers used by `EventStream`. |
+
+`RequestRetry` uses a fixed, abortable `delayMs` by default (100 ms when
+omitted). Its experimental `backoff: "exponential"` mode grows from that base,
+caps waits at `maxDelayMs` (30,000 ms by default), and applies full jitter by
+default; `jitter: false` selects deterministic delays. These fields and this
+backoff behavior are experimental; retries remain limited to bodyless GET,
+HEAD and OPTIONS requests.
+
+The experimental `JSONRequestOptions.onDiagnostic` callback and
+`FormRequestOptions.diagnostics` opt-in report only a failure category and, for
+HTTP failures, the status. They omit URLs, headers, bodies, raw messages and
+causes; existing thrown errors and default `FormResult` shapes are unchanged.
 
 See the [IndexedDB guide](../src/core/indexeddb/README.md) for schema examples
 and data lifetime guidance. IndexedDB remains browser-managed persistent storage;
@@ -183,6 +276,18 @@ The root entry also re-exports these helpers (`jsx`, `jsxs`, `jsxDEV`,
 `Fragment`) plus the `JSX` type namespace so a single `dist/index.d.ts` covers
 both entries.
 
+## Browser and server entry-only exports
+
+These names are exported only by their platform subpath. Other names reachable
+from `yvee/browser` and `yvee/server` are described in the root tables above.
+
+| Export | Package subpath | Description |
+| --- | --- | --- |
+| `BrowserYvee` | `yvee/browser` | Browser app class with explicit `mount()`/`dispose()` lifecycle and hydration support; see [platform entries](platform-entries.md#browser-app). |
+| `BrowserYveeOptions` | `yvee/browser` | Constructor options: `base`, root `id`, and browser `history` selection. |
+| `ServerYvee` | `yvee/server` | Request-oriented app class for HTML and status rendering without mounting browser code; see [platform entries](platform-entries.md#server-app). |
+| `ServerYveeOptions` | `yvee/server` | Constructor options: `base`, root `id`, client entry URL, and stylesheet/index URL. |
+
 ## DOM, TSX and browser element helpers
 
 | Export | Description |
@@ -191,27 +296,75 @@ both entries.
 | `dom` | Classic JSX element factory for the legacy `"jsx": "react"` setup; the renderer itself also exposes it. |
 | `frag` | Classic JSX fragment factory for the legacy setup that groups children without a wrapper element. |
 | `DOMAttr` | Attribute/event shape accepted by renderer nodes. |
+| `DOMComponentAttr` | Base custom component attribute shape, including framework event bindings and element references. |
+| `EAttr` | Renderer attribute shape for intrinsic elements, extending component attributes with native DOM attributes. |
+| `DOMEvents<T>` | Typed event callback map for supported DOM events on an element type. |
+| `c_events<T>` | Event callback properties shared by the element attribute interfaces. |
 | `DOMValue<T>` | Static or reactive DOM attribute value type. |
 | `DOMRenderable` / `DOMContext` | Values and promise-capable contexts accepted as DOM children. |
 | `DOMComponent<Props>` / `DOMComponentProps<Props>` | Typed function component and its attributes/custom props. |
+| `ErrorBoundary` / `ErrorBoundaryProps` | **Experimental.** Component boundary for rejected async construction and promise-valued contexts returned by its lazy `render` callback; route error pages and SSR status remain separate. |
 | `DVal<T>` | Reactive or direct DOM value contract used by attributes and children. |
 | `renderDom(value, idm?)` | Converts a DOM tree into markup plus deferred browser binding instructions. |
 | `RenderedDOM` / `renderedDom` | Markup, binding instructions and optional root ID returned from rendering. Lowercase alias is retained for compatibility. |
-| `$<Element>(selector, parent?)` | Queries one element and wraps it in `Elem`; returns undefined when no match or when no document exists. It also wraps an existing element directly. |
-| `Elem<Element>` | Chainable browser element wrapper for class, event, content, query, animation and attribute/property operations. `insert().HTML()` and raw property APIs require trusted input. |
 | `Elements` / `TagNames` | Union types of supported HTML/SVG element instances and tag names. |
-| `_$<Element>` / `$_<Element>` | Optional and required `Elem` wrapper aliases. |
 | `Toggled(condition, value, otherwise?)` | Returns one of two values according to a boolean condition. |
-| `setContentRenderer(renderer)` | Installs an application content renderer for `$` helpers and returns a conditional reset function. |
-| `renderContent(value, parentId?)` | Renders through the configured content renderer or escapes a value as text by default. |
-| `ContentRenderer` / `RenderedContent` | Renderer callback and its HTML plus optional async commit operation. |
 | `CSSStyle` | Style-object type accepted by element helpers. |
 | `ElementAttributes` | Mapping from HTML/SVG tag names to their typed attribute interfaces. |
 | `getElementById(id)` | Typed `document.getElementById` helper returning an `Elements` value. |
 | `IDNotConnected()` | Reports ids referenced by the page that are not currently connected (used by element helpers). |
 
-The root entry also re-exports typed HTML/SVG attributes, DOM event types, style
-values and the `$` query/class/attribute/event/animation helpers.
+The root entry also re-exports typed HTML/SVG attributes, DOM event types and
+style values. The query and element wrapper APIs live in
+[`@yvee/qt`](../packages/qt/README.md).
+
+The individual intrinsic attribute interfaces are also exported. Each is the
+typed attribute shape for the corresponding HTML element; common fields are
+inherited from `IntrinsicAttr` and element-specific fields follow that element's
+DOM attributes. The exact exported names are `aAttr`, `areaAttr`, `audioAttr`,
+`baseAttr`, `blockquoteAttr`, `buttonAttr`, `canvasAttr`, `colAttr`,
+`colgroupAttr`, `contenteditableAttr`, `dataAttr`, `delAttr`, `detailsAttr`,
+`dialogAttr`, `embedAttr`, `fieldsetAttr`, `formAttr`, `iframeAttr`, `imgAttr`,
+`inputAttr`, `insAttr`, `labelAttr`, `liAttr`, `linkAttr`, `mapAttr`, `menuAttr`,
+`metaAttr`, `meterAttr`, `objectAttr`, `olAttr`, `optgroupAttr`, `optionAttr`,
+`outputAttr`, `paramAttr`, `progressAttr`, `qAttr`, `scriptAttr`, `selectAttr`,
+`sourceAttr`, `styleAttr`, `tdAttr`, `textareaAttr`, `thAttr`, `timeAttr`,
+`trackAttr` and `videoAttr`. `IntrinsicAttr` is the common intrinsic element
+attribute base. `SVGAttributes` maps SVG attribute names to their value types;
+`svgAttr`, `svgIntrinsicAttr` and `svgETextAttr` provide exported SVG attribute
+shapes used by the renderer. `DOMComponentAttr`, `EAttr`, `c_events` and
+`DOMEvents` describe the component, intrinsic-element and event portions of
+those shapes.
+
+`ATTR` serializes renderer attribute records, and `attr_value(value,
+attributeName?)` serializes one attribute value. These are lower-level renderer
+exports. `isClient` reports whether the current runtime has a `window` global.
+`renderDomWithBudget(node, idm?, budget?, signal?)` is the output-budget-aware
+renderer entry used by server rendering; ordinary callers can use `renderDom`.
+
+### Keyed lists
+
+| Export | Description |
+| --- | --- |
+| `keyed(source, options)` | Creates an opaque keyed-list child descriptor from a stateful readonly item array and key/render callbacks. |
+| `KeyedList` | Opaque descriptor accepted as a DOM child. |
+| `KeyedListKey` | String or number key type accepted by a keyed list. |
+| `KeyedRow<T>` | Row renderer input containing readonly stateful item and index values. |
+| `KeyedListOptions<T>` | Key selector and row renderer callbacks supplied to `keyed`. |
+| `KeyedListSource<T>` | Readonly stateful source of a readonly item array. |
+| `isKeyedList(value)` | Type guard for descriptors created by `keyed`; structural lookalikes are not accepted. |
+| `getKeyedListDescriptor(value)` | Low-level renderer helper that retrieves a keyed descriptor's source and options. |
+| `encodeKeyedListKey(key)` | Produces a deterministic type-tagged marker for a string or finite numeric key. |
+| `validateKeyedListKeys(keys)` | Checks keys for supported types and duplicates; narrows the array to `KeyedListKey[]`. |
+
+### Scoped element registry
+
+| Export | Description |
+| --- | --- |
+| `registerScopedElement(key, element)` | Registers an element under a scoped renderer key for `getElementById` lookup. |
+| `reserveScopedElement(key)` | Reserves a scoped renderer key before its element is registered. |
+| `clearScopedElement(key)` | Clears the current element for a scoped key while retaining the reservation. |
+| `unregisterScopedElement(key)` | Clears the element and releases its scoped key. |
 
 ### Internal renderer helpers
 
@@ -219,6 +372,14 @@ values and the `$` query/class/attribute/event/animation helpers.
 and `inlineContent` are implemented in source but are **not** exported from the
 `yvee` root entry. They are lower-level renderer internals; ordinary applications
 should use `Yvee.render` and the public helpers above.
+
+`renderDomWithBudget`, `ATTR`, `attr_value`, `isKeyedList`,
+`getKeyedListDescriptor`, `encodeKeyedListKey`, `validateKeyedListKeys` and the
+scoped element registry functions above are currently root exports used by
+lower-level rendering or DOM integration. Their presence here describes their
+current signatures and behavior. These names are included in the owner-approved
+v0.2.0 stable inventory even though most application code should use the higher-
+level helpers above.
 
 ## Public API compatibility and deprecations
 
@@ -239,13 +400,23 @@ Storage's staged and immediate operations have distinct behavior and both remain
 supported. Low-level exports are retained for compatibility; new application
 code should use the documented entry points and avoid depending on private maps.
 
+The v0.2.0 stability policy covers the Yvee names retained in the documented
+package export inventory after the [Qt extraction](build-and-migration.md#browser-query-package). `ErrorBoundary`, `ErrorBoundaryProps`,
+`preloadRegion`, `PreloadRegionOptions`, `defineRoute`, `RouteParamNames`,
+`RouteParams`, and `DefinedRoute` are later experimental additions.
+The opt-in `RequestRetry` backoff fields and safe
+request diagnostics are experimental and add no export name. Other new exports require owner-
+approved stable inclusion or a visible `experimental` label; intentional
+breaking changes and removals are reserved for 1.0.0 or a later major release.
+See the [versioning and deprecation policy](build-and-migration.md#compatibility-and-migration).
+
 `app.head()` accepts the same head result as `Page.head()`: a DOM node, a style
 string, or a `HeadConfig` record. Use DOM nodes for shared markup and reactive
 head attributes; existing record-based metadata remains supported.
 
 ## Version
 
-This documentation targets `yvee@0.1.7`. The package `exports` map exposes the
+This documentation targets planned `yvee@0.2.0` (not yet published). The package `exports` map exposes the
 root entry (`import ... from "yvee"`) plus the automatic JSX runtime subpaths
 (`yvee/jsx-runtime` and `yvee/jsx-dev-runtime`). Run `bun run test:types` in this
 repository for consumer TSX, context inference and expected-invalid calls.

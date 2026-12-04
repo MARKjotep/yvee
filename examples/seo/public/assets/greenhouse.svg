@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" role="img" aria-labelledby="title">
+  <title id="title">A Morning in the Glasshouse</title>
+  <rect width="1200" height="630" fill="#e8f2f3"/>
+  <path d="M250 500V220l350-145 350 145v280H250Z" fill="#c3ded5" stroke="#315b4d" stroke-width="18"/>
+  <path d="M600 80v420M270 230h660M270 370h660" stroke="#315b4d" stroke-width="16"/>
+  <path d="M0 520c140-90 245-88 390 0s260 78 395-2 270-92 415 2v110H0Z" fill="#6e9b6a"/>
+  <text x="72" y="112" fill="#183e3a" font-family="system-ui,sans-serif" font-size="54" font-weight="700">A Morning in the Glasshouse</text>
+</svg>

@@ -1,11 +1,17 @@
-import { validateAttribute } from "@/dom/render/trust.dom";
-import type { Elements } from "@/$/query.$";
+import { validateAttribute } from "@/core/util/attribute-validation.core";
+import type { Elements } from "@/core/util/element.core";
 import { Ref } from "@/core/ref.core";
 import { Stateful } from "@/core/state/stateful.core";
 import { CATT } from "@/dom/render/cat.dom";
-import { isArray, isObject, isPlainObject, oItems } from "@/utils";
+import { isArray, isObject, isPlainObject, oItems, reCamel } from "@/utils";
 import type { EAttr } from "./types.dom";
-import { attr_value, dom_attr_value, isBooleanAttribute } from "./value.dom";
+import { attr_value, attr_value_source, dom_attr_value, isBooleanAttribute } from "./value.dom";
+
+const boundedAttributeValue = (value: unknown, attributeName?: string) => ({
+  __boundedAttributeValue: true as const,
+  value,
+  attributeName,
+});
 
 export * from "./types.dom";
 export * from "./events.dom";
@@ -21,7 +27,7 @@ function Callback(attr: string, pre?: string) {
   switch (pre ?? attr) {
     case "style":
       return function (this: Elements, value: unknown) {
-        this.style.setProperty(attr, dom_attr_value(value));
+        this.style.setProperty(attr.startsWith("--") ? attr : reCamel(attr), dom_attr_value(value));
       };
     default:
       return function (this: Elements, value: unknown) {
@@ -32,7 +38,7 @@ function Callback(attr: string, pre?: string) {
           this.toggleAttribute(attr, value === true);
           return;
         }
-        const text = dom_attr_value(value);
+        const text = dom_attr_value(value, attr);
         validateAttribute(attr, text);
         this.setAttribute(attr, text);
       };
@@ -42,6 +48,18 @@ function Callback(attr: string, pre?: string) {
 export class ATTR {
   constructor(public attr: EAttr = {}) {}
   get(catt: CATT, attr: EAttr = this.attr, pre?: string) {
+    return this.populate(catt, attr, pre);
+  }
+  /** SSR path; CATT charges the complete serialized attribute sequence in order. */
+  getBounded(catt: CATT) {
+    catt.boundedAttributes = true;
+    this.populate(catt, this.attr);
+  }
+  private populate(catt: CATT, attr: EAttr, pre?: string) {
+    const valueForOutput = (value: unknown, attributeName?: string) =>
+      catt.boundedAttributes
+        ? boundedAttributeValue(attr_value_source(value, attributeName), attributeName)
+        : attr_value(value, attributeName);
     const processValue = (k: string, v: any) => {
       if (
         pre !== "style" &&
@@ -50,29 +68,31 @@ export class ATTR {
       ) {
         return;
       }
-      if (pre !== "style" && !(v instanceof Stateful) && !isObject(v)) validateAttribute(k, dom_attr_value(v));
+      if (pre !== "style" && !(v instanceof Stateful) && !isObject(v)) validateAttribute(k, dom_attr_value(v, k));
       //
       if (isArray(v)) {
         if (!pre) validateAttribute(k, dom_attr_value(v));
-        catt.attr_push(k, attr_value(v), pre);
+        catt.attr_push(k, valueForOutput(v, pre ? undefined : k), pre);
       } else if (v instanceof Stateful) {
         const entry = pre ? `${pre}_${k}` : k;
-        catt.states.push(
-          v.call(Callback(k, pre) as (this: Elements, arg: any) => void, entry),
-        );
+        const callback = Callback(k, pre) as (this: Elements, arg: any) => void;
+        const setup = v.call(callback, entry);
+        catt.states.push(setup);
+        catt.addBinding({ source: v, callback, phase: "update", nodeKey: catt.id ?? catt.xid, setup, setupIdentity: {} });
 
-        processValue(k, v.value);
+        processValue(k, catt.stateValue(v));
       } else if (isObject(v)) {
         if (isPlainObject(v) && !pre) {
-          this.get(catt, v as any, k);
+          this.populate(catt, v as any, k);
         }
       } else {
-        catt.attr_push(k, attr_value(v), pre);
+        catt.attr_push(k, valueForOutput(v, pre ? undefined : k), pre);
       }
     };
 
     oItems(attr).forEach(([k, v]) => {
       const ok = String(k);
+      if (catt.scoped && (ok.toLowerCase() === "data-yv-node" || ok.toLowerCase() === "data-yv-row")) throw new TypeError(`The ${ok} attribute is reserved by Yvee.`);
       if (!(pre === "style" ? isValidStyleName(ok) : isValidAttributeName(ok))) {
         return;
       }
@@ -83,7 +103,7 @@ export class ATTR {
         if (v instanceof Ref) {
           catt.events.obj({
             element() {
-              v.element = this;
+              return v.claim(this);
             },
           });
         }

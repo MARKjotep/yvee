@@ -1,12 +1,7 @@
 import { checkGuards, checkRegionGuards, guardsFor, type Guard } from "../guards";
-import {
-  combineHead,
-  normalizeHeadValue,
-  type HeadConfig,
-  type HeadResult,
-} from "../rendering/head";
-import { FailurePage, MissingPage, type Page } from "../pages/page";
-import type { YveeURL } from "../routing/path";
+import { combineHead, normalizeHeadValue, type HeadConfig, type HeadResult } from "../rendering/head/config";
+import { bindHydrationPass, FailurePage, MissingPage, type Page } from "../pages/page";
+import { normalizePath, type YveeURL } from "../routing/path";
 import { RouteBook, type Constructor } from "../routing/routes";
 import { clearRegionCache, regionCache, regionHead, regionModule, resolveRegionId } from "./regions";
 
@@ -20,6 +15,8 @@ export type PageLoad =
       regionHead?: HeadConfig;
       /** Route-level head before the region contribution, for later recombination. */
       baseHead?: HeadConfig;
+      /** Matched, normalized registered route pattern for eligible page views. */
+      route?: string;
       url: YveeURL;
       page?: Page;
       failure?: unknown;
@@ -54,6 +51,7 @@ export async function loadPage<TData extends Record<string, unknown>, TApp>({
   const status = error ?? (Controller ? undefined : 404);
   const ErrorPage = errors.get(status ?? 404) ?? (status === 404 ? MissingPage : FailurePage);
   const page = (status === undefined && Controller ? new Controller() : new ErrorPage()) as Page<TData>;
+  bindHydrationPass(page, app);
   if (status !== undefined) page.status = status;
 
   assignRoute(page, url, match?.params, data);
@@ -68,7 +66,17 @@ export async function loadPage<TData extends Record<string, unknown>, TApp>({
 
     const loaded = await renderPage(page, url, app, signal);
     if ("decision" in loaded) { disposePage(page); return loaded.decision; }
-    return { ...loaded, url, dispose: pageDispose(page) };
+    return {
+      ...loaded,
+      url,
+      ...(
+        status === undefined && match && loaded.status < 400 &&
+          !(page instanceof FailurePage) && !(page instanceof MissingPage) && !("failure" in loaded)
+      ? { route: routes.patternFor(match.entry) }
+          : {}
+      ),
+      dispose: pageDispose(page),
+    };
   } catch (failure) {
     disposePage(page);
     if (signal.aborted) throw signal.reason ?? failure;
@@ -92,7 +100,7 @@ function assignRoute(
   data: Record<string, unknown>,
 ) {
   page.url = url;
-  page.path = url.path;
+  page.path = normalizePath(url.path);
   page.params = params ?? {};
   page.data = Object.assign(Object.create(null), page.data, data);
 }
@@ -109,6 +117,7 @@ async function renderPage(page: Page, url: YveeURL, app: unknown, signal: AbortS
       signal: page.resources.signal,
       resources: page.resources,
     });
+    page.resources.signal.throwIfAborted();
     Object.assign(page.data, fetched);
   }
 
@@ -178,8 +187,12 @@ async function initializeRegion(page: Page, app: unknown, signal: AbortSignal): 
   if (decision) return { decision };
   page.region.value = id;
   const module = await regionModule(page, id);
-  page.regionContent.value = await module.default({ page, cache: regionCache(page, id) });
+  signal.throwIfAborted();
+  const content = await module.default({ page, cache: regionCache(page, id) });
+  signal.throwIfAborted();
+  page.regionContent.value = content;
   const head = await regionHead(page, module);
+  signal.throwIfAborted();
   return head === undefined ? {} : { head };
 }
 
@@ -253,6 +266,7 @@ async function renderFailure<TData extends Record<string, unknown>, TApp>({
   if (original.constructor === ErrorPage) throw failure;
 
   const page = new ErrorPage() as Page<TData>;
+  bindHydrationPass(page, app);
   assignRoute(page, url, original.params, data);
   page.error = failure;
   page.status = status;
@@ -277,7 +291,7 @@ async function renderFailure<TData extends Record<string, unknown>, TApp>({
 function ownPageSignal(page: Page, signal: AbortSignal) {
   const abort = () => {
     try { disposePage(page); }
-    catch (error) { console.error("Yvee aborted page cleanup failed", error); }
+    catch { console.error("Yvee aborted page cleanup failed"); }
   };
   if (signal.aborted) abort();
   else {

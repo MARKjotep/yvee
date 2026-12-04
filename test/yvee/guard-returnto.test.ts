@@ -91,6 +91,38 @@ describe("guard returnTo", () => {
     expect(readReturnTo(toURL("/login?returnTo=%2Faccount"))).toBe("/account");
   });
 
+  it("does not read query-like text inside a URL fragment", () => {
+    const target = "/login#section?returnTo=%2Faccount";
+    expect(readReturnTo(target)).toBeUndefined();
+    expect(readReturnTo(new URL(`https://example.test${target}`))).toBeUndefined();
+    expect(readReturnTo(toURL(target))).toBeUndefined();
+  });
+
+  it("returns only safe single-slash in-app paths and preserves query and hash", () => {
+    for (const target of ["/account", "/account?tab=billing#invoices", "/account?x=a+b#part-1"]) {
+      const encoded = encodeURIComponent(target);
+      expect(readReturnTo(`/login?returnTo=${encoded}`)).toBe(target);
+      expect(readReturnTo(new URL(`https://example.test/login?returnTo=${encoded}`))).toBe(target);
+      expect(readReturnTo(toURL(`/login?returnTo=${encoded}`))).toBe(target);
+    }
+  });
+
+  it("rejects external, ambiguous, controlled and malformed returnTo values", () => {
+    const unsafe = [
+      "https://example.test/path", "javascript:alert(1)", "//example.test/path", "///example.test/path",
+      "\\\\example.test\\path", "/\\example.test", "/account\\admin", "/account\nadmin", "/account\u0000admin",
+      "/%2Fexample.test/path", "/%5Cexample.test/path", "/account%0Aadmin", "/account%ZZ", "/account%E0%A4%A",
+    ];
+    for (const target of unsafe) {
+      const encoded = encodeURIComponent(target);
+      expect(readReturnTo(`/login?returnTo=${encoded}`), target).toBeUndefined();
+      expect(readReturnTo(new URL(`https://example.test/login?returnTo=${encoded}`)), target).toBeUndefined();
+      expect(readReturnTo(toURL(`/login?returnTo=${encoded}`)), target).toBeUndefined();
+    }
+    expect(readReturnTo("/login?returnTo=%2Faccount%ZZ")).toBeUndefined();
+    expect(readReturnTo("/login?returnTo=%2Faccount%E0%A4%A")).toBeUndefined();
+  });
+
   it("returns undefined when no returnTo parameter exists", () => {
     expect(readReturnTo("/login")).toBeUndefined();
     expect(readReturnTo("/login?next=%2Faccount")).toBeUndefined();
@@ -115,5 +147,32 @@ describe("guard returnTo", () => {
     const result = await app.server().withStatus({ url: "/account?tab=1" });
     expect(result.status).toBe(200);
     expect(result.html).toContain("Login returnTo=/account?tab=1");
+  });
+
+  it("follows adversarial guard redirect targets only as in-app paths", async () => {
+    const cases = [
+      { to: "https://outside.test/account?tab=1#details", expected: "/account?tab=1#details" },
+      { to: "//outside.test/account?tab=2", expected: "/account?tab=2" },
+      { to: "javascript:account", expected: "/account" },
+      { to: "/account\n?tab=3", expected: "/account?tab=3" },
+      { to: "/account?next=%ZZ", expected: "/account?next=%ZZ" },
+    ];
+
+    for (const { to, expected } of cases) {
+      class StartPage extends Page {}
+      class DestinationPage extends Page {
+        override body() { return `destination:${this.url.path}${this.url.search}${this.url.hash}`; }
+      }
+      const destination = toURL(to);
+      const app = new Yvee({ history: false });
+      app.register(route("/start")(StartPage), route(destination.path)(DestinationPage));
+      app.use(({ url }) => url.path === "/start"
+        ? { kind: "redirect" as const, to }
+        : { kind: "allow" as const });
+
+      const result = await app.server().withStatus({ url: "/start" });
+      expect(result.status, to).toBe(200);
+      expect(result.html, to).toContain(`destination:${expected}`);
+    }
   });
 });

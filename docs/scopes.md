@@ -113,6 +113,16 @@ request and pass it explicitly; it is not resolved by global `Scope.use` or
 `Field` decorators. See [SSR request ownership](rendering.md#ssr-request-ownership)
 for the full request lifecycle.
 
+The registry has no nested scope override or per-`Yvee`-root provider API.
+`Scope.use` always reads the package-global registry, so a named registration
+is shared by code using that loaded package instance; creating another app root
+does not make that registration app-local. `Scope.create` containers can use
+the same names as global or other request containers because each container is
+private, but their handles must be passed explicitly to the code that needs
+them. Request isolation therefore comes from creating and passing a fresh
+container, not from nested lookup or automatic root context. Cross-root client
+context and listener isolation are not established by this API.
+
 ## `Stored`
 
 `Stored<T>` is a legacy shallow-sealed object helper. It offers one-time `bind`,
@@ -129,7 +139,14 @@ const api = config.safe("api");
 ```
 
 Prefer `State`/`Scope` for new code. `Stored` remains available for
-compatibility.
+compatibility. Its `__` getter is a mutable, caller-owned raw escape hatch.
+With `{ dev: true }`, it logs only fixed bind/update activity labels; it does
+not print keys or values. This diagnostic output does not make stored data
+safe to expose elsewhere.
+Changes made through it, including changes to nested objects, bypass
+`Stored.set` checks and Yvee's hostile-key guarantees. Do not pass untrusted
+objects to `__` or mutate untrusted nested data through it; validate data and
+use own-property-safe operations at trust boundaries.
 
 ## Response shapes
 

@@ -2,16 +2,57 @@
 
 All notable changes to `yvee` are recorded here.
 
-## Unreleased
+The current package candidate is `0.2.0`; it has not been published. See the
+[0.2.0 release-notes draft](docs/release-notes-0.2.0-draft.md) and
+[0.2.0 release process](docs/release-process-0.2.0.md). The former 1.0 release
+notes are retained as future planning material; this changelog does not
+announce a publication.
+
+## 0.2.0 — Draft; not published
+
+### Compatibility
+
+- Starting with 0.2.0, the documented Yvee exports retained after the companion
+  package extraction are stable. Future
+  0.x releases must remain backward-compatible; intentional breaking changes
+  and stable API removals are reserved for 1.0.0 or a later major release.
+  See the [versioning and migration policy](docs/build-and-migration.md#compatibility-and-migration).
 
 ### Changed
 
-- The build toolchain now uses the published `@xyrah/oven` ^0.0.3 dev
+- The browser query and element wrapper moved to the independently
+  published `@yvee/qt` package. [Migration guide](docs/build-and-migration.md#browser-query-package).
+- The build toolchain now uses the published `@xyrah/oven` ^0.0.5 dev
   dependency instead of the previous linked local build (0.0.1). Oven remains a
   dev-only dependency; no runtime dependency was added.
-- `dist/` rebuilt with the published toolchain: the output is byte-identical to
-  0.1.7, so no runtime or declaration types changed.
+- State updates can opt into a positive-integer `feedbackLimit`; exceeding it
+  reports the exported `StateFeedbackError` and suppresses notifications until
+  the update drain is quiescent. The default remains unlimited.
+- Server-rendered bootstrap data now carries an app owner and is consumed only
+  by the matching app. Initial hydration is scoped to its app, including when
+  multiple roots or delayed error pages overlap. Browser CSRF token caching is
+  scoped to its fetch transport; server requests do not share a module cache.
+- DOM cleanup is scoped per rendered root: resetting one root preserves other
+  roots' global listeners, and a released element ref clears only the element
+  it assigned. Head base elements can be owned by nested apps and restored on
+  disposal. Static Unicode routes match both literal and URL-encoded paths.
+- `dist/` was rebuilt with the published toolchain and includes these runtime
+  and declaration changes; it is not byte-identical to 0.1.7.
 - Dev dependency `@axe-core/playwright` bumped from ^4.14.0 to ^4.14.1.
+
+### Experimental additions
+
+- Added an experimental `ErrorBoundary` for rejected asynchronous component
+  construction and promise-valued component contexts.
+- Added experimental `defineRoute()` typed path builders and explicit
+  `preloadRegion()` for bounded region-module and stylesheet preloading.
+- Added opt-in experimental exponential retry backoff for eligible bodyless
+  safe requests, plus redacted diagnostics in JSON and form request helpers.
+  Defaults remain unchanged.
+
+These additions are outside the stable Yvee API inventory and are
+marked experimental in the API reference. Their contracts may change before
+1.0.0.
 
 ## 0.1.7 — 2026-11-25
 

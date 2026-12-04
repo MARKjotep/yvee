@@ -85,7 +85,7 @@ export function regionTree(
   const flat: Record<string, RegionLoader> = {};
   const levels: Record<string, RegionLevelMetadata> = {};
   for (const [id, entry] of Object.entries(entries)) {
-    if (isRegionLevel(entry)) levels[id] = expandLevel(flat, id, entry);
+    if (isRegionLevel(entry)) defineOwn(levels, id, expandLevel(flat, id, entry));
     else addLoader(flat, id, entry);
   }
   Object.defineProperty(flat, LEVEL_METADATA, { value: levels });
@@ -109,7 +109,8 @@ export function defaultViewFor(
   regions: Record<string, RegionLoader>,
   regionId: string,
 ): string | undefined {
-  return (regions as RegionMapWithLevels)[LEVEL_METADATA]?.[regionId]?.defaultView;
+  const metadata = (regions as RegionMapWithLevels)[LEVEL_METADATA];
+  return metadata && Object.hasOwn(metadata, regionId) ? metadata[regionId]!.defaultView : undefined;
 }
 
 function isRegionLevel(entry: RegionLoader | RegionLevel): entry is RegionLevel {
@@ -138,7 +139,16 @@ function expandLevel(
 
 function addLoader(flat: Record<string, RegionLoader>, id: string, loader: RegionLoader) {
   if (Object.hasOwn(flat, id)) throw new Error(`Duplicate Yvee region id "${id}" in region tree.`);
-  flat[id] = loader;
+  defineOwn(flat, id, loader);
+}
+
+function defineOwn<T>(record: Record<string, T>, key: string, value: T): void {
+  Object.defineProperty(record, key, {
+    value,
+    enumerable: true,
+    configurable: true,
+    writable: true,
+  });
 }
 
 /** A cache that never retains anything; chrome must stay stateless. */

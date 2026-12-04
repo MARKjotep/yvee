@@ -1,0 +1,119 @@
+{
+  "schema": "yvee-framework-comparison-build-v1",
+  "generatedAt": "2026-12-02T08:27:39.192Z",
+  "build": {
+    "runtime": "Bun 1.4.5",
+    "target": "browser",
+    "minified": true,
+    "sourcemaps": false,
+    "splitting": false,
+    "externalDependencies": false,
+    "nodeEnv": "production",
+    "solidBuilder": "Vite 8.4.1 with @solidjs/vite-plugin 3.0.1"
+  },
+  "frameworks": {
+    "preact": "11.2.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "vue": "3.5.46",
+    "svelte": "5.59.2",
+    "solid-js": "2.0.4",
+    "@solidjs/web": "2.0.4",
+    "@solidjs/vite-plugin": "3.0.1",
+    "vite": "8.4.1",
+    "yvee": "0.1.7"
+  },
+  "bundles": [
+    {
+      "name": "vanilla-entry",
+      "file": "vanilla-entry.js",
+      "bytes": 378
+    },
+    {
+      "name": "preact-entry",
+      "file": "preact-entry.js",
+      "bytes": 13358
+    },
+    {
+      "name": "react-entry",
+      "file": "react-entry.js",
+      "bytes": 212300
+    },
+    {
+      "name": "vue-entry",
+      "file": "vue-entry.js",
+      "bytes": 68817
+    },
+    {
+      "name": "yvee-entry",
+      "file": "yvee-entry.js",
+      "bytes": 34826
+    },
+    {
+      "name": "yvee-unkeyed-entry",
+      "file": "yvee-unkeyed-entry.js",
+      "bytes": 34519
+    },
+    {
+      "name": "svelte-keyed-entry",
+      "file": "svelte-keyed-entry.js",
+      "bytes": 65101
+    },
+    {
+      "name": "svelte-unkeyed-entry",
+      "file": "svelte-unkeyed-entry.js",
+      "bytes": 65094
+    },
+    {
+      "name": "solid-keyed-entry",
+      "file": "solid-keyed-entry.js",
+      "bytes": 47707
+    },
+    {
+      "name": "solid-unkeyed-entry",
+      "file": "solid-unkeyed-entry.js",
+      "bytes": 47709
+    }
+  ],
+  "identityFixtures": [
+    {
+      "name": "solid-keyed",
+      "renderer": "@solidjs/web For keyed by stable row ID",
+      "identity": "stable row ID",
+      "syntheticPositional": false
+    },
+    {
+      "name": "solid-unkeyed",
+      "renderer": "@solidjs/web For with keyed=false",
+      "identity": "current list position",
+      "syntheticPositional": false,
+      "limitation": "Solid For keyed=false updates row accessors by list position; stable-ID row identity is not asserted."
+    },
+    {
+      "name": "yvee-keyed",
+      "renderer": "actual keyed() descriptor",
+      "identity": "stable row ID",
+      "syntheticPositional": false
+    },
+    {
+      "name": "yvee-synthetic-positional",
+      "renderer": "actual keyed() descriptor",
+      "identity": "current list position",
+      "syntheticPositional": true,
+      "limitation": "Synthetic positional reuse; not a native Yvee unkeyed-list API."
+    },
+    {
+      "name": "yvee-unkeyed",
+      "renderer": "ordinary State-bound JSX child array",
+      "identity": "not retained across child-array updates",
+      "syntheticPositional": false,
+      "nativeUnkeyed": true,
+      "limitation": "State-bound child updates serialize and replace the child array; stable-ID row identity is not asserted."
+    }
+  ],
+  "limitations": [
+    "Solid keyed rows use stable row IDs; Solid unkeyed rows use For keyed=false and therefore positional item reuse. No stable-ID identity assertion is made for unkeyed fixtures.",
+    "The yvee-unkeyed fixture updates an ordinary State-bound JSX child array; the renderer re-renders that unkeyed child array and does not retain keyed row identity.",
+    "The separate yvee-synthetic-positional fixture derives keys from current list positions to model positional reuse; it is a synthetic comparator, not an unkeyed Yvee list API."
+  ]
+}

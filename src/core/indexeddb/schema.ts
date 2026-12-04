@@ -30,10 +30,20 @@ export class Schema<T extends object> {
   prepare(input: Partial<T>): T {
     const row = { ...input } as Record<string, unknown>;
     for (const [name, column] of this.entries()) {
-      if (row[name] === undefined && column.hasDefault) row[name] = column.value();
+      const hasValue = Object.hasOwn(row, name);
+      let value = hasValue ? row[name] : undefined;
+      if (value === undefined && column.hasDefault) {
+        value = column.value();
+        Object.defineProperty(row, name, {
+          configurable: true,
+          enumerable: true,
+          value,
+          writable: true,
+        });
+      }
       // A missing inline key lets IndexedDB generate the serial value.
-      if (column.autoIncrement && row[name] === undefined) { delete row[name]; continue; }
-      column.validate(name, row[name]);
+      if (column.autoIncrement && value === undefined) { delete row[name]; continue; }
+      column.validate(name, value);
     }
     return row as T;
   }

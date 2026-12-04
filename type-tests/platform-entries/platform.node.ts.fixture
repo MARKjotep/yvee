@@ -1,0 +1,40 @@
+import { BrowserYvee, DOM as BrowserDOM, Page, State, page, route } from "yvee/browser";
+import { DOM as ServerDOM, Page as ServerPage, ServerYvee, State as ServerState, page as serverPage } from "yvee/server";
+import { DOM, ServerOutputLimitError as RootOutputLimitError, State as RootState, type Guard, type Page as RootPage, type ServerRenderer } from "yvee";
+import { ServerOutputLimitError as ServerOutputLimitErrorExport, type ServerOptions } from "yvee/server";
+
+const browser = new BrowserYvee<{ count: number }>({ id: "browser" });
+const server = new ServerYvee<{ count: number }>({ id: "server" });
+const state = State(1);
+const dom = null as unknown as DOM;
+const samePage: typeof Page = (null as unknown as typeof import("yvee").Page);
+const sameServerPage: typeof Page = ServerPage;
+const sameBrowserDOM: typeof DOM = BrowserDOM;
+const sameServerDOM: typeof DOM = ServerDOM;
+const sameServerState: typeof State = ServerState;
+const sameRootState: typeof State = RootState;
+const sameServerDecorator: typeof page = serverPage;
+const rootPage: RootPage = null as unknown as RootPage;
+const sharedRoute: typeof route = (null as unknown as typeof import("yvee").route);
+const sharedDecorator: typeof page = (null as unknown as typeof import("yvee").page);
+const serverRenderer: ServerRenderer<{ count: number }> = server.server();
+const boundedRenderer: ServerRenderer<{ count: number }> = server.server({ maxOutputBytes: 4096 });
+const serverOptions: ServerOptions<{ count: number }> = { maxOutputBytes: 1 };
+const sameOutputError: typeof RootOutputLimitError = ServerOutputLimitErrorExport;
+const outputError = new RootOutputLimitError(10);
+const outputLimit: number = outputError.maxOutputBytes;
+// @ts-expect-error The reported limit is read-only.
+outputError.maxOutputBytes = 20;
+const browserGuard: Guard<typeof browser> = context => { const app: typeof browser = context.app; void app; };
+const serverGuard: Guard<typeof server> = context => { const app: typeof server = context.app; void app; };
+
+// @ts-expect-error Browser facade has no server rendering API.
+browser.server();
+// @ts-expect-error Browser facade has no server-only request renderer.
+browser.renderHTML("/");
+// @ts-expect-error Server facade has no browser mounting API.
+server.mount();
+// @ts-expect-error Server facade has no browser navigation API.
+server.history.navigate("/");
+
+void [state, dom, samePage, sameServerPage, sameBrowserDOM, sameServerDOM, sameServerState, sameRootState, sameServerDecorator, rootPage, sharedRoute, sharedDecorator, serverRenderer, boundedRenderer, serverOptions, sameOutputError, outputLimit, browserGuard, serverGuard];

@@ -1,0 +1,8 @@
+{
+  "extends": "./tsconfig.consumer.json",
+  "include": [
+    "test/docs-examples/**/*.ts",
+    "test/docs-examples/**/*.tsx"
+  ],
+  "exclude": ["node_modules", "dist", "types"]
+}

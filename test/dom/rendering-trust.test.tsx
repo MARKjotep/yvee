@@ -34,17 +34,37 @@ describe('rendering trust boundaries', () => {
     await expect(renderDom(new DOM('img', { onload: { x: 'x' } }, []))).rejects.toThrow('Executable attribute');
   });
 
-  it('allows documented URL schemes and raster image data while rejecting SVG and data srcsets', () => {
-    for (const value of ['/relative', '#anchor', '//example.com/x', 'https://example.com', 'mailto:a@b', 'tel:123', 'data:image/svg+xml,<svg/>', 'data:text/html,<p>x</p>']) {
-      expect(() => validateAttribute('href', value)).not.toThrow();
-      expect(() => validateAttribute('xlink:href', value)).not.toThrow();
+  it('applies URL scheme policy by attribute context', () => {
+    const links = ['href', 'xlink:href'];
+    const safeLinks = ['/relative', '#anchor', '//example.com/x', 'https://example.com', 'mailto:a@b', 'tel:123'];
+    for (const attribute of links) {
+      for (const value of safeLinks) expect(() => validateAttribute(attribute, value), `${attribute} ${value}`).not.toThrow();
+      for (const value of ['data:image/png;base64,YQ==', 'data:image/svg+xml,<svg/>', 'data:text/html,<p>x</p>', 'javascript:alert(1)', 'JaVa\nScRiPt:alert(1)', 'java\u0000script:alert(1)']) {
+        expect(() => validateAttribute(attribute, value), `${attribute} ${value}`).toThrow();
+      }
     }
-    expect(() => validateAttribute('src', 'data:text/plain,hi')).toThrow();
-    expect(() => validateAttribute('src', 'data:image/png;base64,YQ==')).not.toThrow();
-    expect(() => validateAttribute('src', 'data:image/svg+xml;base64,YQ==')).toThrow();
+    for (const value of ['/relative.png', 'https://example.com/image.png', 'data:image/png;base64,YQ==', 'data:image/gif;base64,YQ==', 'data:image/jpeg;base64,YQ==', 'data:image/webp;base64,YQ==', 'data:image/avif;base64,YQ==']) {
+      expect(() => validateAttribute('src', value), value).not.toThrow();
+    }
+    for (const value of ['mailto:a@b', 'tel:123', 'data:text/plain,hi', 'data:image/svg+xml;base64,YQ==', 'javascript:alert(1)', 'data:image/png;base64,not+valid!']) {
+      expect(() => validateAttribute('src', value), value).toThrow();
+    }
+    for (const attribute of ['action', 'formaction', 'poster', 'cite', 'background', 'data']) {
+      for (const value of ['https://example.com/resource', '/relative', '#anchor']) expect(() => validateAttribute(attribute, value)).not.toThrow();
+      expect(() => validateAttribute(attribute, 'data:image/png;base64,YQ==')).toThrow();
+      expect(() => validateAttribute(attribute, 'mailto:a@b')).toThrow();
+    }
     expect(() => validateAttribute('srcset', '/a.png 1x, https://example.com/b.png 2x')).not.toThrow();
-    expect(() => validateAttribute('srcset', '/a.png 1x, javascript:alert(1) 2x')).toThrow();
-    expect(() => validateAttribute('srcset', 'data:image/png;base64,YQ==')).toThrow();
+    for (const value of ['/a.png 1x, javascript:alert(1) 2x', 'data:image/png;base64,YQ==', '/a.png 1x, data:image/png;base64,YQ== 2x']) {
+      expect(() => validateAttribute('srcset', value)).toThrow();
+    }
+  });
+
+  it('uses the strict URL scheme check for ASCII controls and malformed scheme-like values', () => {
+    for (const value of ['java\tscript:alert(1)', 'java\nscript:alert(1)', 'java\rscript:alert(1)', 'java\u0000script:alert(1)']) {
+      expect(() => validateAttribute('href', value), value).toThrow();
+      expect(() => validateAttribute('src', value), value).toThrow();
+    }
   });
 
   it('rejects HTML parser breakouts in both configured and TSX inline code', async () => {
@@ -70,6 +90,24 @@ describe('rendering trust boundaries', () => {
     }
     const cyclic: Record<string, unknown> = {}; cyclic.self = cyclic;
     expect(() => serializePayload(cyclic)).toThrow();
+  });
+
+  it('keeps hostile object keys as inert JSON without changing prototypes', () => {
+    const value = JSON.parse('{"__proto__":{"polluted":true},"constructor":{"prototype":{"polluted":true}}}') as Record<string, unknown>;
+    const snapshot = structuredClone(value);
+    const encoded = serializePayload(snapshot);
+    const decoded = JSON.parse(encoded) as Record<string, unknown>;
+    expect(Object.getPrototypeOf(decoded)).toBe(Object.prototype);
+    expect(Object.hasOwn(decoded, '__proto__')).toBe(true);
+    expect((decoded.__proto__ as { polluted: boolean }).polluted).toBe(true);
+    expect(({} as { polluted?: boolean }).polluted).toBeUndefined();
+  });
+
+  it('marks the owning app on SSR JSON without changing its payload', async () => {
+    const app = new Yvee({ id: 'private-root' });
+    app.route('/')(Page);
+    const html = await app.server()({ url: '/', data: { user: 'alice' } });
+    expect(html).toContain('<script type="application/json" id="ssr" data-yvee-owner="private-root">{"user":"alice"}</script>');
   });
 
   it('propagates response nonces through configured and nested TSX scripts/styles', async () => {
@@ -98,21 +136,4 @@ it('assigns binding IDs to void elements with reactive attributes', async () => 
   const rendered = await renderDom(new DOM('meta', { name: 'description', content: State('text') }, []), 'head-root');
   expect(rendered.ctx).toContain('id="head-root-0"');
   expect(rendered.oz.keys).toEqual(['head-root-0']);
-});
-
-it('uses the same attribute policy in browser helpers and keeps insert.text literal', async () => {
-  const { Elem } = await import('../../src/$/element/element.$');
-  const attributes = new Map<string, string>();
-  let literal = '';
-  const element = new Elem({
-    setAttribute(name: string, value: string) { attributes.set(name, value); },
-    insertAdjacentText(_position: string, text: string) { literal += text; },
-  } as unknown as HTMLElement);
-  element.attr.set({ href: '/safe?x=1&y=2', title: '<img src=x>' });
-  expect(attributes.get('title')).toBe('<img src=x>');
-  expect(() => element.attr.set({ href: 'javascript:alert(1)' })).toThrow();
-  expect(attributes.get('href')).toBe('/safe?x=1&y=2');
-  expect(() => element.attr.set({ onclick: 'alert(1)' })).toThrow();
-  element.insert('beforeend').text('<img src=x>');
-  expect(literal).toBe('<img src=x>');
 });

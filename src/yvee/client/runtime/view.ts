@@ -1,5 +1,9 @@
 import type { IStateful } from "@/core/core.core";
 import { applyHead, type HeadCleanup, type HeadConfig } from "../../rendering/head";
+import type { StagedHeadCleanup } from "../../rendering/head/browser";
+import { prepareRouteTargets, setRouteBodyCommit, type RouteBodyBinding, type PreparedRouteTarget } from "@/dom/render/ctx.dom";
+import { assignStateForRouteCommit } from "@/core/state/stateful.core";
+import type { ManagedRouteBodyOwner, RouteBodyInstallation } from "@/dom/render/route-ownership.dom";
 
 /** Owns staged head resources and the last committed body/head for rollback. */
 export class RouteView {
@@ -15,22 +19,100 @@ export class RouteView {
   private readonly pending = new Set<HeadCleanup>();
   private committedHead: HeadConfig | undefined;
   private committedBody: unknown[] | undefined;
+  private headSequence = 0;
+  private readonly retiredHeads = new Set<HeadCleanup>();
+  private mountRoot: Element | undefined;
+  private bodyOwner: ManagedRouteBodyOwner | undefined;
+  private activeBody: RouteBodyInstallation | undefined;
+  private transaction: {
+    body: unknown;
+    previousBody: unknown;
+    state: IStateful<unknown>;
+    head: StagedHeadCleanup;
+    outgoing: HeadCleanup | undefined;
+    revision: number;
+    incoming: PreparedRouteTarget[];
+    rollback: PreparedRouteTarget[];
+    installed: boolean;
+    cancelled: Promise<void>;
+    cancel(): void;
+    unwind?: () => void;
+    installing?: boolean;
+  } | undefined;
   constructor(private readonly options: {
     id: string;
     root: IStateful<unknown[]>;
     isCurrent(revision: number): boolean;
-  }) {}
+    onAfterCommitError?(error: unknown): void;
+  }) {
+    setRouteBodyCommit(options.root as object, binding => this.bindRouteBody(binding));
+  }
+
+  /** Resolve styles against the real connected host before this synchronous cutover yields. */
+  private flushConnectedStyles() {
+    const host = this.mountRoot ?? (typeof document !== "undefined" ? document.documentElement : undefined);
+    if (host?.isConnected && typeof host.getBoundingClientRect === "function") host.getBoundingClientRect();
+  }
+
+  private async bindRouteBody(binding: RouteBodyBinding) {
+    const transaction = this.transaction;
+    if (transaction && binding.value === transaction.body && transaction.incoming.some(target => target.element === binding.element)) return;
+    if (transaction && binding.value === transaction.previousBody && transaction.rollback.some(target => target.element === binding.element)) return;
+    if (!transaction || binding.value !== transaction.body || transaction.installed) {
+      binding.install();
+      await binding.bind();
+      return;
+    }
+    if (!this.options.isCurrent(transaction.revision)) throw new Error("Route commit was superseded before installation.");
+    // Head applicability and body replacement run in one synchronous turn.
+    transaction.installed = true;
+    transaction.head.capturePrevious();
+    (transaction.outgoing as StagedHeadCleanup | undefined)?.suspend();
+    transaction.head.install();
+    binding.install();
+    this.flushConnectedStyles();
+    if (!this.options.isCurrent(transaction.revision)) throw new Error("Route commit was superseded during installation.");
+    await binding.bind();
+    await transaction.head.bind();
+  }
 
   remember(body: unknown[], head: HeadConfig) {
     this.committedBody = body;
     this.committedHead = head;
   }
 
+  setMountRoot(root: Element) { this.mountRoot = root; }
+  setBodyOwner(owner: ManagedRouteBodyOwner) { this.bodyOwner = owner; }
+
+  /** Revoke and synchronously restore an installed candidate at request time. */
+  invalidate() {
+    const transaction = this.transaction;
+    if (!transaction) return;
+    if (transaction.installing) {
+      transaction.cancel();
+      return;
+    }
+    if ((transaction as typeof transaction & { committed?: boolean }).committed) {
+      this.transaction = undefined;
+      transaction.cancel();
+      return;
+    }
+    try { transaction.unwind?.(); }
+    finally {
+      transaction.cancel();
+      if (this.transaction === transaction) this.transaction = undefined;
+    }
+  }
+
   reset() {
+    this.transaction?.cancel();
+    this.transaction = undefined;
     this.committedHead = undefined;
     this.committedBody = undefined;
     this.base = undefined;
     this.regionHead = undefined;
+    this.mountRoot = undefined;
+    this.bodyOwner = undefined;
   }
 
   async setBody(body: unknown[], revision: number) {
@@ -47,34 +129,273 @@ export class RouteView {
     }
   }
 
-  async activate(nextHead: HeadCleanup, revision: number) {
-    // The active cleanup owns all nodes for its route revision, including title
-    // nodes. Removing by app ID here cannot match revision-scoped owners.
-    this.active?.();
-    try { await nextHead.activate(); }
-    catch (error) {
-      if (this.options.isCurrent(revision)) {
-        nextHead();
+  async commit(body: unknown[], head: StagedHeadCleanup, revision: number, publish?: () => void | (() => void), isCurrent = () => this.options.isCurrent(revision)) {
+    if (this.mountRoot) {
+      await this.commitManaged(this.options.root, body, head, revision, isCurrent, true, publish);
+      return;
+    }
+    await this.commitContent(this.options.root, body, head, revision, isCurrent, true, publish);
+  }
+
+  async commitRegion(
+    state: IStateful<unknown>,
+    body: unknown,
+    head: StagedHeadCleanup,
+    revision: number,
+    isCurrent: () => boolean,
+    publish?: () => void | (() => void),
+  ) {
+    if (this.mountRoot) {
+      await this.commitManaged(state, body, head, revision, isCurrent, false, publish);
+      return;
+    }
+    const unbind = setRouteBodyCommit(state as object, binding => this.bindRouteBody(binding));
+    try { await this.commitContent(state, body, head, revision, isCurrent, false, publish); }
+    finally { unbind(); }
+  }
+
+  private async commitManaged(
+    state: IStateful<unknown>, body: unknown, head: StagedHeadCleanup, revision: number,
+    isCurrent: () => boolean, route: boolean, publish?: () => void | (() => void),
+  ) {
+    const controller = new AbortController();
+    const outgoing = this.active;
+    const previousBody = state.value;
+    this.invalidate();
+    let cancel!: () => void;
+    const cancelled = new Promise<void>(resolve => { cancel = resolve; });
+    const transaction = {
+      body,
+      previousBody,
+      state,
+      head,
+      outgoing,
+      revision,
+      incoming: [] as PreparedRouteTarget[],
+      rollback: [] as PreparedRouteTarget[],
+      installed: false,
+      committed: false,
+      installing: false,
+      cancelled,
+      cancel: () => { controller.abort(); cancel(); },
+      unwind: undefined as (() => void) | undefined,
+    };
+    this.transaction = transaction as typeof this.transaction;
+    let installation: RouteBodyInstallation | undefined;
+    let installed = false;
+    try {
+      const preparation = await this.bodyOwner!.prepare(state as object, body, controller.signal);
+      if (!isCurrent() || this.transaction !== transaction || !preparation.validate()) {
+        throw new Error("Prepared managed route body is stale.");
+      }
+      if (!isCurrent() || this.transaction !== transaction) throw new Error("Route commit was superseded.");
+      head.capturePrevious();
+      (outgoing as StagedHeadCleanup | undefined)?.suspend();
+      // Body and authored head are installed in this uninterrupted turn. The
+      // managed body queues connected setup until every candidate target exists.
+      transaction.installing = true;
+      installation = preparation.install(controller.signal);
+      installed = true;
+      transaction.unwind = () => {
+        if (!installed) return;
+        installation?.restore();
+        head();
+        (outgoing as StagedHeadCleanup | undefined)?.resume();
+        this.flushConnectedStyles();
+        installation?.retireCandidate();
+        installed = false;
+      };
+      head.install();
+      this.flushConnectedStyles();
+      transaction.installing = false;
+      if (controller.signal.aborted) {
+        this.invalidate();
+        throw new Error("Route commit was superseded during installation.");
+      }
+      if (!isCurrent() || this.transaction !== transaction) throw new Error("Route commit was superseded during installation.");
+      await Promise.race([installation.ready, cancelled]);
+      if (this.transaction !== transaction) throw new Error("Route commit was superseded.");
+      await Promise.race([head.bind(), cancelled]);
+      if (!isCurrent() || this.transaction !== transaction) throw new Error("Route commit was superseded.");
+
+      const handoff = assignStateForRouteCommit(state as never, body as never, installation.preinstalled);
+      installation.finalize();
+      transaction.committed = true;
+      this.active = head;
+      this.releasePending(head);
+      if (route) this.committedBody = body as unknown[];
+      if (outgoing && outgoing !== head) this.retiredHeads.add(outgoing);
+      this.activeBody = installation;
+      installed = false;
+      transaction.unwind = undefined;
+      try {
+        const publishHandoff = publish?.();
+        if (typeof publishHandoff === "function") publishHandoff();
+      } catch (error) { this.reportAfterCommitError(error); }
+      try { handoff(); }
+      catch (error) { this.reportAfterCommitError(error); }
+      try { head.finalize(); }
+      catch (error) { this.reportAfterCommitError(error); }
+      this.releasePending(head);
+      try { installation.retirePrevious(); }
+      catch (error) { this.reportAfterCommitError(error); }
+    } catch (error) {
+      if (transaction.committed) {
+        this.reportAfterCommitError(error);
+        return;
+      }
+      if (this.transaction === transaction) {
+        let rollbackError: unknown;
         try {
-          if (this.committedBody) {
-            this.options.root.value = this.committedBody;
-            await this.options.root.flush();
-          }
-          if (this.committedHead) {
-            const restored = this.stage(this.committedHead, revision);
-            await restored.ready;
-            await restored.activate();
-            this.active = restored;
-            this.releasePending(restored);
-          }
-        } catch (rollback) { throw new AggregateError([error, rollback], "Head commit and rollback failed."); }
+          if (installation && installed) installation.restore();
+          head();
+          (outgoing as StagedHeadCleanup | undefined)?.resume();
+          this.flushConnectedStyles();
+          if (installation) installation.retireCandidate();
+          state.value = previousBody;
+        } catch (failure) { rollbackError = failure; }
+        if (rollbackError !== undefined) throw new AggregateError([error, rollbackError], "Route commit and rollback failed.");
+      } else if (!installed) {
+        try { head(); } catch (cleanupError) { this.reportAfterCommitError(cleanupError); }
       }
       throw error;
+    } finally {
+      if (this.transaction === transaction) this.transaction = undefined;
+      cancel();
     }
   }
 
+  private reportAfterCommitError(error: unknown) {
+    try { this.options.onAfterCommitError?.(error); }
+    catch (callbackError) { console.error("Yvee post-commit error handler failed", callbackError); }
+  }
+
+  private async commitContent(
+    state: IStateful<unknown>,
+    body: unknown,
+    head: StagedHeadCleanup,
+    revision: number,
+    isCurrent: () => boolean,
+    route: boolean,
+    publish?: () => void | (() => void),
+  ) {
+    const outgoing = this.active;
+    const previousBody = state.value;
+    const incoming = await prepareRouteTargets(state as object, body);
+    const rollback = await prepareRouteTargets(state as object, previousBody);
+    if (!isCurrent()) { head(); throw new Error("Route commit was superseded during preparation."); }
+    this.transaction?.cancel();
+    let cancel!: () => void;
+    const cancelled = new Promise<void>(resolve => { cancel = resolve; });
+    const transaction = { body, previousBody, state, head, outgoing, revision, incoming, rollback, installed: false, cancelled, cancel };
+    this.transaction = transaction;
+    try {
+      if (!isCurrent() || this.transaction !== transaction) throw new Error("Route commit was superseded.");
+      transaction.head.capturePrevious();
+      (outgoing as StagedHeadCleanup | undefined)?.suspend();
+      transaction.installed = true;
+      // Both head applicability and every registered route target change in
+      // this synchronous section, before any incoming Wizard callbacks run.
+      transaction.head.install();
+      if (!isCurrent() || this.transaction !== transaction) throw new Error("Route commit was superseded during installation.");
+      for (const target of incoming) {
+        target.install();
+        if (!isCurrent() || this.transaction !== transaction) throw new Error("Route commit was superseded during installation.");
+      }
+      this.flushConnectedStyles();
+      for (const target of incoming) {
+        await Promise.race([target.bind(() => isCurrent() && this.transaction === transaction), cancelled]);
+        if (this.transaction !== transaction) throw new Error("Route commit was superseded.");
+      }
+      await Promise.race([transaction.head.bind(), cancelled]);
+      if (!isCurrent() || this.transaction !== transaction) throw new Error("Route commit was superseded.");
+      state.value = body;
+      await state.flush();
+      this.active = head;
+      this.releasePending(head);
+      if (route) this.committedBody = body as unknown[];
+      if (outgoing && outgoing !== head) this.retiredHeads.add(outgoing);
+      const publishHandoff = publish?.();
+      if (typeof publishHandoff === "function") publishHandoff();
+      try { head.finalize(); } catch (error) { this.reportAfterCommitError(error); }
+    } catch (error) {
+      if (this.transaction === transaction) {
+        try {
+          head();
+          for (const target of rollback) target.install();
+          (outgoing as StagedHeadCleanup | undefined)?.resume();
+          this.flushConnectedStyles();
+          for (const target of rollback) await target.bind(() => this.transaction === transaction);
+          state.value = previousBody;
+          await state.flush();
+        } catch (rollbackError) {
+          throw new AggregateError([error, rollbackError], "Route commit and rollback failed.");
+        }
+      }
+      throw error;
+    } finally {
+      if (this.transaction === transaction) this.transaction = undefined;
+      transaction.cancel();
+    }
+  }
+
+  async activate(nextHead: HeadCleanup, revision: number) {
+    // The active cleanup owns all nodes for its route revision, including title
+    // nodes. Removing by app ID here cannot match revision-scoped owners.
+    const outgoing = this.active;
+    try { await nextHead.activate(); }
+    catch (error) {
+      nextHead();
+      if (!this.options.isCurrent(revision)) throw error;
+      try {
+        if (this.committedBody) {
+          this.options.root.value = this.committedBody;
+          await this.options.root.flush();
+        }
+        if (this.options.isCurrent(revision) && outgoing === undefined && this.active === outgoing && this.committedHead) {
+          const restored = this.stage(this.committedHead, revision);
+          await restored.ready;
+          if (!this.options.isCurrent(revision) || this.active !== outgoing) { restored(); throw error; }
+          await restored.activate();
+          if (!this.options.isCurrent(revision) || this.active !== outgoing) { restored(); throw error; }
+          this.active = restored;
+          this.releasePending(restored);
+        }
+      } catch (rollback) {
+        if (rollback === error) throw error;
+        throw new AggregateError([error, rollback], "Head commit and rollback failed.");
+      }
+      throw error;
+    }
+    if (!this.options.isCurrent(revision)) {
+      nextHead();
+      return;
+    }
+    // Keep the outgoing head alive until the incoming head has activated. This
+    // avoids a frame with the newly committed body but neither route stylesheet.
+    if (this.active === outgoing) outgoing?.();
+  }
+
   releasePending(head: HeadCleanup) { this.pending.delete(head); }
-  releaseActive() { const active = this.active; this.active = undefined; active?.(); }
+  releaseActive() {
+    this.invalidate();
+    const active = this.active; this.active = undefined;
+    const errors: unknown[] = [];
+    for (const head of [...this.retiredHeads, ...(active ? [active] : [])]) {
+      try { head(); } catch (error) { errors.push(error); }
+    }
+    this.retiredHeads.clear();
+    try { this.activeBody?.retirePrevious(); } catch (error) { errors.push(error); }
+    this.activeBody = undefined;
+    if (errors.length) throw new AggregateError(errors, "Active head cleanup failed.");
+  }
+
+  retireOutgoing() {
+    const errors: unknown[] = [];
+    const retired = [...this.retiredHeads]; this.retiredHeads.clear();
+    for (const head of retired) { try { head(); } catch (error) { errors.push(error); } }
+    if (errors.length) throw new AggregateError(errors, "Previous head cleanup failed.");
+  }
 
   discardPending() {
     const cleanups = [...this.pending]; this.pending.clear();
@@ -83,18 +404,19 @@ export class RouteView {
     if (errors.length) throw new AggregateError(errors, "Pending head cleanup failed.");
   }
 
-  stage(config: HeadConfig, revision: number) {
+  stage(config: HeadConfig, revision: number): StagedHeadCleanup {
+    const sequence = ++this.headSequence;
     const cleanup = applyHead(
       config,
-      `${this.options.id}-r${revision}`,
+      `${this.options.id}-r${revision}-h${sequence}`,
       {
         keepExisting: true,
         deferTitle: true,
-        idSeed: `${this.options.id}:h`,
+        idSeed: `${this.options.id}:h${sequence}`,
         ...(this.nonce === undefined ? {} : { nonce: this.nonce }),
       },
     );
     this.pending.add(cleanup);
-    return cleanup;
+    return cleanup as StagedHeadCleanup;
   }
 }

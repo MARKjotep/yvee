@@ -4,21 +4,22 @@ import type { DVal } from "./value-types.attr.dom";
 import type { DOMEvents } from "./events.dom";
 
 /**
- * Attributes accepted by every Yvee element. Optional attributes are declared
- * as `?: T | undefined` so a conditionally-present value
- * (`disabled={props.disabled}`) type-checks under `exactOptionalPropertyTypes`;
- * an explicitly `undefined` attribute is dropped during render.
+ * Shared attributes accepted by Yvee function components. Unlike intrinsic
+ * element attributes, this shape has no open string index signature, so a
+ * component's declared props remain typo-checked.
  */
-export interface EAttr<T = DVal> {
-  [key: string]: any;
-  [key: `data-${string}`]: T | any;
+export interface DOMComponentAttr<T = DVal> {
+  [key: `data-${string}`]: T;
+  [key: `aria-${string}`]: T;
   accesskey?: T | undefined;
   autocapitalize?: T | undefined;
   class?: T | T[] | undefined;
+  key?: unknown;
   on?: DOMEvents<any> | undefined;
   ref?: Ref<any> | undefined;
   contenteditable?: T | undefined;
   dir?: T | undefined;
+  disabled?: T | undefined;
   draggable?: T | undefined;
   hidden?: T | undefined;
   id?: T | undefined;
@@ -31,4 +32,18 @@ export interface EAttr<T = DVal> {
   tabindex?: T | undefined;
   title?: T | undefined;
   translate?: T | undefined;
+}
+
+/**
+ * Attributes accepted by intrinsic Yvee elements. Optional attributes are
+ * declared as `?: T | undefined` so conditionally-present values type-check
+ * under `exactOptionalPropertyTypes`; an explicitly undefined attribute is
+ * dropped during render. Data and ARIA attributes stay open by name through
+ * the corresponding template-literal properties on `DOMComponentAttr`.
+ */
+export interface IntrinsicAttr<T = DVal> extends DOMComponentAttr<T> {}
+
+/** Open attributes for generic renderer APIs and custom elements. */
+export interface EAttr<T = DVal> extends DOMComponentAttr<T> {
+  [key: string]: any;
 }

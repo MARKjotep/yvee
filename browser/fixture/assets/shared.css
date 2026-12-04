@@ -1,0 +1,3 @@
+:root { --asset-shared: loaded; }
+@font-face { font-family: AssetFixture; src: url("./media/fixture.woff2") format("woff2"); }
+.asset-shared { font-family: AssetFixture, sans-serif; background-image: url("./media/fixture.svg"); }

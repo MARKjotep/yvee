@@ -122,15 +122,46 @@ export function buildReturnTo(url: YveeURL, to: string): string {
  * absent, so a login view can fall back to its default destination.
  */
 export function readReturnTo(url: string | URL | YveeURL): string | undefined {
+  let search: string;
   if (typeof url === "string") {
     const queryIndex = url.indexOf("?");
-    if (queryIndex === -1) return undefined;
-    const hashIndex = url.indexOf("#", queryIndex);
-    const search = url.slice(queryIndex + 1, hashIndex === -1 ? undefined : hashIndex);
-    return new URLSearchParams(search).get("returnTo") ?? undefined;
+    const hashIndex = url.indexOf("#");
+    if (queryIndex === -1 || (hashIndex !== -1 && hashIndex < queryIndex)) return undefined;
+    search = url.slice(queryIndex + 1, hashIndex === -1 ? undefined : hashIndex);
+  } else {
+    search = url.search.startsWith("?") ? url.search.slice(1) : url.search;
   }
-  if (url instanceof URL) return url.searchParams.get("returnTo") ?? undefined;
-  return url.params.get("returnTo") ?? undefined;
+
+  const queryValue = readQueryValue(search, "returnTo");
+  const value = queryValue === null && typeof url !== "string"
+    ? (url instanceof URL ? url.searchParams.get("returnTo") : url.params.get("returnTo")) ?? undefined
+    : queryValue ?? undefined;
+  if (value === undefined || !/^\/(?!\/)/.test(value) || /[\\\u0000-\u001f\u007f]/.test(value)) return undefined;
+
+  // A later URL parser may interpret percent-encoded separators or controls.
+  // Validate one additional decoding layer without changing the returned path.
+  try {
+    const decoded = decodeURIComponent(value);
+    if (decoded.startsWith("//") || /[\\\u0000-\u001f\u007f]/.test(decoded)) return undefined;
+  } catch {
+    return undefined;
+  }
+  return value;
+}
+
+function readQueryValue(search: string, name: string): string | null | undefined {
+  for (const pair of search.split("&")) {
+    const separator = pair.indexOf("=");
+    const rawName = separator === -1 ? pair : pair.slice(0, separator);
+    let decodedName: string;
+    try { decodedName = decodeURIComponent(rawName.replace(/\+/g, " ")); }
+    catch { continue; }
+    if (decodedName !== name) continue;
+    const rawValue = separator === -1 ? "" : pair.slice(separator + 1);
+    try { return decodeURIComponent(rawValue.replace(/\+/g, " ")); }
+    catch { return undefined; }
+  }
+  return null;
 }
 
 function appendQuery(to: string, name: string, value: string): string {
@@ -186,8 +217,9 @@ export async function checkGuards<TApp, TPage, TData extends Record<string, unkn
  * Run the guards declared for one region. The shared runner supplies ordering,
  * `returnTo` resolution and abort checks; only the context type carries the
  * region transition fields, which every region guard run fills in. Guard and
- * context types stay loose here because `Page.regionGuards` accepts guards
- * annotated with any app/page/data shape.
+ * context types stay loose here because a page does not know the concrete app
+ * facade or page subclass types. `Page.regionGuards` binds the data type while
+ * keeping those two slots opaque.
  */
 export function checkRegionGuards(
   guards: readonly RegionGuard<any, any, any>[],

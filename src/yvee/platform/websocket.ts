@@ -34,7 +34,7 @@ export class SocketController {
   close(_event: CloseEvent) {}
   error(_event: Event) {}
   messageError(error: unknown, phase: MessageFailure, _event: MessageEvent) {
-    console.error(`Yvee socket ${phase} failed`, error);
+    console.error("Yvee socket message failed");
   }
   /**
    * Sends a JSON frame, queueing it in FIFO order while the socket is missing
@@ -88,7 +88,7 @@ export class SocketController {
     try {
       socket.send(JSON.stringify(value));
     } catch (error) {
-      console.error('Yvee socket send failed', error);
+      console.error('Yvee socket send failed');
     }
   }
 
@@ -146,7 +146,7 @@ export class SocketHub {
     scope.defer(() => controller.dispose());
     if (options.signal) scope.listen(options.signal, 'abort', () => this.unload(path), { once: true });
     let retries = 0;
-    const report = (error: unknown) => console.error('Yvee socket callback failed', error);
+    const report = (_error: unknown) => console.error('Yvee socket callback failed');
     const connect = () => {
       if (scope.disposed) return;
       const socket = new WebSocket(address);

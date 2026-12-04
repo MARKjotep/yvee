@@ -1,23 +1,22 @@
-# Authentication guard
+# Yvee examples
 
-`auth.tsx` uses `requireGuard` on the account route. Run it through your app's
-server adapter, passing identity from your verified session:
+Runnable examples live in grouped directories so each sample has its own
+source, setup notes, and typecheck context.
 
-```ts
-const app = createAuthApp();
-const render = app.server();
-// Inside the request handler, after your own session verification:
-const html = await render({ url: request.url, data: { user: verifiedUser ?? null } });
-```
+- [Bun reference app](./yvee-bun/README.md) — SSR, client navigation, metadata,
+  a public SEO route, static assets, and room chat hosted by Rossa.
+- [Authentication guards](./auth/README.md) — app-owned identity and guarded
+  rendering.
+- [Account storage](./account-storage/index.ts) — account-key namespacing for
+  browser storage.
+- [Forms](./forms/index.tsx) — a validated request form.
+- [Reference app](./reference/index.tsx) — composed routing, state, and SSR
+  examples.
+- [SEO example](./seo/README.md) — experimental article, product, and collection
+  metadata with route-specific canonicals, Open Graph, and indexing rules.
+- [Site analytics](./site-analytics/README.md) — explicit opt-in page-view
+  delivery to a same-origin collector, plus app-owned signup and cart events.
 
-Each request supplies its own identity. Anonymous visitors render the login page;
-signed-in visitors render their account. Yvee's SSR renderer follows guard
-redirects internally; use your server adapter when an HTTP redirect is required.
-Initialize client data with the same public user snapshot and refresh it through
-your authenticated API before protected navigation when the session changes.
-Enforce authorization on the server/API too. Route guards only control rendering.
-
-The example stores no credentials and defines no token or cookie format. Keep
-private session material on the server. If your sign-in flow uses `returnTo`,
-allow only local paths beginning with one `/` and reject `//` or backslashes
-before navigating to user-provided input.
+The Bun and SEO example servers use the repository's `@xyrah/oven` compiler
+for browser bundles. Build settings belong to each app; Rossa serves the
+generated files and handles HTTP requests.

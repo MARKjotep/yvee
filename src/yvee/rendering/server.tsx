@@ -1,21 +1,27 @@
 import { snapshotData } from "./request";
-import { escapeHTML } from "@/dom/render/escape.dom";
 import { validateAttribute, inlineContent } from "@/dom/render/trust.dom";
 import { Idm } from "@/dom/render/idm.dom";
 import { State } from "@/core/core.core";
 import type { DOMContext } from "@/dom/render/contracts.dom";
 import { DOM, dom } from "@/dom/render/node.dom";
-import { renderDom } from "@/dom/dom.dom";
-import type { Layout } from "../client/mount";
-import { combineHead, renderHeadElements, resolveHeadAssets, type HeadConfig } from "./head";
+import { renderDomWithBudget } from "@/dom/render/render.dom";
+import { OutputBudget } from "@/dom/render/output-budget.dom";
+import type { Layout } from "../app/types";
+import { combineHead } from "./head/config";
+import { renderHeadElements } from "./head/elements";
+import { resolveHeadAssets } from "./head/asset";
+import type { HeadConfig } from "./head/config";
 import type { Guard } from "../guards";
 import { loadPage, type PageLoad } from "../client/load-page";
 import { FailurePage, type Page } from "../pages/page";
 import type { YveeURL } from "../routing/path";
-import { toURL } from "../routing/path";
+import { fromURLParts, toURL } from "../routing/path";
 import type { Constructor, RouteBook } from "../routing/routes";
 import type { maybePromise } from "@/utils";
-import { renderJSONScript } from "@/dom/render/trust.dom";
+import { renderJSONScript, renderJSONScriptBounded } from "@/dom/render/trust.dom";
+import { escapeHTML } from "@/dom/render/escape.dom";
+import { writeEscapedHTML } from "@/dom/render/escape.dom";
+import { resolveHeadSeo } from "./head/seo";
 
 export interface ServerRequest<TData> {
   /** URL used to select the page for this render. */
@@ -50,6 +56,8 @@ export interface ServerOptions<TData extends Record<string, unknown>> {
   data?: TData;
   /** Return fresh request-owned mutable data/services. Plain data inputs are frozen snapshots. */
   dataFactory?: (context: ServerDataContext<TData>) => TData | Promise<TData>;
+  /** Inclusive limit for the complete uncompressed UTF-8 HTML document. */
+  maxOutputBytes?: number;
 }
 
 export interface ServerRenderer<TData extends Record<string, unknown>> {
@@ -73,6 +81,9 @@ export function createServerRenderer<TData extends Record<string, unknown>>(
   context: ServerRenderContext<TData>,
   options: ServerOptions<TData> = {},
 ): ServerRenderer<TData> {
+  if (options.maxOutputBytes !== undefined && (!Number.isSafeInteger(options.maxOutputBytes) || options.maxOutputBytes <= 0)) {
+    throw new RangeError("maxOutputBytes must be a positive safe integer");
+  }
   const id = options.id ?? context.id;
 
   const withStatus = async (request: ServerRequest<TData>) => {
@@ -80,6 +91,7 @@ export function createServerRenderer<TData extends Record<string, unknown>>(
     const url = toYveeURL(input);
     const signal = request.signal ?? new AbortController().signal;
     const cleanups: (() => void | Promise<void>)[] = [];
+    const budget = options.maxOutputBytes === undefined ? undefined : new OutputBudget(options.maxOutputBytes);
     let failure: unknown;
     let failed = false;
     let reason: string | undefined;
@@ -104,7 +116,7 @@ export function createServerRenderer<TData extends Record<string, unknown>>(
       }
       if (loaded.dispose) cleanups.push(loaded.dispose);
       const head = combineHead(context.defaults, loaded.head);
-      const body = await renderBody(loaded.body, context.layout, options.class, id, nonce);
+      const body = await renderBody(loaded.body, context.layout, options.class, id, nonce, budget, signal);
       const status = loaded.status;
       const html = await renderDocument(
         body,
@@ -114,13 +126,17 @@ export function createServerRenderer<TData extends Record<string, unknown>>(
         nonce,
         payload,
         options.dataFactory ? input : undefined,
+        budget,
+        signal,
       );
       signal.throwIfAborted();
       return { html, status, ...(reason === undefined ? {} : { reason }) };
     } catch (error) {
-      failure = error;
+      // Cancellation observed at a render boundary takes precedence over a
+      // concurrent output overflow; cleanup still runs before rejection.
+      failure = signal.aborted ? signal.reason : error;
       failed = true;
-      throw error;
+      throw failure;
     } finally {
       const errors: unknown[] = [];
       for (const cleanup of cleanups.reverse()) {
@@ -171,6 +187,8 @@ async function renderBody(
   className: string | string[] | undefined,
   id: string,
   nonce?: string,
+  budget?: OutputBudget,
+  signal?: AbortSignal,
 ) {
   const root = State<unknown[]>(body);
   const content: maybePromise<DOMContext> = layout ? await layout(root) : root;
@@ -178,7 +196,7 @@ async function renderBody(
     ? content
     : <main class={className}>{content}</main>;
 
-  return (await renderDom(tree, new Idm(id, 0, nonce))).ctx;
+  return (await renderDomWithBudget(tree, new Idm(id, 0, nonce), budget, signal)).ctx;
 }
 
 async function renderDocument(
@@ -189,29 +207,47 @@ async function renderDocument(
   nonce: string | undefined,
   data: unknown,
   fallback?: unknown,
+  budget?: OutputBudget,
+  signal?: AbortSignal,
 ) {
   // SSR head nodes use a stable owner because the browser app may generate a
   // different runtime ID when it hydrates this document.
-  const headHTML = await renderHead(head, "root", nonce);
-  return [
+  const headParts = await renderHead(head, "root", nonce, budget, signal);
+  const bootstrap = renderBootstrap(data, nonce, fallback, id, budget);
+  const chunks = [
     "<!doctype html>",
     '<html lang="en">',
-    `<head>${headHTML}${renderBootstrap(data, nonce, fallback)}</head>`,
+    "<head>",
+    ...headParts,
+    bootstrap,
+    "</head>",
     `<body id="${escapeAttribute(id)}"${status >= 400 ? ` data-error="${Number(status)}"` : ""}>${body}</body>`,
     "</html>",
-  ].join("");
+  ];
+  // Body, head nodes and bootstrap were reserved at their own serialization
+  // boundaries. Charge only the enclosing document syntax here.
+  for (const chunk of [
+    chunks[0]!,
+    "<html lang=\"en\">",
+    "<head>", "</head>",
+    `<body id="${escapeAttribute(id)}"${status >= 400 ? ` data-error="${Number(status)}"` : ""}>`,
+    "</body>", "</html>",
+  ]) budget?.reserveSpan(chunk);
+  const html = chunks.join("");
+  budget?.finish();
+  return html;
 }
 
-function renderBootstrap(data: unknown, nonce: string | undefined, fallback?: unknown) {
-  const options = { id: "ssr", ...(nonce === undefined ? {} : { nonce }) };
+function renderBootstrap(data: unknown, nonce: string | undefined, fallback: unknown, owner: string, budget?: OutputBudget) {
+  const options = { id: "ssr", owner, ...(nonce === undefined ? {} : { nonce }) };
   try {
-    return renderJSONScript(data, options);
+    return budget ? renderJSONScriptBounded(data, options, budget) : renderJSONScript(data, options);
   } catch (error) {
     // dataFactory results may own request services that cannot cross to the
     // browser. Fall back to the request input, then omit the bootstrap data.
     if (fallback === undefined || !(error instanceof TypeError)) throw error;
     try {
-      return renderJSONScript(fallback, options);
+      return budget ? renderJSONScriptBounded(fallback, options, budget) : renderJSONScript(fallback, options);
     } catch (fallbackError) {
       if (!(fallbackError instanceof TypeError)) throw fallbackError;
       return "";
@@ -219,67 +255,81 @@ function renderBootstrap(data: unknown, nonce: string | undefined, fallback?: un
   }
 }
 
-async function renderHead(head: HeadConfig, owner: string, nonce?: string) {
+async function renderHead(head: HeadConfig, owner: string, nonce?: string, budget?: OutputBudget, signal?: AbortSignal): Promise<string[]> {
+  head = await resolveHeadSeo(head);
   head = resolveHeadAssets(head);
   const parts: string[] = [];
 
   const base = head.base?.at(-1);
-  if (base) parts.push(`<base${renderAttributes(base, owner)}>`);
+  if (base) parts.push(renderHeadElement("base", base, owner, budget, undefined, false));
   if (head.description) {
-    parts.push(`<meta${renderAttributes({
+    parts.push(renderHeadElement("meta", {
       name: "description",
       content: head.description,
-    }, owner)}>`);
+    }, owner, budget, undefined, false));
   }
   for (const meta of head.meta ?? []) {
-    parts.push(`<meta${renderAttributes(meta, owner)}>`);
+    parts.push(renderHeadElement("meta", meta, owner, budget, undefined, false));
   }
   for (const script of head.script ?? []) {
     const { body, ...attrs } = script;
-    parts.push(`<script${renderAttributes({ ...attrs, ...(nonce === undefined ? {} : { nonce }) }, owner)}>${inlineContent("script", body)}</script>`);
+    parts.push(renderHeadElement("script", { ...attrs, ...(nonce === undefined ? {} : { nonce }) }, owner, budget, inlineContent("script", body)));
   }
   for (const src of asArray(head.js)) {
-    parts.push(`<script${renderAttributes({ src, ...(nonce === undefined ? {} : { nonce }) }, owner)}></script>`);
+    parts.push(renderHeadElement("script", { src, ...(nonce === undefined ? {} : { nonce }) }, owner, budget));
   }
-  if (head.title) parts.push(`<title${renderAttributes({}, owner)}>${escapeText(head.title)}</title>`);
+  if (head.title) parts.push(renderHeadElement("title", {}, owner, budget, head.title, true));
   if (head.style) {
-    parts.push(`<style${renderAttributes({ ...(nonce === undefined ? {} : { nonce }) }, owner)}>${inlineContent("style", head.style)}</style>`);
+    parts.push(renderHeadElement("style", { ...(nonce === undefined ? {} : { nonce }) }, owner, budget, inlineContent("style", head.style)));
   }
   for (const link of head.link ?? []) {
-    parts.push(`<link${renderAttributes(link, owner)}>`);
+    parts.push(renderHeadElement("link", link, owner, budget, undefined, false));
   }
   for (const href of asArray(head.css)) {
-    parts.push(`<link${renderAttributes({ rel: "stylesheet", href }, owner)}>`);
+    parts.push(renderHeadElement("link", { rel: "stylesheet", href }, owner, budget, undefined, false));
   }
 
   if (head.elements?.length) {
-    parts.push(
-      (await renderHeadElements(head.elements, owner, `${owner}:h`, nonce)).ctx,
-    );
+    parts.push((await renderHeadElements(head.elements, owner, `${owner}:h`, nonce, budget, signal)).ctx);
   }
 
-  return parts.join("");
+  return parts;
 }
 
-function renderAttributes(attributes: Record<string, string | boolean>, owner: string) {
+function renderHeadElement(
+  tag: string,
+  attributes: Record<string, string | boolean>,
+  owner: string,
+  budget?: OutputBudget,
+  content?: string,
+  escapedContent = false,
+) {
   const marked: Record<string, string | boolean> = {
     ...attributes,
     "data-yv": owner,
   };
-
-  return Object.entries(marked)
-    .map(([name, value]) => {
-      validateAttribute(name, value);
-      if (value === false) return "";
-      if (value === true) return ` ${name}`;
-      return ` ${name}="${escapeAttribute(value)}"`;
-    })
-    .join("");
+  const output: string[] = [];
+  const append = (span: string) => { budget?.reserveSpan(span); output.push(span); };
+  append(`<${tag}`);
+  for (const [name, value] of Object.entries(marked)) {
+    validateAttribute(name, value);
+    if (value === false) continue;
+    append(` ${name}`);
+    if (value === true) continue;
+    append('="');
+    writeEscapedHTML(value, append);
+    append('"');
+  }
+  append('>');
+  if (content !== undefined) {
+    if (escapedContent) writeEscapedHTML(content, append);
+    else append(content);
+  }
+  if (!new Set(["base", "meta", "link"]).has(tag)) append(`</${tag}>`);
+  return output.join("");
 }
 
 const escapeAttribute = escapeHTML;
-const escapeText = escapeHTML;
-
 function asArray(value: string | string[] | undefined) {
   if (value === undefined) return [];
   return Array.isArray(value) ? value : [value];
@@ -287,5 +337,5 @@ function asArray(value: string | string[] | undefined) {
 
 function toYveeURL(value: string | URL | YveeURL): YveeURL {
   if (typeof value === "string" || value instanceof URL) return toURL(value);
-  return toURL(`${value.path}${value.search}${value.hash}`);
+  return fromURLParts(value.path, value.search, value.hash);
 }

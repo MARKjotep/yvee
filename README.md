@@ -1,9 +1,9 @@
 # Yvee
 
-Yvee is a TypeScript UI framework with reactive state, a TSX renderer, browser
-element helpers, client-side routing and guards, server-side rendering, and
-browser storage and network helpers. It ships as one dependency-free package,
-`yvee@0.1.7`.
+Yvee is a TypeScript UI framework with reactive state, a TSX renderer,
+client-side routing and guards, server-side rendering, and browser storage
+and network helpers. The framework ships as a dependency-free package.
+The jQuery-style browser helpers ship separately as [`@yvee/qt`](packages/qt/README.md).
 
 ## Install
 
@@ -168,25 +168,32 @@ value can be forwarded without normalizing it first.
 
 ## Documentation
 
+Start with the [documentation index](https://github.com/MARKjotep/yvee/blob/main/docs/index.md) for a task-based guide map.
+
 | Guide | What it covers |
 | --- | --- |
-| [Getting started](docs/getting-started.md) | Install, TSX setup, package structure and the smallest routed app. |
-| [State](docs/state.md) | `State`, `RecState`, `SetState`, `Derived`, batching, hooks and resource ownership. |
-| [Scopes](docs/scopes.md) | Shared application objects, `Field` injection and request-owned containers. |
-| [Routing](docs/routing.md) | Pages, route parameters, guards, error pages and SPA focus. |
-| [Rendering](docs/rendering.md) | TSX and DOM, `$` helpers, document head, SSR, static HTML export, trust and CSP. |
-| [Data](docs/data.md) | Browser storage, IndexedDB, validated JSON requests, WebSockets and event streams. |
-| [API reference](docs/api-reference.md) | Every public export, signatures and deprecation notes. |
+| [Features](https://github.com/MARKjotep/yvee/blob/main/docs/features.md) | At-a-glance map of Yvee's implemented 0.2.0 capabilities, experimental additions and detailed guides. |
+| [Getting started](https://github.com/MARKjotep/yvee/blob/main/docs/getting-started.md) | Install, TSX setup, package structure and the smallest routed app. |
+| [State](https://github.com/MARKjotep/yvee/blob/main/docs/state.md) | `State`, `RecState`, `SetState`, `Derived`, batching, hooks and resource ownership. |
+| [Scopes](https://github.com/MARKjotep/yvee/blob/main/docs/scopes.md) | Shared application objects, `Field` injection and request-owned containers. |
+| [Routing](https://github.com/MARKjotep/yvee/blob/main/docs/routing.md) | Pages, route parameters, guards, error pages and SPA focus. |
+| [Rendering](https://github.com/MARKjotep/yvee/blob/main/docs/rendering.md) | TSX and DOM, `$` helpers, document head, SSR, static HTML export, trust and CSP. |
+| [Data](https://github.com/MARKjotep/yvee/blob/main/docs/data.md) | Browser storage, IndexedDB, validated JSON requests, WebSockets and event streams. |
+| [API reference](https://github.com/MARKjotep/yvee/blob/main/docs/api-reference.md) | Every public export, signatures and deprecation notes. |
+| [Accessibility and browser behavior](https://github.com/MARKjotep/yvee/blob/main/docs/accessibility.md) | Native forms and controls, keyboard behavior, automated evidence and untested platforms. |
+| [Assets and deployment](https://github.com/MARKjotep/yvee/blob/main/docs/assets.md) | CSS ownership, nested bases, emitted chunks, MIME types and asset failure recovery. |
+| [Build and migration notes](https://github.com/MARKjotep/yvee/blob/main/docs/build-and-migration.md) | Package build boundary, consumer builder choices, emitted CSS, compatibility and deferred `$` extraction. |
+| [Component library packaging](https://github.com/MARKjotep/yvee/blob/main/docs/component-libraries.md) | ESM/types, Yvee peer dependencies, CSS exports and runtime identity. |
 
 Additional design and example material:
 
-- [Guard design notes](docs/guard-design.md) — proposed departure/leave guards
+- [Guard design notes](https://github.com/MARKjotep/yvee/blob/main/docs/guard-design.md) — proposed departure/leave guards
   and the boundary of the current guard API.
-- [Authentication example](examples/README.md) — request-owned identity with
+- [Authentication example](https://github.com/MARKjotep/yvee/blob/main/examples/README.md) — request-owned identity with
   `requireGuard`.
-- [Bun SSR/client demo](test/yvee-bun/README.md) — a runnable app with lazy
+- [Bun SSR/client demo](https://github.com/MARKjotep/yvee/blob/main/examples/yvee-bun/README.md) — a runnable app with lazy
   views, hydration and reactive head content.
-- [IndexedDB guide](src/core/indexeddb/README.md) — schema, upgrade and cleanup
+- [IndexedDB guide](https://github.com/MARKjotep/yvee/blob/main/src/core/indexeddb/README.md) — schema, upgrade and cleanup
   details.
 
 ## License

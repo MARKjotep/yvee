@@ -1,6 +1,51 @@
 import type { RegionCache, RegionLoader, RegionModule, Page } from "../pages/page";
-import { normalizeHeadValue, type HeadConfig } from "../rendering/head";
+import { normalizeHeadValue, type HeadConfig } from "../rendering/head/config";
+import { resolveHeadAssets } from "../rendering/head/asset";
 import type { YveeURL } from "../routing/path";
+import { assignStateForRouteCommit } from "@/core/state/stateful.core";
+
+const regionPreparationTails = new WeakMap<Page, Promise<void>>();
+
+/** Wait until the current legacy factory lease on this Page has restored its committed fields. */
+export async function waitForRegionPreparation(page: Page) {
+  await regionPreparationTails.get(page);
+}
+
+/** Run a legacy region factory against incoming fields with an exclusive Page lease. */
+export async function withRegionPreparation<T>(
+  page: Page,
+  candidate: { region: string; data: Record<string, unknown>; resources: import("@/core/disposal.core").DisposalScope },
+  isCurrent: () => boolean,
+  prepare: () => T | Promise<T>,
+): Promise<T> {
+  if (!isCurrent()) throw new Error("Region preparation was superseded.");
+  const previousTail = regionPreparationTails.get(page) ?? Promise.resolve();
+  let release!: () => void;
+  const lease = new Promise<void>(resolve => { release = resolve; });
+  const tail = previousTail.then(() => lease);
+  regionPreparationTails.set(page, tail);
+  await previousTail;
+  if (!isCurrent()) {
+    release();
+    if (regionPreparationTails.get(page) === tail) regionPreparationTails.delete(page);
+    throw new Error("Region preparation was superseded.");
+  }
+  const previousData = page.data;
+  const previousRegion = page.region.value;
+  const previousResources = page.regionResources;
+  page.data = candidate.data;
+  page.regionResources = candidate.resources;
+  assignStateForRouteCommit(page.region as never, candidate.region as never);
+  try {
+    return await prepare();
+  } finally {
+    page.data = previousData;
+    page.regionResources = previousResources;
+    assignStateForRouteCommit(page.region as never, previousRegion as never);
+    release();
+    if (regionPreparationTails.get(page) === tail) regionPreparationTails.delete(page);
+  }
+}
 
 type RegionPage = Page & {
   regions: Record<string, RegionLoader>;
@@ -17,6 +62,18 @@ export type RegionResolution =
   | { unknown: string; id?: string };
 
 const moduleCache = new WeakMap<Page, Map<string, Promise<RegionModule>>>();
+
+/** Experimental bounds for explicit region stylesheet preloading. */
+export interface PreloadRegionOptions {
+  /** Stop awaiting work and skip stylesheet hints that have not started. */
+  signal?: AbortSignal;
+  /** Maximum stylesheet hints for this call (default 8, hard maximum 16). */
+  maxStyles?: number;
+}
+
+const DEFAULT_PRELOAD_STYLES = 8;
+const MAX_PRELOAD_STYLES = 16;
+const stylesheetHints = new WeakMap<Document, Map<string, Promise<void>>>();
 
 /** True when the page declares both a region parameter and at least one region. */
 export function hasRegions(page: Page | undefined): page is RegionPage {
@@ -66,10 +123,157 @@ export function regionModule(page: Page, id: string): Promise<RegionModule> {
   }
   let entry = cache.get(id);
   if (!entry) {
-    entry = loader();
+    let pending: Promise<RegionModule>;
+    pending = Promise.resolve().then(loader).catch(error => {
+      // Only remove this attempt. A later retry may already have installed a
+      // new promise for the same page/region by the time this one rejects.
+      if (cache!.get(id) === pending) cache!.delete(id);
+      throw error;
+    });
+    entry = pending;
     cache.set(id, entry);
   }
   return entry;
+}
+
+function abortError(): Error {
+  if (typeof DOMException !== "undefined") return new DOMException("Region preload was aborted", "AbortError");
+  const error = new Error("Region preload was aborted");
+  error.name = "AbortError";
+  return error;
+}
+
+function checkAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) throw abortError();
+}
+
+function awaitWithAbort<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+  checkAborted(signal);
+  if (!signal) return promise;
+  return new Promise<T>((resolve, reject) => {
+    const abort = () => {
+      signal.removeEventListener("abort", abort);
+      reject(abortError());
+    };
+    signal.addEventListener("abort", abort, { once: true });
+    promise.then(
+      value => { signal.removeEventListener("abort", abort); resolve(value); },
+      error => { signal.removeEventListener("abort", abort); reject(error); },
+    );
+    if (signal.aborted) abort();
+  });
+}
+
+interface StaticStylesheet {
+  href: string;
+  integrity?: string;
+  crossorigin?: string;
+  referrerpolicy?: string;
+  nonce?: string;
+}
+
+/** Collect only literal stylesheet URLs; function head values and DOM head nodes stay untouched. */
+function staticRegionStyles(module: RegionModule): StaticStylesheet[] {
+  const head = module.head;
+  if (!head || typeof head !== "object") return [];
+  const config = resolveHeadAssets(head as HeadConfig);
+  const styles: StaticStylesheet[] = [];
+  for (const href of [config.css].flatMap(value => value === undefined ? [] : Array.isArray(value) ? value : [value])) {
+    if (typeof href === "string" && href.trim()) styles.push({ href });
+  }
+  for (const item of config.link ?? []) {
+    if (typeof item.href !== "string" || !item.href.trim()) continue;
+    const rel = typeof item.rel === "string" ? item.rel.toLowerCase().split(/\s+/) : [];
+    if (!rel.includes("stylesheet")) continue;
+    styles.push({
+      href: item.href,
+      ...(typeof item.integrity === "string" ? { integrity: item.integrity } : {}),
+      ...(typeof item.crossorigin === "string" ? { crossorigin: item.crossorigin } : {}),
+      ...(typeof item.referrerpolicy === "string" ? { referrerpolicy: item.referrerpolicy } : {}),
+      ...(typeof item.nonce === "string" ? { nonce: item.nonce } : {}),
+    });
+  }
+  return styles;
+}
+
+function stylesheetHint(document: Document, stylesheet: StaticStylesheet): Promise<void> {
+  let hints = stylesheetHints.get(document);
+  if (!hints) {
+    hints = new Map();
+    stylesheetHints.set(document, hints);
+  }
+  const href = new URL(stylesheet.href, document.baseURI).href;
+  const attributes = [stylesheet.integrity, stylesheet.crossorigin, stylesheet.referrerpolicy, stylesheet.nonce];
+  const key = JSON.stringify([href, ...attributes]);
+  const existing = hints.get(key);
+  if (existing) return existing;
+
+  const link = document.createElement("link");
+  link.rel = "preload";
+  link.as = "style";
+  link.href = href;
+  if (stylesheet.integrity) link.integrity = stylesheet.integrity;
+  if (stylesheet.crossorigin !== undefined) link.crossOrigin = stylesheet.crossorigin;
+  if (stylesheet.referrerpolicy) link.referrerPolicy = stylesheet.referrerpolicy;
+  if (stylesheet.nonce) link.nonce = stylesheet.nonce;
+  const pending = new Promise<void>((resolve, reject) => {
+    link.addEventListener("load", () => resolve(), { once: true });
+    link.addEventListener("error", () => {
+      link.remove();
+      reject(new Error(`Failed to preload region stylesheet: ${href}`));
+    }, { once: true });
+    document.head.append(link);
+  }).catch(error => {
+    if (hints!.get(key) === pending) hints!.delete(key);
+    throw error;
+  });
+  hints.set(key, pending);
+  return pending;
+}
+
+/**
+ * Explicitly load one configured region module and a bounded set of its static
+ * stylesheet URLs. This does not render the region or run its function head,
+ * data, scripts, or DOM; browser `import()` transfer itself cannot be aborted.
+ * @experimental
+ */
+export async function preloadRegion(page: Page, id: string, options: PreloadRegionOptions = {}): Promise<void> {
+  const loader = page.regions?.[id];
+  if (!loader) throw new Error(`Cannot preload unknown Yvee region "${id}"; check that id in Page.regions.`);
+  checkAborted(options.signal);
+
+  let module: RegionModule;
+  try {
+    module = await awaitWithAbort(regionModule(page, id), options.signal);
+  } catch (error) {
+    if ((error as { name?: unknown } | null)?.name === "AbortError") throw error;
+    throw new Error(`Failed to preload Yvee region "${id}"; check its lazy module and retry.`, { cause: error });
+  }
+
+  const document = typeof globalThis.document === "undefined" ? undefined : globalThis.document;
+  if (!document) return;
+  const requestedLimit = options.maxStyles ?? DEFAULT_PRELOAD_STYLES;
+  const limit = Number.isFinite(requestedLimit)
+    ? Math.max(0, Math.min(MAX_PRELOAD_STYLES, Math.floor(requestedLimit)))
+    : DEFAULT_PRELOAD_STYLES;
+  const styles = staticRegionStyles(module);
+  const seen = new Set<string>();
+  let started = 0;
+  for (const style of styles) {
+    checkAborted(options.signal);
+    const href = new URL(style.href, document.baseURI).href;
+    const key = JSON.stringify([href, style.integrity, style.crossorigin, style.referrerpolicy, style.nonce]);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (started >= limit) break;
+    started++;
+    try {
+      await awaitWithAbort(stylesheetHint(document, style), options.signal);
+    } catch (error) {
+      if ((error as { name?: unknown } | null)?.name === "AbortError") throw error;
+      throw new Error(`Failed to preload styles for Yvee region "${id}".`, { cause: error });
+    }
+  }
 }
 
 /**

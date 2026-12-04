@@ -28,7 +28,7 @@ export class Stored<T extends Record<PropertyKey, unknown>> {
 
       if (this.state[k] != null) {
         if (this.dev) {
-          console.warn(`[Stored] ${String(k)} already bound`);
+          console.warn("[Stored] bind skipped");
         }
         continue;
       }
@@ -36,7 +36,7 @@ export class Stored<T extends Record<PropertyKey, unknown>> {
       this.state[k] = value as T[typeof k];
 
       if (this.dev) {
-        console.log(`[Stored] bound ${String(k)}`);
+        console.log("[Stored] bound");
       }
     }
   }
@@ -47,16 +47,28 @@ export class Stored<T extends Record<PropertyKey, unknown>> {
     prop: P,
     value: T[K][P],
   ): void {
+    if (!Object.hasOwn(this.state, key)) {
+      throw new Error(`${String(key)} not bound`);
+    }
+
     const target = this.state[key];
 
     if (typeof target !== "object" || target === null) {
       throw new Error(`${String(key)} is not an object`);
     }
 
+    if ((prop as PropertyKey) === "__proto__") {
+      throw new Error("Cannot set nested __proto__ property");
+    }
+
+    if (!Object.hasOwn(target, prop)) {
+      throw new Error(`${String(prop)} not bound`);
+    }
+
     (target as T[K])[prop] = value;
 
     if (this.dev) {
-      console.log(`[Stored] updated ${String(key)}.${String(prop)} →`, value);
+      console.log("[Stored] updated");
     }
   }
 

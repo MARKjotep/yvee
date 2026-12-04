@@ -1,11 +1,12 @@
 import { describe, expect, it } from "bun:test";
 import { State } from "../../src/core/core.core";
+import { DisposalScope } from "../../src/core/disposal.core";
 import { YveeClient } from "../../src/yvee/client/runtime";
 import type { RouteHistory } from "../../src/yvee/client/runtime/history";
 import type { RouteView } from "../../src/yvee/client/runtime/view";
 import type { ScrollPosition } from "../../src/yvee/client/runtime/types";
 import { loadPage, type PageLoad } from "../../src/yvee/client/load-page";
-import { renderRegion } from "../../src/yvee/client/regions";
+import { renderRegion, withRegionPreparation } from "../../src/yvee/client/regions";
 import {
   MissingPage,
   Page,
@@ -187,17 +188,32 @@ async function primeRegion(page: Page, id: string) {
 function recordHeads(view: RouteView) {
   const staged: HeadConfig[] = [];
   const cleanups: Array<() => void> = [];
+  let activeConfig: HeadConfig | undefined;
   let failures = 0;
   view.stage = (config: HeadConfig) => {
     staged.push(config);
+    let suspended: HeadConfig | undefined;
     const cleanup = Object.assign(() => { cleanups.push(() => {}); }, {
       ready: Promise.resolve(),
+      install() { activeConfig = config; },
       async activate() {
+        activeConfig = config;
         if (failures > 0) {
           failures--;
           throw new Error("head activation failed");
         }
       },
+      install() {},
+      async bind() {
+        if (failures > 0) {
+          failures--;
+          throw new Error("head activation failed");
+        }
+      },
+      finalize() {},
+      capturePrevious() {},
+      suspend() { suspended = activeConfig; activeConfig = undefined; },
+      resume() { activeConfig = suspended; if (suspended) staged.push(suspended); suspended = undefined; },
       cancel() {},
     });
     return cleanup;
@@ -338,6 +354,49 @@ class StrictPage extends Page {
 }
 
 describe("region lifecycle", () => {
+  it("leases incoming fields to one async legacy factory and restores before the next lease", async () => {
+    const page = new Page();
+    page.region.value = "overview";
+    page.data = { current: "overview" };
+    const committedScope = page.regionResources;
+    let releaseFirst!: () => void;
+    let firstStarted!: () => void;
+    let secondStarted = false;
+    const gate = new Promise<void>(resolve => { releaseFirst = resolve; });
+    const started = new Promise<void>(resolve => { firstStarted = resolve; });
+    const first = withRegionPreparation(
+      page,
+      { region: "analytics", data: { current: "analytics" }, resources: new DisposalScope() },
+      () => true,
+      async () => {
+        expect(page.region.value).toBe("analytics");
+        expect(page.data.current).toBe("analytics");
+        firstStarted();
+        await gate;
+      },
+    );
+    await started;
+    const second = withRegionPreparation(
+      page,
+      { region: "settings", data: { current: "settings" }, resources: new DisposalScope() },
+      () => true,
+      () => {
+        secondStarted = true;
+        expect(page.region.value).toBe("settings");
+        expect(page.regionResources).not.toBe(committedScope);
+      },
+    );
+    await Promise.resolve();
+    expect(secondStarted).toBe(false);
+    releaseFirst();
+    await Promise.all([first, second]);
+
+    expect(secondStarted).toBe(true);
+    expect(page.region.value).toBe("overview");
+    expect(page.data.current).toBe("overview");
+    expect(page.regionResources).toBe(committedScope);
+  });
+
   it("captures and restores data-scroll-key offsets around a swap", async () => {
     const log: string[] = [];
     let elements: FakeScroll[] = [];
@@ -368,9 +427,9 @@ describe("region lifecycle", () => {
         "capture:list:120",
         "import:analytics",
         "fetch:analytics",
-        "dispose:overview",
         "attached:analytics",
         "render:analytics",
+        "dispose:overview",
       ]);
       expect(elements[0]!.scrollTop).toBe(0);
       // The untracked container was never read or restored.
@@ -477,6 +536,7 @@ describe("region lifecycle", () => {
       expect(h.view.regionHead?.title).toBe("Overview");
 
       // A failed head activation restores the previous region head.
+      const activeBeforeFailure = h.view.active;
       heads.failNext();
       h.client.navigate("/page?tab=analytics");
       await flush();
@@ -484,7 +544,7 @@ describe("region lifecycle", () => {
       expect((h.errors[0] as Error).message).toBe("head activation failed");
       expect(page.region.value).toBe("overview");
       expect(page.regionContent.value).toBe("Overview:overview");
-      expect(heads.titles().at(-1)).toBe("Overview");
+      expect(h.view.active).toBe(activeBeforeFailure);
       expect(h.view.regionHead?.title).toBe("Overview");
     } finally { h.restore(); }
   });

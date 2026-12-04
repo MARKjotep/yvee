@@ -7,3 +7,4 @@ export * from "./indexeddb";
 export * from "./state/derived.core";
 export { DisposalScope } from './disposal.core';
 export type { Cleanup, Disposable } from './disposal.core';
+export * from "./util";

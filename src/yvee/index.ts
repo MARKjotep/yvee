@@ -8,6 +8,8 @@ export * from "./jsx-runtime";
 export { MissingPage } from "./pages/page";
 export { FailurePage } from "./pages/page";
 export type { YveeOptions, MountOptions, RenderResult, Layout } from "./app";
+/** @experimental Page-view callback event and receiver types. */
+export type { SiteAnalyticsEvent, SiteAnalyticsCallback } from "./analytics";
 export { Page } from "./pages/page";
 export type {
   PageFetchContext,
@@ -44,6 +46,10 @@ export type {
 export { isClient } from "./platform/env";
 export { HeadDefaults, applyHead } from "./rendering/head";
 export type { HeadConfig, HeadResult } from "./rendering/head";
+/** @experimental Declarative, managed page metadata. */
+export { Seo } from "./rendering/head";
+/** @experimental Props for the experimental Seo component. */
+export type { SeoProps } from "./rendering/head";
 export { toURL, normalizePath } from "./routing/path";
 export type { YveeURL } from "./routing/path";
 export type { ServerOptions, ServerRequest, ServerRenderer, ServerStatusResult, ServerDataContext } from "./rendering/server";
@@ -67,3 +73,16 @@ export { requireGuard, allGuards, whenGuard, paramsGuard } from "./guards";
 export type { ContextGuard, GuardPredicate, GuardFallback, GuardRejection } from "./guards";
 
 export { serializePayload, renderJSONScript } from "../dom/render/trust.dom";
+export { ServerOutputLimitError } from "../dom/render/output-budget.dom";
+/** @experimental Component error boundary; catch scope is async construction and promises returned by render. */
+export { ErrorBoundary } from "./rendering/error-boundary";
+/** @experimental Props for the experimental ErrorBoundary component. */
+export type { ErrorBoundaryProps } from "./rendering/error-boundary";
+/** @experimental Explicitly preload one configured region module and bounded static stylesheet hints. */
+export { preloadRegion } from "./client/regions";
+/** @experimental Options for explicit region preloading (default 8 styles, hard maximum 16). */
+export type { PreloadRegionOptions } from "./client/regions";
+/** @experimental Define a route once for registration and compile-time checked URL building. */
+export { defineRoute } from "./routing/routes";
+/** @experimental Names captured by whole `:name` route segments. */
+export type { RouteParamNames, RouteParams, DefinedRoute } from "./routing/routes";
