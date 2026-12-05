@@ -17,11 +17,11 @@ records the current replacement package.
 | Field | Value |
 | --- | --- |
 | Package version | `0.2.1` (retained; not bumped) |
-| Source commit | `3254e2a4d2f04bc66ca4eeda0267af82646fa69b` |
-| Package tarball | `.ai/reports/artifacts/0.2.1/replacement/yvee-0.2.1.tgz` (95,344 bytes, 17 files) |
-| Tarball SHA-256 | `60bf0e5c1c9d43d60c31343d925a52fc59ee7847ba992875d860b1736dd08afe` |
-| Tarball SHA-1 (npm shasum) | `5d297c48a4aac546629206d354ad120427d4d6b8` |
-| Tarball integrity | `sha512-og/biXscCVPCfidra5gJzyl0VC9/XwvH4AMQDm2AAHTJXFd+0jpGoLy62fxteaQUpOhjqp8Q5HIlkvA4GjTqjA==` |
+| Source commit | `4056471382ee3d1f16f6d68c26d75a7f0d059401` |
+| Package tarball | `.ai/reports/artifacts/0.2.1/final/yvee-0.2.1.tgz` (95,337 bytes, 17 files) |
+| Tarball SHA-256 | `496f0097b141ee340942320ab3c092d202188928e665091e104444293166b739` |
+| Tarball SHA-1 (npm shasum) | `b732da3dd19a4bdebeb1f9dc5b05ccb94de46dc9` |
+| Tarball integrity | `sha512-Tw+6IoP84Rvx9XbAZmkBJJMT84V1SlE4Y8Fvh8S3qgQA4f0pQsALnyUBSKYMFRpzG96EV3HQu1sFjza57W5JXQ==` |
 | `bun.lock` SHA-256 | `307843ac2b596ad118c3fdd63c82b72c160f4f3b4c24f065964f0644f3cc158e` |
 | Toolchain | Bun 1.4.5; npm 11.21.3; TypeScript 5.9.3 |
 
@@ -42,7 +42,7 @@ not publish it.
 | `bun run test:docs` | pass; 89 TypeScript/TSX fences across 90 modules |
 | `bun run build` | pass |
 | `bun run scripts/check-packed-consumer.ts` | pass; 17 package files; npm and Bun consumers |
-| `bun run scripts/check-reproducible-pack.ts` | pass; both SHA-256 values `60bf0e5c1c9d43d60c31343d925a52fc59ee7847ba992875d860b1736dd08afe` |
+| `bun run scripts/check-reproducible-pack.ts` | pass; both SHA-256 values `496f0097b141ee340942320ab3c092d202188928e665091e104444293166b739` |
 | `npm pack --ignore-scripts` | pass; wrote the candidate artifact above |
 | Focused browser checks | SEO/analytics matrix 39/39 and SEO reference 3/3; final document-language Chromium specs 3/3 |
 | `git diff --check` | pass after release-note and workflow edits |
