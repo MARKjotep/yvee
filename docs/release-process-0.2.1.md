@@ -1,18 +1,34 @@
 # Yvee 0.2.1 release record
 
-**Status: 🟡 replacement candidate prepared locally · not published.**
+**Status: 🟡 published (owner-reported) · registry propagation and verification pending.**
 
-The user directed that the package remain at `0.2.1`: the initial `0.2.1`
-publication attempt was rejected and registry checks recorded that this version
-is still unpublished. The replacement candidate includes the integrated SEO,
-analytics, sitemap and document-language work. No publication was attempted.
+On 2026-12-05, the package owner reported publishing `yvee@0.2.1`. Registry
+visibility may lag, so this record follows the owner's report and does not claim
+a current `npm view`, install, or integrity check. The earlier 404/401 response
+below describes the first, superseded publication attempt only.
+
+The published version is `0.2.1`; the owner directed retaining it because the
+first attempt did not publish or consume that version. The prepared replacement
+contains the integrated SEO, analytics, sitemap, document-language and
+region-memory work. The registry artifact has not yet been compared with the
+prepared local tarball.
 
 The manual release procedure in
 [release-process-0.2.0.md](release-process-0.2.0.md) remains the active
-process. This document preserves the original rejected candidate below and
-records the current replacement package.
+process. This document records the owner-reported publication, the prepared
+local artifact, and the original rejected attempt as history.
 
-## Replacement candidate
+## Published release status
+
+| Field | Value |
+| --- | --- |
+| Package | `yvee@0.2.1` |
+| Publication status | Published per owner report, 2026-12-05 |
+| Registry visibility | Pending propagation; not checked after the report |
+| Registry integrity / clean install | Not yet verified |
+| Prepared artifact | SHA-256 `085f245bf9be329e9a331ff72e2b27fed362c7a2b79e5c23df770582e9cfc660` |
+
+## Prepared package artifact
 
 | Field | Value |
 | --- | --- |
@@ -49,16 +65,18 @@ not publish it.
 
 The default sandbox browser run cannot bind fixture port 3851 (`EADDRINUSE`);
 the final Chromium checks passed with approved loopback access. The full
-multi-engine suite and production browser smoke were not rerun for this
-replacement candidate. Hosted candidate attestation and package publication
-were not run.
+multi-engine suite and production browser smoke were not rerun for the prepared
+artifact. Hosted candidate attestation was not run. The owner reports that the
+package was published; no post-publication registry or integrity check has
+been performed.
 
 ## Original candidate (superseded)
 
 The initial artifact was built from `639c4a8910381d222316d667ea2af44a487bfe76`
 and contained only the per-level region-memory change. Its failed publication
-attempt is retained as historical evidence below. It did not consume version
-`0.2.1` in the registry.
+attempt is retained as historical evidence below. Its registry checks found no
+published `0.2.1` at that time; the later owner report above supersedes that
+publication status.
 
 ### Original version decision
 
@@ -150,10 +168,14 @@ Follow-up checks:
 - `npm view yvee maintainers` → `markjotep <markjotep@gmail.com>` (the package exists; this is an ownership/credential problem, not a missing package).
 - No `NPM_TOKEN` or `NODE_AUTH_TOKEN` environment variable is set, and the repository has no `.npmrc`.
 
-No package version was consumed by the registry, so a later authorized
-`npm publish` of this exact tarball remains possible without a version bump.
+At the time of this original attempt, no package version was consumed by the
+registry. The owner's later publication report is recorded at the top of this
+document.
 
 ### Original post-attempt verification
+
+These checks were performed before the owner's later publication report and
+are historical rather than current registry evidence.
 
 | Check | Result |
 | --- | --- |
@@ -163,10 +185,10 @@ No package version was consumed by the registry, so a later authorized
 | Entry-point smoke | root 103 exports; `yvee/browser` and `yvee/server` load |
 | Feature probe on packed artifact | pass; `levelViews` present and the recorder stores `{ analytics: "analytics/retention" }` |
 
-### Required follow-up from the original attempt
+### Post-publication verification still pending
 
-1. Refresh or replace the npm credential with one authorized for the
-   `markjotep` account/`yvee` package, then re-run `npm publish` from
-   `639c4a8` (or the equivalent clean release commit).
-2. After publication, repeat the registry checks above and update this record
-   to 🟢 with the published version, registry integrity and clean-room result.
+After registry propagation, verify `npm view yvee@0.2.1 version`, download the
+registry tarball and compare its integrity with the prepared artifact if that
+is the artifact that was published, then perform a clean install. Update this
+record with observed registry output and artifact integrity before marking the
+release technically verified.

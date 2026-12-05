@@ -54,9 +54,10 @@ declared default in SSR, as documented in the
 
 ## Verification boundary
 
-The refreshed local candidate passes unit, source/consumer/example types,
+The prepared replacement artifact passes unit, source/consumer/example types,
 documentation examples, isolated asset build, package build, packed npm/Bun
 consumers and reproducible packing. Focused browser checks pass in Chromium.
-The full multi-engine and production browser suites were not rerun for this
-replacement candidate. Results and the prior rejected candidate are recorded
-in the [0.2.1 release record](release-process-0.2.1.md#yvee-021-release-record).
+The owner reports publication; registry visibility and artifact integrity are
+pending verification. The full multi-engine and production browser suites were
+not rerun. See the
+[0.2.1 release record](release-process-0.2.1.md#yvee-021-release-record).

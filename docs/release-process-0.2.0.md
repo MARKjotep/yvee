@@ -94,10 +94,10 @@ and artifact attestation remain unverified.
 
 ## Follow-up: 0.2.1
 
-The unpublished 0.2.1 candidate adds per-level region memory, managed SEO,
-route-backed sitemap rendering, committed route analytics and document
-language support. The first 0.2.1 publication attempt was rejected because the
-registry credentials were unauthorized; the version remains available. A
-replacement 0.2.1 package has been prepared from the integrated feature commit.
-See the [0.2.1 release record](release-process-0.2.1.md#yvee-021-release-record)
-for both candidate artifacts, current local gates and remaining release steps.
+The 0.2.1 package adds per-level region memory, managed SEO, route-backed
+sitemap rendering, committed route analytics and document language support.
+The owner reports that `yvee@0.2.1` was published on 2026-12-05. Registry
+visibility and artifact integrity checks are pending propagation. The first
+publication attempt was rejected and is retained as historical evidence. See
+the [0.2.1 release record](release-process-0.2.1.md#yvee-021-release-record)
+for the owner report, prepared artifact, and remaining verification.

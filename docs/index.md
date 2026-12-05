@@ -59,10 +59,10 @@ For an at-a-glance capability map, see [Yvee features](features.md).
 - [Yvee 0.2.0 release notes](release-notes-0.2.0.md) — changes and migration guidance.
 - [Yvee 0.2.0 release process](release-process-0.2.0.md) — release record
   and manual publication procedure.
-- [Yvee 0.2.1 release notes](release-notes-0.2.1.md) — current patch candidate
-  features and migration guidance.
-- [Yvee 0.2.1 release record](release-process-0.2.1.md) — candidate artifact,
-  validation boundary and publication history.
+- [Yvee 0.2.1 release notes](release-notes-0.2.1.md) — patch features and
+  migration guidance.
+- [Yvee 0.2.1 release record](release-process-0.2.1.md) — owner-reported
+  publication, artifact details and pending registry verification.
 - [Archived Yvee 1.0 release notes](release-notes-1.0-draft.md) — retained for
   future planning; not the active release target.
 
