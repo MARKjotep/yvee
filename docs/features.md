@@ -1,9 +1,10 @@
 # Yvee capabilities and acceptance guide
 
-This is the maintained summary of what Yvee provides in the current 0.2.0
-worktree. It describes capabilities and their acceptance guidelines, not the
-sequence of implementation work. See the [support policy](support-policy.md)
-and the [0.2.0 release record](release-process-0.2.0.md#020-release-record).
+This is the maintained summary of what Yvee provides in the current 0.2.1
+candidate. It describes capabilities and their acceptance guidelines, not the
+sequence of implementation work. See the [support policy](support-policy.md),
+the [0.2.1 release notes](release-notes-0.2.1.md), and the
+[0.2.1 release record](release-process-0.2.1.md#yvee-021-release-record).
 
 The labels below distinguish the public contract from features that still need
 more evidence:

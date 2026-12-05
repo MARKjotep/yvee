@@ -172,7 +172,7 @@ Start with the [documentation index](https://github.com/MARKjotep/yvee/blob/main
 
 | Guide | What it covers |
 | --- | --- |
-| [Features](https://github.com/MARKjotep/yvee/blob/main/docs/features.md) | At-a-glance map of Yvee's implemented 0.2.0 capabilities, experimental additions and detailed guides. |
+| [Features](https://github.com/MARKjotep/yvee/blob/main/docs/features.md) | At-a-glance map of Yvee's prepared 0.2.1 candidate, experimental additions and detailed guides. |
 | [Getting started](https://github.com/MARKjotep/yvee/blob/main/docs/getting-started.md) | Install, TSX setup, package structure and the smallest routed app. |
 | [State](https://github.com/MARKjotep/yvee/blob/main/docs/state.md) | `State`, `RecState`, `SetState`, `Derived`, batching, hooks and resource ownership. |
 | [Scopes](https://github.com/MARKjotep/yvee/blob/main/docs/scopes.md) | Shared application objects, `Field` injection and request-owned containers. |

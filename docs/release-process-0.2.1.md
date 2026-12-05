@@ -1,17 +1,66 @@
 # Yvee 0.2.1 release record
 
-**Status: 🟡 prepared · publication blocked by registry credentials.**
-The 0.2.1 candidate passed the local release gate, but `npm publish` was
-rejected with HTTP 404 and the configured npm token also fails `npm whoami`
-(HTTP 401). `yvee@0.2.1` is not published. No retry was attempted because this
-is an authorization failure, not a transient network failure.
+**Status: 🟡 replacement candidate prepared locally · not published.**
+
+The user directed that the package remain at `0.2.1`: the initial `0.2.1`
+publication attempt was rejected and registry checks recorded that this version
+is still unpublished. The replacement candidate includes the integrated SEO,
+analytics, sitemap and document-language work. No publication was attempted.
 
 The manual release procedure in
 [release-process-0.2.0.md](release-process-0.2.0.md) remains the active
-process. This document records the 0.2.1 candidate and the attempted
-publication.
+process. This document preserves the original rejected candidate below and
+records the current replacement package.
 
-## Version decision
+## Replacement candidate
+
+| Field | Value |
+| --- | --- |
+| Package version | `0.2.1` (retained; not bumped) |
+| Source commit | `3254e2a4d2f04bc66ca4eeda0267af82646fa69b` |
+| Package tarball | `.ai/reports/artifacts/0.2.1/replacement/yvee-0.2.1.tgz` (95,344 bytes, 17 files) |
+| Tarball SHA-256 | `60bf0e5c1c9d43d60c31343d925a52fc59ee7847ba992875d860b1736dd08afe` |
+| Tarball SHA-1 (npm shasum) | `5d297c48a4aac546629206d354ad120427d4d6b8` |
+| Tarball integrity | `sha512-og/biXscCVPCfidra5gJzyl0VC9/XwvH4AMQDm2AAHTJXFd+0jpGoLy62fxteaQUpOhjqp8Q5HIlkvA4GjTqjA==` |
+| `bun.lock` SHA-256 | `307843ac2b596ad118c3fdd63c82b72c160f4f3b4c24f065964f0644f3cc158e` |
+| Toolchain | Bun 1.4.5; npm 11.21.3; TypeScript 5.9.3 |
+
+The tarball contains `LICENSE`, `README.md`, `package.json`, and `dist/` only.
+The independent reproducible-pack check produced two byte-identical tarballs
+with the recorded SHA-256. The old candidate artifact below is superseded; do
+not publish it.
+
+### Replacement local checks
+
+| Gate | Result |
+| --- | --- |
+| `bun install --frozen-lockfile` | pass; no changes |
+| `bun test` | pass; 724 passed, 64 skipped, 0 failed; 36,650 assertions |
+| Source, consumer and example type checks | pass |
+| `bun run scripts/check-asset-build.ts` | pass |
+| `bun run scripts/report-production-app-size.ts` | informational; gzip bootstrap delta +16,125 bytes; no cap enforced |
+| `bun run test:docs` | pass; 89 TypeScript/TSX fences across 90 modules |
+| `bun run build` | pass |
+| `bun run scripts/check-packed-consumer.ts` | pass; 17 package files; npm and Bun consumers |
+| `bun run scripts/check-reproducible-pack.ts` | pass; both SHA-256 values `60bf0e5c1c9d43d60c31343d925a52fc59ee7847ba992875d860b1736dd08afe` |
+| `npm pack --ignore-scripts` | pass; wrote the candidate artifact above |
+| Focused browser checks | SEO/analytics matrix 39/39 and SEO reference 3/3; final document-language Chromium specs 3/3 |
+| `git diff --check` | pass after release-note and workflow edits |
+
+The default sandbox browser run cannot bind fixture port 3851 (`EADDRINUSE`);
+the final Chromium checks passed with approved loopback access. The full
+multi-engine suite and production browser smoke were not rerun for this
+replacement candidate. Hosted candidate attestation and package publication
+were not run.
+
+## Original candidate (superseded)
+
+The initial artifact was built from `639c4a8910381d222316d667ea2af44a487bfe76`
+and contained only the per-level region-memory change. Its failed publication
+attempt is retained as historical evidence below. It did not consume version
+`0.2.1` in the registry.
+
+### Original version decision
 
 0.2.1 is a patch increment consistent with the repository's own precedent:
 the 0.1.5 and 0.1.7 feature releases were patch bumps. The change adds no
@@ -19,7 +68,7 @@ public export and only refines the opt-in `rememberRegion` behavior for pages
 built by `regionTree()`; the smallest bump consistent with precedent was
 chosen. It remains backward-compatible under the 0.2.0 stability policy.
 
-## Candidate
+### Original candidate artifact
 
 | Field | Value |
 | --- | --- |
@@ -41,7 +90,7 @@ independently by `scripts/check-reproducible-pack.ts`. The package contains the
 `dist/chunks/`). No source maps, runtime dependencies or private files are
 included.
 
-## Local release gate
+### Original local release gate
 
 Run at `639c4a8` on macOS (darwin, arm64), 2026-12-05. Logs are in the
 ignored `.ai/reports/logs/0.2.1/` directory.
@@ -79,7 +128,7 @@ All other browser cases passed, including the new
 `browser/remembered-region-level.spec.ts` (9/9 across three engines) and the
 updated dashboard keep-state regression.
 
-## Publication attempt
+### Original publication attempt
 
 On 2026-12-05, `npm publish` ran from the clean candidate worktree. Its
 `prepublishOnly` hook re-ran `bun test` (704 pass, 64 skip, 0 fail) and
@@ -104,7 +153,7 @@ Follow-up checks:
 No package version was consumed by the registry, so a later authorized
 `npm publish` of this exact tarball remains possible without a version bump.
 
-## Post-release verification
+### Original post-attempt verification
 
 | Check | Result |
 | --- | --- |
@@ -114,7 +163,7 @@ No package version was consumed by the registry, so a later authorized
 | Entry-point smoke | root 103 exports; `yvee/browser` and `yvee/server` load |
 | Feature probe on packed artifact | pass; `levelViews` present and the recorder stores `{ analytics: "analytics/retention" }` |
 
-## Required follow-up
+### Required follow-up from the original attempt
 
 1. Refresh or replace the npm credential with one authorized for the
    `markjotep` account/`yvee` package, then re-run `npm publish` from

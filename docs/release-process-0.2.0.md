@@ -94,10 +94,10 @@ and artifact attestation remain unverified.
 
 ## Follow-up: 0.2.1
 
-A backward-compatible 0.2.1 candidate adds per-level region memory for
-`regionTree` pages. It passed the local release gate from commit
-`639c4a8910381d222316d667ea2af44a487bfe76`, but registry publication is blocked:
-`npm publish` returned HTTP 404 and the configured npm token is rejected by
-`npm whoami` with HTTP 401. No version was consumed. See the
-[0.2.1 release record](release-process-0.2.1.md#yvee-021-release-record) for the
-candidate digest, gate results and required follow-up.
+The unpublished 0.2.1 candidate adds per-level region memory, managed SEO,
+route-backed sitemap rendering, committed route analytics and document
+language support. The first 0.2.1 publication attempt was rejected because the
+registry credentials were unauthorized; the version remains available. A
+replacement 0.2.1 package has been prepared from the integrated feature commit.
+See the [0.2.1 release record](release-process-0.2.1.md#yvee-021-release-record)
+for both candidate artifacts, current local gates and remaining release steps.

@@ -11,6 +11,15 @@ available.
 
 ### Added
 
+- Experimental managed SEO metadata through `<Seo>`, including route/app
+  precedence, canonical and alternate links, social cards, robots directives,
+  image metadata, and theme colors.
+- `renderSitemap()` from `yvee/server` for deterministic XML generated from an
+  explicit allowlist of concrete paths checked against registered page routes.
+- `app.head({ lang })` as the default HTML document language and `Page.lang` as
+  a per-page override for SSR and browser navigation.
+- Committed page-view analytics events with route pattern and concrete
+  pathname, plus a structured previous route.
 - Pages with `rememberRegion` enabled now remember each `regionTree` level's
   last composite view. An in-app link to the bare level id (for example
   `?tab=analytics`) reopens the level's last view (for example
@@ -19,6 +28,12 @@ available.
   existing flat record, and fresh document loads or history traversal continue
   to render the URL as written, so SSR keeps the level default. Existing
   stored records without the new optional per-level field remain readable.
+
+### Changed
+
+- The experimental site analytics event uses `routePattern` and `pathname`;
+  the former `route` and string `previousRoute` fields have no compatibility
+  aliases.
 
 ## 0.2.0
 
