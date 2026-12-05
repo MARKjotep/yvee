@@ -1,4 +1,4 @@
-// @docs-example source=docs/rendering.md fence=12 part=status-view.tsx
+// @docs-example source=docs/rendering.md fence=13 part=status-view.tsx
 // @docs-example-body-start
 import type { StatusPage } from "./page";
 

@@ -404,7 +404,7 @@ export class RouteView {
     if (errors.length) throw new AggregateError(errors, "Pending head cleanup failed.");
   }
 
-  stage(config: HeadConfig, revision: number): StagedHeadCleanup {
+  stage(config: HeadConfig, revision: number, documentLanguage?: string): StagedHeadCleanup {
     const sequence = ++this.headSequence;
     const cleanup = applyHead(
       config,
@@ -413,6 +413,7 @@ export class RouteView {
         keepExisting: true,
         deferTitle: true,
         idSeed: `${this.options.id}:h${sequence}`,
+        documentLanguage,
         ...(this.nonce === undefined ? {} : { nonce: this.nonce }),
       },
     );

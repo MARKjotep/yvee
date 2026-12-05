@@ -1,5 +1,8 @@
 import { describe, expect, it } from "bun:test";
 import { Page, route, Seo, Yvee } from "../../src/yvee";
+import { State } from "../../src/core/state/stateful.core";
+import { DOM } from "../../src/dom/render/node.dom";
+import { resolveHeadSeo } from "../../src/yvee/rendering/head/seo";
 
 type Data = { article?: { slug: string; title: string; summary: string; url: string; image?: string } };
 
@@ -45,6 +48,31 @@ class OrdinaryDescriptionPairPage extends Page {
   override head() { return <><meta name="description" content="Route description wins"/></>; }
 }
 
+@route("/managed-precedence")
+class ManagedPrecedencePage extends Page {
+  override body() { return "managed"; }
+  override head() { return <><title>Ordinary title</title><Seo precedence="managed" title="Managed title" description="Managed description" /></>; }
+}
+
+@route("/reactive-ordinary")
+class ReactiveOrdinaryPage extends Page {
+  override body() { return "reactive"; }
+  override head() {
+    const title = State("Reactive state title");
+    const description = State("Reactive state description");
+    return <><title>{title}</title><meta name="description" content={description}/><Seo canonical="https://example.test/reactive" /></>;
+  }
+}
+
+function precedencePage(mode: "page" | "managed" | "mirror") {
+  return class extends Page {
+    override body() { return mode; }
+    override head() {
+      return <><title>Route ordinary title</title><meta name="description" content="Route ordinary description"/><meta property="og:title" content="Manual OG title"/><meta property="og:description" content="Manual OG description"/><Seo precedence={mode} title="Route managed title" description="Route managed description" /></>;
+    }
+  };
+}
+
 describe("experimental Seo", () => {
   it("resolves concurrent route metadata, inherits defaults, escapes text, and keeps status", async () => {
     const app = new Yvee<Data>({ history: false });
@@ -81,6 +109,183 @@ describe("experimental Seo", () => {
     expect(Seo({ title: "ok" })).toBeDefined();
   });
 
+  it("validates structured SEO fields and emits page metadata", async () => {
+    expect(() => Seo({ index: "false" as unknown as boolean })).toThrow("Seo index");
+    expect(() => Seo({ title: "" })).toThrow("Seo title");
+    expect(() => Seo({ alternates: [{ hreflang: "en", href: "/relative" }] })).toThrow("Seo alternates.href");
+    expect(() => Seo({ alternates: [{ hreflang: "invalid_tag", href: "https://example.test/invalid" }] })).toThrow("valid language tag");
+    const app = new Yvee({ history: false });
+    app.head({ seo: Seo({ image: "https://example.test/default.png", imageMetadata: { width: 800, height: 400, alt: "Default" }, themeColor: { light: "#fff", dark: "#000" }, alternates: [{ hreflang: "en-US", href: "https://example.test/en" }] }) });
+    app.register(ArticlePage);
+    const html = await app.renderHTML("/articles/one", { data: { article: { slug: "one", title: "One", summary: "Summary", url: "https://example.test/one", image: "https://example.test/one.png" } } });
+    expect(html).toContain('name="twitter:image" content="https://example.test/one.png"');
+    expect(html).not.toContain('property="og:image:width"');
+    expect(html).toContain('media="(prefers-color-scheme: light)"');
+    expect(html).toContain('hreflang="en-US" href="https://example.test/en"');
+  });
+
+  it("mirrors a reactive ordinary title into OG metadata and lets managed mode own the visible title", async () => {
+    const app = new Yvee({ history: false });
+    app.register(ReactiveOrdinaryPage);
+    const ordinaryHtml = await app.renderHTML("/reactive-ordinary");
+    expect(ordinaryHtml).toContain('property="og:title" content="Reactive state title"');
+    expect(ordinaryHtml).toContain('property="og:description" content="Reactive state description"');
+
+    const managed = new Yvee({ history: false });
+    managed.register(ManagedPrecedencePage);
+    const managedHtml = await managed.renderHTML("/managed-precedence");
+    expect(managedHtml).toContain("<title data-yv=\"root\">Managed title</title>");
+    expect(managedHtml).not.toContain("Ordinary title");
+    expect(managedHtml).toContain('property="og:title" content="Managed title"');
+  });
+
+  it("implements page, managed and mirror text precedence across app and route layers", async () => {
+    const expected = {
+      page: { title: "Route ordinary title", description: "Route ordinary description", ogTitle: "Manual OG title", ogDescription: "Manual OG description" },
+      managed: { title: "Route managed title", description: "Route managed description", ogTitle: "Route managed title", ogDescription: "Route managed description" },
+      mirror: { title: "Route ordinary title", description: "Route ordinary description", ogTitle: "Route ordinary title", ogDescription: "Route ordinary description" },
+    } as const;
+    for (const mode of ["page", "managed", "mirror"] as const) {
+      const app = new Yvee({ history: false });
+      app.head({ seo: Seo({ title: "App managed title", description: "App managed description" }) });
+      const PageForMode = precedencePage(mode);
+      route(`/mode-${mode}`)(PageForMode);
+      app.register(PageForMode);
+      const html = await app.renderHTML(`/mode-${mode}`);
+      expect(html).toContain(`<title data-yv="root">${expected[mode].title}</title>`);
+      expect(html).toContain(`name="description" content="${expected[mode].description}"`);
+      if (expected[mode].ogTitle) expect(html).toContain(`property="og:title" content="${expected[mode].ogTitle}"`);
+      expect(html).toContain(`property="og:description" content="${expected[mode].ogDescription}"`);
+      if (mode === "page") expect(html).not.toContain('property="og:description" content="Route managed description"');
+      expect(html.match(/<title\b/g)).toHaveLength(1);
+      expect(html.match(/name="description"/g)).toHaveLength(1);
+    }
+  });
+
+  it("validates hand-built markers and deduplicates configured tag identities", async () => {
+    await expect(resolveHeadSeo({ seo: { title: "not DOM" } as never })).rejects.toThrow("seo[0]");
+    await expect(resolveHeadSeo({ seo: new DOM("div", {}, []) })).rejects.toThrow("seo[0]");
+    await expect(resolveHeadSeo({ seo: new DOM("yv-seo", { "data-index": "false" }, []) })).rejects.toThrow("Seo index");
+    await expect(resolveHeadSeo({ seo: new DOM("yv-seo", { "data-imageMetadata": "{bad" }, []) })).rejects.toThrow("Seo imageMetadata");
+
+    const config = await resolveHeadSeo({
+      seo: Seo({ image: "https://example.test/card.png", imageMetadata: { width: 1200, alt: "Card" }, type: "article", locale: "en_US", twitterSite: "@yvee", themeColor: { light: "#fff" }, alternates: [{ hreflang: "en-US", href: "https://example.test/en" }] }),
+      meta: [
+        { property: "og:image", content: "stale" }, { name: "twitter:image", content: "stale" },
+        { property: "og:image:width", content: "1" }, { property: "og:type", content: "website" },
+        { property: "og:locale", content: "fr_FR" }, { name: "twitter:site", content: "@stale" },
+        { name: "theme-color", media: "(prefers-color-scheme: light)", content: "#000" },
+        { name: "unrelated", content: "keep" },
+      ],
+      link: [{ rel: "alternate", hreflang: "EN-us", href: "https://stale.test" }, { rel: "alternate", hreflang: "fr", href: "https://example.test/fr" }],
+      elements: [new DOM("meta", { property: "OG:IMAGE", content: "stale JSX" }, []), new DOM("link", { rel: "alternate", hreflang: "en-US", href: "https://stale.test/jsx" }, [])],
+    });
+    const visible = (config.elements ?? []).filter(item => item instanceof DOM);
+    expect((config.meta ?? []).map(item => item.name)).toEqual(["unrelated"]);
+    expect(config.link).toEqual([{ rel: "alternate", hreflang: "fr", href: "https://example.test/fr" }]);
+    expect(visible.filter(item => item.tag === "meta" && (item.attr as Record<string, unknown>).property === "og:image")).toHaveLength(1);
+    expect(visible.filter(item => item.tag === "link" && (item.attr as Record<string, unknown>).hreflang === "en-US")).toHaveLength(1);
+  });
+
+  it("applies managed and mirror precedence consistently across layers and reactive text", async () => {
+    const reactiveTitle = State("Ordinary reactive title");
+    const reactiveDescription = State("Ordinary reactive description");
+    const ReactiveManagedPage = class extends Page {
+      override body() { return "managed"; }
+      override head() {
+        return <><title>{reactiveTitle}</title><meta name="description" content={reactiveDescription}/><Seo precedence="managed" title="Managed title" description="Managed description" /></>;
+      }
+    };
+    route("/managed-reactive")(ReactiveManagedPage);
+    const reactiveApp = new Yvee({ history: false });
+    reactiveApp.register(ReactiveManagedPage);
+    const reactiveHTML = await reactiveApp.renderHTML("/managed-reactive");
+    expect(reactiveHTML).toContain("<title data-yv=\"root\">Managed title</title>");
+    expect(reactiveHTML).toContain('name="description" content="Managed description"');
+    expect(reactiveHTML).toContain('property="og:title" content="Managed title"');
+    expect(reactiveHTML).toContain('property="og:description" content="Managed description"');
+    expect(reactiveHTML).not.toContain("Ordinary reactive");
+
+    const managedDefaults = new Yvee({ history: false });
+    managedDefaults.head({
+      elements: [new DOM("title", {}, ["App ordinary title"]), new DOM("meta", { name: "description", content: "App ordinary description" }, [])],
+      seo: Seo({ precedence: "managed", title: "App managed title", description: "App managed description" }),
+    });
+    const managedDefaultsHTML = await managedDefaults.renderHTML("/");
+    expect(managedDefaultsHTML).toContain("<title data-yv=\"root\">App managed title</title>");
+    expect(managedDefaultsHTML).toContain('name="description" content="App managed description"');
+    expect(managedDefaultsHTML).not.toContain("App ordinary");
+
+    const MirrorRoute = class extends Page {
+      override body() { return "mirror"; }
+      override head() { return <Seo title="Route managed title" description="Route managed description"/>; }
+    };
+    route("/mirror-app-defaults")(MirrorRoute);
+    const mirrorApp = new Yvee({ history: false });
+    mirrorApp.head({
+      elements: [new DOM("title", {}, ["App ordinary title"]), new DOM("meta", { name: "description", content: "App ordinary description" }, [])],
+    });
+    mirrorApp.register(MirrorRoute);
+    const mirrorHTML = await mirrorApp.renderHTML("/mirror-app-defaults");
+    expect(mirrorHTML).toContain("App ordinary title");
+    expect(mirrorHTML).toContain('property="og:title" content="App ordinary title"');
+    expect(mirrorHTML).toContain('name="description" content="App ordinary description"');
+    expect(mirrorHTML).toContain('property="og:description" content="App ordinary description"');
+    expect(mirrorHTML).not.toContain("Route managed title</title>");
+  });
+
+  it("preserves an invalid manual alternate when filtering managed language identities", async () => {
+    const config = await resolveHeadSeo({
+      seo: Seo({ alternates: [{ hreflang: "en-US", href: "https://example.test/en" }] }),
+      link: [{ rel: "alternate", hreflang: "invalid_tag", href: "https://example.test/manual" }],
+    });
+    expect(config.link).toEqual([{ rel: "alternate", hreflang: "invalid_tag", href: "https://example.test/manual" }]);
+  });
+
+  it("keeps reactive ordinary text when managed precedence omits that field", async () => {
+    const resolve = async (seo: ReturnType<typeof Seo>) => {
+      const title = State("Reactive ordinary title");
+      const description = State("Reactive ordinary description");
+      const resolved = await resolveHeadSeo({
+        seo,
+        elements: [new DOM("title", {}, [title]), new DOM("meta", { name: "description", content: description }, [])],
+      });
+      return { resolved, title, description };
+    };
+
+    const bothFallback = await resolve(Seo({ precedence: "managed", canonical: "https://example.test/fallback" }));
+    const fallbackTitle = bothFallback.resolved.elements?.find(element => element instanceof DOM && element.tag === "title") as DOM | undefined;
+    const fallbackDescription = bothFallback.resolved.elements?.find(element => element instanceof DOM && element.tag === "meta" && (element.attr as Record<string, unknown>).name === "description") as DOM | undefined;
+    const fallbackOgTitle = bothFallback.resolved.elements?.find(element => element instanceof DOM && (element.attr as Record<string, unknown>).property === "og:title") as DOM | undefined;
+    const fallbackOgDescription = bothFallback.resolved.elements?.find(element => element instanceof DOM && (element.attr as Record<string, unknown>).property === "og:description") as DOM | undefined;
+    expect(fallbackTitle?.ctx[0]).toBe(bothFallback.title);
+    expect((fallbackDescription?.attr as Record<string, unknown>).content).toBe(bothFallback.description);
+    expect((fallbackOgTitle?.attr as Record<string, unknown>).content).toBe(bothFallback.title);
+    expect((fallbackOgDescription?.attr as Record<string, unknown>).content).toBe(bothFallback.description);
+    expect(bothFallback.resolved.title).toBeUndefined();
+    expect(bothFallback.resolved.description).toBeUndefined();
+    bothFallback.title.value = "Updated ordinary title";
+    bothFallback.description.value = "Updated ordinary description";
+    expect(((fallbackOgTitle?.attr as Record<string, unknown>).content as { value: string }).value).toBe("Updated ordinary title");
+    expect(((fallbackOgDescription?.attr as Record<string, unknown>).content as { value: string }).value).toBe("Updated ordinary description");
+
+    const titleManaged = await resolve(Seo({ precedence: "managed", title: "Managed title", canonical: "https://example.test/title" }));
+    expect(titleManaged.resolved.title).toBe("Managed title");
+    expect(titleManaged.resolved.elements?.some(element => element instanceof DOM && element.tag === "title")).toBe(false);
+    const titleManagedDescription = titleManaged.resolved.elements?.find(element => element instanceof DOM && element.tag === "meta" && (element.attr as Record<string, unknown>).name === "description") as DOM | undefined;
+    const titleManagedOgDescription = titleManaged.resolved.elements?.find(element => element instanceof DOM && (element.attr as Record<string, unknown>).property === "og:description") as DOM | undefined;
+    expect((titleManagedDescription?.attr as Record<string, unknown>).content).toBe(titleManaged.description);
+    expect((titleManagedOgDescription?.attr as Record<string, unknown>).content).toBe(titleManaged.description);
+
+    const descriptionManaged = await resolve(Seo({ precedence: "managed", description: "Managed description", canonical: "https://example.test/description" }));
+    expect(descriptionManaged.resolved.description).toBe("Managed description");
+    expect(descriptionManaged.resolved.elements?.some(element => element instanceof DOM && element.tag === "meta" && (element.attr as Record<string, unknown>).name === "description")).toBe(false);
+    const descriptionManagedTitle = descriptionManaged.resolved.elements?.find(element => element instanceof DOM && element.tag === "title") as DOM | undefined;
+    const descriptionManagedOgTitle = descriptionManaged.resolved.elements?.find(element => element instanceof DOM && (element.attr as Record<string, unknown>).property === "og:title") as DOM | undefined;
+    expect(descriptionManagedTitle?.ctx[0]).toBe(descriptionManaged.title);
+    expect((descriptionManagedOgTitle?.attr as Record<string, unknown>).content).toBe(descriptionManaged.title);
+  });
+
   it("lets route SEO override defaults while explicit app titles keep precedence", async () => {
     const app = new Yvee<Data>({ history: false });
     app.head({ title: "Site title", description: "Site description", seo: Seo({ title: "Default SEO", description: "Default SEO description" }) });
@@ -101,15 +306,17 @@ describe("experimental Seo", () => {
     expect(ordinaryHTML.match(/<title\b/g)).toHaveLength(1);
   });
 
-  it("lets route Seo replace default ordinary JSX metadata", async () => {
+  it("mirrors default ordinary JSX metadata when a route provides managed text", async () => {
     const app = new Yvee<Data>({ history: false });
     app.head({ elements: [await <title>Default title</title>, await <meta name="description" content="Default description"/>] });
     app.register(ArticlePage);
     const html = await app.renderHTML("/articles/one", { data: { article: { slug: "one", title: "Route SEO", summary: "Route summary", url: "https://example.test/one" } } });
-    expect(html).toContain("<title data-yv=\"root\">Route SEO</title>");
-    expect(html).toContain('name="description" content="Route summary"');
-    expect(html).not.toContain("Default title");
-    expect(html).not.toContain("Default description");
+    expect(html).toContain("<title data-yv=\"root\">Default title</title>");
+    expect(html).toContain('name="description" content="Default description"');
+    expect(html).toContain('property="og:title" content="Default title"');
+    expect(html).toContain('property="og:description" content="Default description"');
+    expect(html).not.toContain("Route SEO</title>");
+    expect(html).not.toContain('property="og:description" content="Route summary"');
   });
 
   it("keeps same-layer ordinary JSX title and description ahead of Seo", async () => {

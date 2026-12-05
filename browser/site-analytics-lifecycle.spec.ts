@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-type Event = { name: string; route: string; previousRoute?: string; source: string };
+type Event = { name: string; routePattern: string; pathname: string; previousRoute?: { routePattern: string; pathname: string }; source: string };
 type AnalyticsWindow = Window & { fixture: {
   app: { history: { navigate(path: string): unknown; replace(path: string): unknown; back(): unknown; forward(): unknown }; loading: { value: boolean }; use(guard: (context: { url: { path: string } }) => unknown): unknown };
   metrics: { delayedLoaderDisposed: number; delayedLoaderReturned: number; readyCommits: number };
@@ -69,7 +69,7 @@ test('Analytics emits the committed hydration and navigation sequence only', asy
   await settle(page, 'a');
 
   await expect.poll(async () => (await events(page)).length).toBe(4);
-  expect((await events(page)).map(({ route, previousRoute, source }) => ({ route, previousRoute, source }))).toEqual([
+  expect((await events(page)).map(({ routePattern, previousRoute, source }) => ({ route: routePattern, previousRoute: previousRoute?.routePattern, source }))).toEqual([
     { route: '/:name', previousRoute: undefined, source: 'mount' },
     { route: '/:name', previousRoute: '/:name', source: 'navigation' },
     { route: '/:name', previousRoute: '/:name', source: 'navigation' },
@@ -98,7 +98,7 @@ test('Analytics reports initial hydration and queued boot replay in commit order
   await navigation;
   await settle(page, 'b');
   await expect.poll(async () => (await events(page)).length).toBe(2);
-  expect((await events(page)).map(({ route, previousRoute, source }) => ({ route, previousRoute, source }))).toEqual([
+  expect((await events(page)).map(({ routePattern, previousRoute, source }) => ({ route: routePattern, previousRoute: previousRoute?.routePattern, source }))).toEqual([
     { route: '/:name', previousRoute: undefined, source: 'mount' },
     { route: '/:name', previousRoute: '/:name', source: 'navigation' },
   ]);
@@ -116,7 +116,7 @@ test('Analytics callback throws and rejections stay outside route commits', asyn
   await page.evaluate(() => (window as AnalyticsWindow).fixture.app.history.navigate('/c'));
   await settle(page, 'c');
   await expect.poll(async () => (await events(page)).length).toBe(3);
-  expect((await events(page)).map(event => event.route)).toEqual(['/:name', '/:name', '/:name']);
+  expect((await events(page)).map(event => event.routePattern)).toEqual(['/:name', '/:name', '/:name']);
 });
 
 test('Analytics groups distinct article slugs by their declared route pattern', async ({ page }) => {
@@ -128,11 +128,13 @@ test('Analytics groups distinct article slugs by their declared route pattern', 
   await settle(page, 'second-post');
 
   const received = await events(page);
-  expect(received.map(({ route, previousRoute }) => ({ route, previousRoute }))).toEqual([
+  expect(received.map(({ routePattern, previousRoute }) => ({ route: routePattern, previousRoute: previousRoute?.routePattern }))).toEqual([
     { route: '/:name', previousRoute: undefined },
     { route: '/articles/:slug', previousRoute: '/:name' },
     { route: '/articles/:slug', previousRoute: '/articles/:slug' },
   ]);
+  expect(received.slice(1).map(event => event.pathname)).toEqual(['/articles/first-post', '/articles/second-post']);
+  expect(received[2]?.previousRoute).toEqual({ routePattern: '/articles/:slug', pathname: '/articles/first-post' });
 });
 
 test('Analytics records replace and browser history commits exactly once', async ({ page }) => {
@@ -147,7 +149,7 @@ test('Analytics records replace and browser history commits exactly once', async
   await page.evaluate(() => (window as AnalyticsWindow).fixture.app.history.forward());
   await settle(page, 'c');
 
-  expect((await events(page)).map(({ route, previousRoute, source }) => ({ route, previousRoute, source }))).toEqual([
+  expect((await events(page)).map(({ routePattern, previousRoute, source }) => ({ route: routePattern, previousRoute: previousRoute?.routePattern, source }))).toEqual([
     { route: '/:name', previousRoute: undefined, source: 'mount' },
     { route: '/:name', previousRoute: '/:name', source: 'navigation' },
     { route: '/:name', previousRoute: '/:name', source: 'navigation' },
@@ -176,7 +178,7 @@ test('Analytics omits a canceled route and region-only query commits', async ({ 
   await expect.poll(() => page.evaluate(() => (window as AnalyticsWindow).fixture.metrics.delayedLoaderDisposed)).toBe(1);
   await expect.poll(() => page.evaluate(() => (window as AnalyticsWindow).fixture.metrics.delayedLoaderReturned)).toBe(1);
   await expect.poll(async () => (await events(page)).length).toBe(2);
-  expect((await events(page)).map(event => event.route)).toEqual(['/:name', '/:name']);
+  expect((await events(page)).map(event => event.routePattern)).toEqual(['/:name', '/:name']);
 });
 
 test('Analytics suppresses page views after a committed region-only swap', async ({ page }) => {
@@ -190,7 +192,7 @@ test('Analytics suppresses page views after a committed region-only swap', async
   await expect(page).toHaveURL(/\/regions\?tab=right$/);
   await expect.poll(() => page.evaluate(() => (window as AnalyticsWindow).fixture.app.loading.value)).toBe(false);
   await expect(page.getByText('right region', { exact: true })).toBeVisible();
-  expect((await events(page)).map(({ route, previousRoute }) => ({ route, previousRoute }))).toEqual([
+  expect((await events(page)).map(({ routePattern, previousRoute }) => ({ route: routePattern, previousRoute: previousRoute?.routePattern }))).toEqual([
     { route: '/:name', previousRoute: undefined },
     { route: '/:name', previousRoute: '/:name' },
   ]);
@@ -213,11 +215,11 @@ test('same-ID app mounts keep Analytics callbacks and navigation state independe
   await expect.poll(() => page.evaluate(() => (window as AnalyticsWindow).fixture.getAnalyticsPairEvents().first.length)).toBe(2);
 
   const pair = await page.evaluate(() => (window as AnalyticsWindow).fixture.getAnalyticsPairEvents());
-  expect(pair.first.map(({ route, previousRoute, source }) => ({ route, previousRoute, source }))).toEqual([
+  expect(pair.first.map(({ routePattern, previousRoute, source }) => ({ route: routePattern, previousRoute: previousRoute?.routePattern, source }))).toEqual([
     { route: '/:name', previousRoute: undefined, source: 'mount' },
     { route: '/:name', previousRoute: '/:name', source: 'navigation' },
   ]);
-  expect(pair.second.map(({ route, previousRoute, source }) => ({ route, previousRoute, source }))).toEqual([
+  expect(pair.second.map(({ routePattern, previousRoute, source }) => ({ route: routePattern, previousRoute: previousRoute?.routePattern, source }))).toEqual([
     { route: '/:name', previousRoute: undefined, source: 'mount' },
   ]);
   await page.evaluate(() => (window as AnalyticsWindow).fixture.disposeAnalyticsPair());

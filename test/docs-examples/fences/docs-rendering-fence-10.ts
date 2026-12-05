@@ -2,6 +2,7 @@
 import type { DOM } from "yvee";
 // @docs-example-body-start
 type HeadConfig = {
+  lang?: string;
   base?: Record<string, string | boolean>[];
   title?: string;
   style?: string;

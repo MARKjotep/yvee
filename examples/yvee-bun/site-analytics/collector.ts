@@ -5,8 +5,8 @@ import { dirname } from "node:path";
 export type PageViewEvent = {
   name: "page_view";
   eventId: string;
-  route: string;
-  previousRoute?: string;
+  routePattern: string;
+  previousRoutePattern?: string;
   source: "mount" | "navigation" | "history";
   commitMs: number;
 };
@@ -40,10 +40,10 @@ function validEvent(value: unknown, routes: ReadonlySet<string>): value is PageV
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const e = value as Record<string, unknown>;
   const keys = Object.keys(e).sort().join(",");
-  if (keys !== "commitMs,eventId,name,route,source" && keys !== "commitMs,eventId,name,previousRoute,route,source") return false;
+  if (keys !== "commitMs,eventId,name,routePattern,source" && keys !== "commitMs,eventId,name,previousRoutePattern,routePattern,source") return false;
   return e.name === "page_view" && typeof e.eventId === "string" && UUID.test(e.eventId) &&
-    typeof e.route === "string" && routes.has(e.route) &&
-    (e.previousRoute === undefined || (typeof e.previousRoute === "string" && routes.has(e.previousRoute))) &&
+    typeof e.routePattern === "string" && routes.has(e.routePattern) &&
+    (e.previousRoutePattern === undefined || (typeof e.previousRoutePattern === "string" && routes.has(e.previousRoutePattern))) &&
     (e.source === "mount" || e.source === "navigation" || e.source === "history") &&
     typeof e.commitMs === "number" && Number.isFinite(e.commitMs) && e.commitMs >= 0;
 }
@@ -74,7 +74,7 @@ export function createPageViewCollector(options: CollectorOptions): (request: Re
   const record = db.transaction((event: PageViewEvent, day: string) => {
     const inserted = db.prepare("INSERT OR IGNORE INTO receipts(event_id, day) VALUES (?, ?)").run(event.eventId, day);
     if (inserted.changes === 0) return false;
-    db.prepare("INSERT INTO page_views(day, route, count) VALUES (?, ?, 1) ON CONFLICT(day, route) DO UPDATE SET count = count + 1").run(day, event.route);
+    db.prepare("INSERT INTO page_views(day, route, count) VALUES (?, ?, 1) ON CONFLICT(day, route) DO UPDATE SET count = count + 1").run(day, event.routePattern);
     const bucket = event.commitMs > 60_000 ? 6001 : Math.ceil(event.commitMs / 10);
     db.prepare("INSERT INTO timings(day, source, bucket, count) VALUES (?, ?, ?, 1) ON CONFLICT(day, source, bucket) DO UPDATE SET count = count + 1").run(day, event.source, bucket);
     return true;

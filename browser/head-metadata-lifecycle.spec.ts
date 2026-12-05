@@ -7,6 +7,16 @@ declare global {
         history: { navigate(path: string): unknown };
         loading: { value: boolean };
       };
+      testUnconfiguredLanguage(initial: string | null, external?: string | null): Promise<{
+        mounted: string | null;
+        afterOverride: string | null;
+        afterInherit: string | null;
+        afterDispose: string | null;
+      }>;
+      testLanguageOwnerSplice(): Promise<{
+        externalLanguage: string | null;
+        restoredLanguage: string | null;
+      }>;
     };
   }
 }
@@ -49,4 +59,45 @@ test('repeated route commits keep one current copy of each head metadata node', 
       await assertCommittedHead(page, route);
     }
   }
+});
+
+test('document language hydrates, inherits on navigation, restores on Back, and rolls back failed heads', async ({ page }) => {
+  await page.goto('/lang-es?tab=overview');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'es');
+  await expect(page.locator('h1')).toHaveText('lang-es');
+  await expect(page.getByText('lang-region-overview')).toBeVisible();
+
+  await page.evaluate(() => window.fixture.app.history.navigate('/b'));
+  await expect(page.locator('h1')).toHaveText('b');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+
+  await page.goBack();
+  await expect(page.locator('h1')).toHaveText('lang-es');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'es');
+
+  await page.evaluate(() => window.fixture.app.history.navigate('/lang-es?tab=details'));
+  await expect(page.locator('html')).toHaveAttribute('lang', 'es');
+  await expect(page.getByText('lang-region-details')).toBeVisible();
+  await expect(page.locator('h1')).toHaveText('lang-es');
+
+  await page.evaluate(() => window.fixture.app.history.navigate('/badhead'));
+  await expect(page.locator('html')).toHaveAttribute('lang', 'es');
+  await expect(page.locator('h1')).toHaveText('lang-es');
+  await expect(page.getByText('lang-region-details')).toBeVisible();
+});
+
+test('unconfigured browser mounts preserve host language and owner-safe cleanup', async ({ page }) => {
+  await page.goto('/a');
+  await expect(page.locator('html')).toHaveAttribute('data-ready', 'yes');
+  await expect.poll(() => page.evaluate(() => window.fixture.app.loading.value)).toBe(false);
+
+  expect(await page.evaluate(() => window.fixture.testUnconfiguredLanguage('de')))
+    .toEqual({ mounted: 'de', afterOverride: 'es', afterInherit: 'de', afterDispose: 'de' });
+  expect(await page.evaluate(() => window.fixture.testUnconfiguredLanguage(null)))
+    .toEqual({ mounted: null, afterOverride: 'es', afterInherit: null, afterDispose: null });
+  expect(await page.evaluate(() => window.fixture.testUnconfiguredLanguage('de', 'fr')))
+    .toEqual({ mounted: 'de', afterOverride: 'es', afterInherit: 'de', afterDispose: 'fr' });
+
+  expect(await page.evaluate(() => window.fixture.testLanguageOwnerSplice()))
+    .toEqual({ externalLanguage: 'it', restoredLanguage: 'de' });
 });

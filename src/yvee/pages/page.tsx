@@ -125,6 +125,8 @@ function captureHydrationPass(): HydrationPass | undefined {
 
 export class Page<TData extends Record<string, unknown> = Record<string, unknown>> {
   readonly resources = new DisposalScope();
+  /** The language for this page's document, inheriting the app default when omitted. */
+  lang?: string;
   url: YveeURL = { path: "/", search: "", hash: "", params: new URLSearchParams() };
   path = "/";
   params: Record<string, string> = {};

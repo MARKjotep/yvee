@@ -44,14 +44,16 @@ browser graph does not import the collector, Rossa, or `bun:sqlite`.
 
 ## Events and privacy
 
-Each emitted event is the public page-view shape:
+The callback receives the public page-view shape, including the concrete,
+escaped pathname:
 
 ```ts
 {
   name: "page_view",
   eventId: "<per-event UUID>",
-  route: "/articles/:slug",
-  previousRoute: "/",
+  routePattern: "/articles/:slug",
+  pathname: "/articles/caching",
+  previousRoute: { routePattern: "/", pathname: "/" },
   source: "navigation",
   commitMs: 18
 }
@@ -60,8 +62,10 @@ Each emitted event is the public page-view shape:
 `previousRoute` is omitted when no previous successful route exists. `source`
 is `mount`, `navigation`, or `history`; `commitMs` measures the browser commit
 time. The declared route pattern intentionally groups `/articles/caching` and
-`/articles/hydration` as `/articles/:slug`. Concrete paths, query strings,
-fragments, referrers, visitor identifiers, and page data are not sent.
+`/articles/hydration` as `/articles/:slug`. The callback sees concrete paths;
+this sample explicitly projects only `routePattern` and
+`previousRoutePattern` into its transport envelope. Query strings, fragments,
+referrers, visitor identifiers, and page data are not sent.
 
 The adapter makes one best-effort same-origin JSON POST per event. It uses
 `credentials: "omit"`, `referrerPolicy: "no-referrer"`, and

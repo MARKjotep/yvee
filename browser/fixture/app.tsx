@@ -234,7 +234,30 @@ export function createApp(id: string | undefined = undefined, history = true, cl
       </section>;
     }
   }
+  class SpanishFixturePage extends FixturePage {
+    override lang = "es";
+    override regionParam = "tab";
+    override defaultRegion = "overview";
+    override regions = {
+      overview: async () => ({
+        default: () => <p>lang-region-overview</p>,
+        head: { lang: "fr" },
+      }),
+      details: async () => ({
+        default: () => <p>lang-region-details</p>,
+        head: { lang: "de" },
+      }),
+    };
+    override body() {
+      return {
+        default: () => <section><h1>lang-es</h1>{this.regionContent}</section>,
+        head: { lang: "ja" },
+      };
+    }
+  }
   const app = new Yvee(id === undefined ? { history, client, base } : { id, history, client, base });
+  app.head({ lang: "en" });
+  app.route('/lang-es')(SpanishFixturePage);
   app.route('/articles/:slug')(FixturePage);
   app.route('/:name')(FixturePage);
   app.route('/')(FixturePage);

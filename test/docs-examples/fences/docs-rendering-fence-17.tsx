@@ -1,4 +1,4 @@
-// @docs-example source=docs/rendering.md fence=16 part=main
+// @docs-example source=docs/rendering.md fence=17 part=main
 // @docs-example-body-start
 import { State, keyed } from "yvee";
 

@@ -2,6 +2,8 @@ import { defineConfig } from '@playwright/test';
 
 const fixturePort = Number(process.env.YVEE_FIXTURE_PORT ?? 3851);
 const bunDemoPort = Number(process.env.YVEE_BUN_PORT ?? 3852);
+const bunDemoBasePath = (process.env.YVEE_BUN_BASE_PATH ?? '/').split('/').filter(Boolean).join('/');
+const bunDemoReadyPath = bunDemoBasePath ? `/${bunDemoBasePath}/` : '/';
 
 export default defineConfig({
   testDir: './browser',
@@ -16,7 +18,7 @@ export default defineConfig({
     reuseExistingServer: false,
   }, {
     command: `YVEE_BUN_PORT=${bunDemoPort} bun run examples/yvee-bun/server.ts`,
-    url: `http://127.0.0.1:${bunDemoPort}/`,
+    url: `http://127.0.0.1:${bunDemoPort}${bunDemoReadyPath}`,
     reuseExistingServer: false,
   }],
 });

@@ -461,6 +461,7 @@ still need to be served when testing in a browser.
 
 ```ts
 type HeadConfig = {
+  lang?: string;
   base?: Record<string, string | boolean>[];
   title?: string;
   style?: string;
@@ -479,6 +480,30 @@ string, or nothing. `HeadDefaults` accumulates app-level defaults; `app.head()`
 adds values inherited by page head values. `applyHead(config, owner, options)`
 mounts owned head nodes in a browser and returns a cleanup with stylesheet
 readiness, deferred activation and cancellation.
+
+Set an app-wide document language with `app.head({ lang })`. A page can
+override it with its `lang` property while continuing to provide JSX metadata
+from `head()`:
+
+```tsx
+import { Page, route } from "yvee";
+import { app } from "./app";
+
+app.head({ lang: "en" });
+
+@route("/es")
+class SpanishPage extends Page {
+  override lang = "es";
+
+  override head() {
+    return <title>Bienvenido</title>;
+  }
+}
+```
+
+Pages with no language override inherit the app value. SSR defaults to English
+when no app language is configured; an unconfigured browser mount retains the
+host document's language.
 
 When multiple mounted owners specify a `base`, the most recently activated
 owner's base is placed first because browsers resolve URLs against the first

@@ -15,7 +15,7 @@ async function setup(clock = () => new Date("2026-12-04T23:59:00.000Z"), enabled
   const handler = createPageViewCollector({ enabled, origin: "https://example.test/", routes: ["/", "/articles/:slug"], dbPath, clock });
   return { dbPath, handler };
 }
-const event = (eventId: string, overrides: Record<string, unknown> = {}) => ({ name: "page_view", eventId, route: "/articles/:slug", previousRoute: "/", source: "navigation", commitMs: 23, ...overrides });
+const event = (eventId: string, overrides: Record<string, unknown> = {}) => ({ name: "page_view", eventId, routePattern: "/articles/:slug", previousRoutePattern: "/", source: "navigation", commitMs: 23, ...overrides });
 function request(body: unknown, init: RequestInit = {}) {
   return new Request("https://example.test/analytics", { method: "POST", headers: { origin: "https://example.test", "content-type": "application/json" }, body: JSON.stringify(body), ...init });
 }
@@ -25,7 +25,7 @@ describe("site analytics collector", () => {
   test("aggregates exact UTC daily totals, top patterns, timing source p95 and HTML GETs", async () => {
     const { dbPath, handler } = await setup();
     for (const [n, source, route, ms] of [[1, "mount", "/", 0], [2, "navigation", "/articles/:slug", 23], [3, "navigation", "/articles/:slug", 61_001], [4, "history", "/articles/:slug", 23]] as const) {
-      expect((await handler(request(event(id(String(n)), { source, route, commitMs: ms, ...(source === "mount" ? { previousRoute: undefined } : {}) })))).status).toBe(204);
+      expect((await handler(request(event(id(String(n)), { source, routePattern: route, commitMs: ms, ...(source === "mount" ? { previousRoutePattern: undefined } : {}) })))).status).toBe(204);
     }
     recordHtmlGet(dbPath, new Date("2026-12-04T00:00:00Z"));
     recordHtmlGet(dbPath, new Date("2026-12-04T01:00:00Z"));
@@ -57,7 +57,8 @@ describe("site analytics collector", () => {
     expect((await handler(new Request("https://evil.test/analytics", { method: "POST", headers: { origin: "https://example.test", "content-type": "application/json" }, body: JSON.stringify(event(id("211"))) }))).status).toBe(403);
     expect((await handler(request(event(id("212")), { headers: { origin: "https://example.test", "content-type": "application/json", "content-length": "" } }))).status).toBe(413);
     expect((await handler(request({ ...event(id("22")), extra: true }))).status).toBe(400);
-    expect((await handler(request(event(id("23"), { route: "/secret/path" })))).status).toBe(400);
+    expect((await handler(request(event(id("23"), { routePattern: "/secret/path" })))).status).toBe(400);
+    expect((await handler(request({ ...event(id("231")), pathname: "/articles/private" }))).status).toBe(400);
     const stream = new ReadableStream<Uint8Array>({ start(controller) { controller.enqueue(new Uint8Array(1025)); controller.close(); } });
     const streamRequestInit: RequestInit & { duplex: "half" } = { method: "POST", headers: { origin: "https://example.test", "content-type": "application/json" }, body: stream, duplex: "half" };
     expect((await handler(new Request("https://example.test/analytics", streamRequestInit))).status).toBe(413);

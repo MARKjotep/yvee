@@ -1,6 +1,8 @@
 import { DOM } from "@/dom/render/node.dom";
 
 export type HeadConfig = {
+  /** Document language default. Page instances may override it with `Page.lang`. */
+  lang?: string | undefined;
   base?: Record<string, string | boolean>[];
   title?: string;
   style?: string;
@@ -37,6 +39,9 @@ export function combineHead(defaults: HeadConfig, page: HeadConfig): HeadConfig 
   return {
     ...defaults,
     ...page,
+    // Document language comes from the app default and Page.lang, not from
+    // metadata callbacks which also use HeadConfig.
+    lang: defaults.lang,
     base: [...asArray(defaults.base), ...asArray(page.base)],
     meta: [...asArray(defaults.meta), ...asArray(page.meta)],
     link: [...asArray(defaults.link), ...asArray(page.link)],
@@ -67,6 +72,7 @@ export class HeadDefaults {
 
   head(value: HeadResult) {
     const config = normalizeHeadValue(value);
+    if (config.lang !== undefined) this.values.lang = config.lang;
     if (config.title !== undefined) {
       this.values.title = config.title;
       this.values.seoTitleOrigin = "defaults";

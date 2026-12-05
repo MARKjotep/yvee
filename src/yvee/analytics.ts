@@ -2,8 +2,9 @@
 export interface SiteAnalyticsEvent {
   readonly name: "page_view";
   readonly eventId: string;
-  readonly route: string;
-  readonly previousRoute?: string;
+  readonly routePattern: string;
+  readonly pathname: string;
+  readonly previousRoute?: Readonly<{ routePattern: string; pathname: string }>;
   readonly source: "mount" | "navigation" | "history";
   readonly commitMs: number;
 }
@@ -13,10 +14,10 @@ export type SiteAnalyticsCallback = (
   event: SiteAnalyticsEvent,
 ) => void | Promise<void>;
 
-/** @internal Private runtime receipt; pathname never reaches the callback. */
+/** @internal Private runtime receipt. */
 export interface CommittedRouteReceipt {
   readonly pathname: string;
-  readonly route?: string;
+  readonly routePattern?: string;
   readonly source: SiteAnalyticsEvent["source"];
   readonly commitMs: number;
 }
@@ -26,30 +27,33 @@ export function createAnalyticsSink(
   getCallback: () => SiteAnalyticsCallback | undefined,
 ): (receipt: CommittedRouteReceipt) => void {
   let displayedPathname: string | undefined;
-  let previousEligibleRoute: string | undefined;
+  let previousEligibleRoute: Readonly<{ routePattern: string; pathname: string }> | undefined;
   let previousReceiptEligible = false;
 
   return receipt => {
     const repeatedPath = previousReceiptEligible && displayedPathname === receipt.pathname;
     displayedPathname = receipt.pathname;
-    previousReceiptEligible = receipt.route !== undefined;
+    previousReceiptEligible = receipt.routePattern !== undefined;
 
-    if (receipt.route === undefined || repeatedPath) return;
+    if (receipt.routePattern === undefined || repeatedPath) return;
+    const currentPathname = receipt.pathname.split(/[?#]/, 1)[0] ?? "";
+    const currentRoute = Object.freeze({ routePattern: receipt.routePattern, pathname: currentPathname });
     const callback = getCallback();
     if (!callback) {
-      previousEligibleRoute = receipt.route;
+      previousEligibleRoute = currentRoute;
       return;
     }
 
     const event: SiteAnalyticsEvent = Object.freeze({
       name: "page_view",
       eventId: globalThis.crypto.randomUUID(),
-      route: receipt.route,
+      routePattern: receipt.routePattern,
+      pathname: currentPathname,
       ...(previousEligibleRoute === undefined ? {} : { previousRoute: previousEligibleRoute }),
       source: receipt.source,
       commitMs: receipt.commitMs,
     });
-    previousEligibleRoute = receipt.route;
+    previousEligibleRoute = currentRoute;
 
     // Capture callback and event above at finalization time, then isolate both
     // synchronous throws and promise rejections outside awaited navigation.

@@ -7,10 +7,10 @@ import { toURL } from "../../src/yvee/routing/path";
 
 const receipt = (
   pathname: string,
-  route: string | undefined,
+  routePattern: string | undefined,
   source: CommittedRouteReceipt["source"] = "navigation",
   commitMs = 12.5,
-): CommittedRouteReceipt => ({ pathname, ...(route === undefined ? {} : { route }), source, commitMs });
+): CommittedRouteReceipt => ({ pathname, ...(routePattern === undefined ? {} : { routePattern }), source, commitMs });
 
 const settleDelivery = async () => {
   await Promise.resolve();
@@ -28,7 +28,7 @@ describe("site analytics receipt consumer", () => {
     await settleDelivery();
 
     expect(events).toHaveLength(1);
-    expect(events[0]).toMatchObject({ name: "page_view", route: "/second", previousRoute: "/first", source: "navigation", commitMs: 12.5 });
+    expect(events[0]).toMatchObject({ name: "page_view", routePattern: "/second", pathname: "/second", previousRoute: { routePattern: "/first", pathname: "/first" }, source: "navigation", commitMs: 12.5 });
   });
 
   test("replacement, app isolation and mount reset keep receiver and history local", async () => {
@@ -49,43 +49,48 @@ describe("site analytics receipt consumer", () => {
     secondMount(receipt("/c", "/:slug", "mount", 2));
     await settleDelivery();
 
-    expect(first.map(event => event.route)).toEqual(["/:slug"]);
-    expect(replacement.map(event => event.route)).toEqual(["/:slug", "/:slug", "/:slug"]);
-    expect(replacement[1]?.previousRoute).toBe("/:slug");
+    expect(first.map(event => event.routePattern)).toEqual(["/:slug"]);
+    expect(replacement.map(event => event.routePattern)).toEqual(["/:slug", "/:slug", "/:slug"]);
+    expect(replacement[1]?.previousRoute).toEqual({ routePattern: "/:slug", pathname: "/b" });
     expect(replacement[1]?.source).toBe("history");
     expect(replacement[2]?.previousRoute).toBeUndefined();
     expect(otherApp).toHaveLength(1);
     expect(otherApp[0]?.previousRoute).toBeUndefined();
   });
 
-  test("keeps pathname private, preserves distinct slugs and permits eligible return after an error", async () => {
+  test("preserves escaped concrete paths and permits an eligible return after an error", async () => {
     const events: SiteAnalyticsEvent[] = [];
     const sink = createAnalyticsSink(() => event => events.push(event));
-    sink(receipt("/articles/caching", "/articles/:slug", "mount"));
-    sink(receipt("/articles/caching", "/articles/:slug"));
-    sink(receipt("/articles/hydration", "/articles/:slug"));
-    sink(receipt("/articles/hydration", undefined));
-    sink(receipt("/articles/hydration", "/articles/:slug", "history"));
+    sink(receipt("/docs/articles/caching%20now?tab=one#summary", "/articles/:slug", "mount"));
+    sink(receipt("/docs/articles/caching%20now?tab=one#summary", "/articles/:slug"));
+    sink(receipt("/docs/articles/hydration", "/articles/:slug"));
+    sink(receipt("/docs/articles/hydration", undefined));
+    sink(receipt("/docs/articles/hydration", "/articles/:slug", "history"));
     await settleDelivery();
 
     expect(events).toHaveLength(3);
-    expect(events.map(event => event.route)).toEqual([
+    expect(events.map(event => event.routePattern)).toEqual([
       "/articles/:slug", "/articles/:slug", "/articles/:slug",
     ]);
-    expect(events[2]?.previousRoute).toBe("/articles/:slug");
-    expect(events.map(event => Object.keys(event).sort())).toEqual([
-      ["commitMs", "eventId", "name", "route", "source"],
-      ["commitMs", "eventId", "name", "previousRoute", "route", "source"],
-      ["commitMs", "eventId", "name", "previousRoute", "route", "source"],
+    expect(events.map(event => event.pathname)).toEqual([
+      "/docs/articles/caching%20now", "/docs/articles/hydration", "/docs/articles/hydration",
     ]);
-    expect(JSON.stringify(events)).not.toContain("caching");
-    expect(JSON.stringify(events)).not.toContain("hydration");
+    expect(events[2]?.previousRoute).toEqual({ routePattern: "/articles/:slug", pathname: "/docs/articles/hydration" });
+    expect(events[0]?.pathname).toBe("/docs/articles/caching%20now");
+    expect(events.map(event => Object.keys(event).sort())).toEqual([
+      ["commitMs", "eventId", "name", "pathname", "routePattern", "source"],
+      ["commitMs", "eventId", "name", "pathname", "previousRoute", "routePattern", "source"],
+      ["commitMs", "eventId", "name", "pathname", "previousRoute", "routePattern", "source"],
+    ]);
+    expect(JSON.stringify(events)).toContain("caching%20now");
+    expect(JSON.stringify(events)).toContain("hydration");
     expect(JSON.stringify(events)).not.toContain("tab");
     expect(events.every(event => /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(event.eventId))).toBe(true);
     expect(new Set(events.map(event => event.eventId)).size).toBe(events.length);
     expect(events.every(event => Number.isFinite(event.commitMs) && event.commitMs >= 0)).toBe(true);
     expect(events[0]?.commitMs).toBe(12.5);
     expect(Object.isFrozen(events[0])).toBe(true);
+    expect(Object.isFrozen(events[2]?.previousRoute)).toBe(true);
   });
 
   test("captures the receiver at commit and isolates synchronous and asynchronous failures", async () => {
@@ -101,7 +106,7 @@ describe("site analytics receipt consumer", () => {
     await settleDelivery();
 
     expect(captured).toHaveLength(1);
-    expect(captured[0]?.route).toBe("/one");
+    expect(captured[0]?.routePattern).toBe("/one");
   });
 });
 

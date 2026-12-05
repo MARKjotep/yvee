@@ -22,7 +22,14 @@ export function createAnalyticsApp() {
         await fetch(underBase("/analytics"), {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify(event),
+          body: JSON.stringify({
+            name: event.name,
+            eventId: event.eventId,
+            routePattern: event.routePattern,
+            ...(event.previousRoute === undefined ? {} : { previousRoutePattern: event.previousRoute.routePattern }),
+            source: event.source,
+            commitMs: event.commitMs,
+          }),
           credentials: "omit",
           referrerPolicy: "no-referrer",
           redirect: "error",
@@ -67,7 +74,7 @@ export function createAnalyticsApp() {
 
 class HomePage extends Page {
   override body() {
-    return <p>Choose an article route. Page views contain the declared route pattern, not the concrete slug.</p>;
+    return <p>Choose an article route. The callback receives the concrete path and its declared route pattern. This sample sends the pattern to its collector.</p>;
   }
 }
 route("/")(HomePage);

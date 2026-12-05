@@ -1,5 +1,5 @@
 /// <reference path="../assets.d.ts" />
-import { a as YveeURL } from './core.d-Ck50Frfh.js';
+import { a as YveeURL } from './core.d-DCthk9B4.js';
 
 /** Error raised when a server render exceeds its configured output limit. */
 declare class ServerOutputLimitError extends Error {

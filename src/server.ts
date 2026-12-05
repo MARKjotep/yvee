@@ -8,3 +8,5 @@ export * from "./yvee/app/public";
 /** @experimental Declarative, managed page metadata. */
 export { Seo } from "./yvee/rendering/head";
 export type { SeoProps } from "./yvee/rendering/head";
+export { renderSitemap } from "./yvee/rendering/sitemap";
+export type { SitemapEntry, SitemapOptions } from "./yvee/rendering/sitemap";

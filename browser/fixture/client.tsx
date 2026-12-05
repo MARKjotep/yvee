@@ -2,6 +2,8 @@ import { createApp, metrics, counter, reactiveText, reactiveURL, stateErrors, la
 import { IndexedDatabase, Schema, t, local, session } from '../../src';
 import { runReactiveBenchmark } from './reactive-benchmark';
 import { DOM } from '../../src/dom/render/node.dom';
+import { Page, Yvee } from '../../src';
+import { applyHead, type StagedHeadCleanup } from '../../src/yvee/rendering/head/browser';
 
 const historyDisabled = new URLSearchParams(location.search).has('history-disabled');
 const deployedBase = location.pathname === '/portal' || location.pathname.startsWith('/portal/') ? '/portal' : '/';
@@ -26,6 +28,13 @@ app.analytics(event => {
 const original = document.querySelector('button');
 if (location.search.includes('mismatch')) original?.setAttribute('data-mismatch', 'yes');
 const nonce = document.querySelector<HTMLScriptElement>("script[src='/client.js']")?.nonce;
+async function waitForDocumentLanguage(expected: string | null) {
+  for (let attempt = 0; attempt < 500; attempt++) {
+    if (document.documentElement.getAttribute('lang') === expected) return;
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  throw new Error(`Document language did not settle to ${String(expected)}.`);
+}
 let dispose = () => {};
 const fixture = {
   storage: { IndexedDatabase, Schema, t, local, session },
@@ -92,6 +101,69 @@ const fixture = {
     analyticsPair.first.dispose(); analyticsPair.second.dispose();
     analyticsPair.firstRoot.remove(); analyticsPair.secondRoot.remove();
     analyticsPair = undefined;
+  },
+  async testUnconfiguredLanguage(initial: string | null, external?: string | null) {
+    const documentElement = document.documentElement;
+    const initialPath = location.pathname;
+    if (initial === null) documentElement.removeAttribute('lang');
+    else documentElement.setAttribute('lang', initial);
+    const root = document.createElement('div');
+    root.id = `host-language-${Math.random().toString(36).slice(2)}`;
+    document.body.append(root);
+    const hostApp = new Yvee({ history: false, client: '/client.js' });
+    class HostLanguagePage extends Page {
+      override body() { return <p>Host language</p>; }
+    }
+    class HostOverrideLanguagePage extends Page {
+      override lang = 'es';
+      override body() { return <p>Spanish host language</p>; }
+    }
+    hostApp.route(location.pathname)(HostLanguagePage);
+    hostApp.route('/lang-es')(HostOverrideLanguagePage);
+    const stop = await hostApp.render({ id: root.id, hydrate: false });
+    const mounted = documentElement.getAttribute('lang');
+    hostApp.history.navigate('/lang-es');
+    await waitForDocumentLanguage('es');
+    const afterOverride = documentElement.getAttribute('lang');
+    hostApp.history.navigate(initialPath);
+    await waitForDocumentLanguage(initial);
+    const afterInherit = documentElement.getAttribute('lang');
+    if (external !== undefined) {
+      if (external === null) documentElement.removeAttribute('lang');
+      else documentElement.setAttribute('lang', external);
+    }
+    stop();
+    hostApp.dispose();
+    const afterDispose = documentElement.getAttribute('lang');
+    root.remove();
+    return { mounted, afterOverride, afterInherit, afterDispose };
+  },
+  async testLanguageOwnerSplice() {
+    const documentElement = document.documentElement;
+    const previousLanguage = documentElement.getAttribute('lang');
+    const id = Math.random().toString(36).slice(2);
+    let older: StagedHeadCleanup | undefined;
+    let newer: StagedHeadCleanup | undefined;
+    documentElement.setAttribute('lang', 'de');
+    try {
+      older = applyHead({}, `language-older-${id}`, { deferTitle: true, documentLanguage: 'es' }) as StagedHeadCleanup;
+      await older.ready;
+      older.install();
+      newer = applyHead({}, `language-newer-${id}`, { deferTitle: true, documentLanguage: 'fr' }) as StagedHeadCleanup;
+      await newer.ready;
+      newer.install();
+      documentElement.setAttribute('lang', 'it');
+      older();
+      const externalLanguage = documentElement.getAttribute('lang');
+      documentElement.setAttribute('lang', 'fr');
+      newer();
+      return { externalLanguage, restoredLanguage: documentElement.getAttribute('lang') };
+    } finally {
+      newer?.();
+      older?.();
+      if (previousLanguage === null) documentElement.removeAttribute('lang');
+      else documentElement.setAttribute('lang', previousLanguage);
+    }
   },
   attributeEditable, attributeValue, attributeChecked,
   styleBackground, styleAccent, refTarget,

@@ -1,22 +1,24 @@
 // @docs-example source=docs/rendering.md fence=15 part=main
 import { Yvee } from "yvee";
 const app = new Yvee({ id: "docs-example" });
-async function openRequestService(_signal: AbortSignal) { return { close() {} }; }
+const renderPage = app.server({ id: "docs-example" });
 const request = new Request("https://example.test/");
-const requestData = {};
+const data = {};
 // @docs-example-body-start
-import { Scope } from "yvee";
+import { renderJSONScript } from "yvee";
 
-const renderPage = app.server({
-  async dataFactory({ data, signal, onDispose }) {
-    const service = await openRequestService(signal);
-    onDispose(() => service.close());
-    const scopes = Scope.create({ request: { service } });
-    return { ...data, scopes }; // Return fresh containers for this request.
-  },
+const nonce = crypto.randomUUID(); // Generate for each response.
+const html = await renderPage({
+  url: request.url,
+  data,
+  nonce,
+  signal: request.signal,
 });
-
-await renderPage({ url: request.url, data: requestData, signal: request.signal });
+const responseHTML = html.replace(
+  "</head>",
+  `${renderJSONScript(data, { id: "payload", nonce })}</head>`,
+);
+// Set the matching Content-Security-Policy response header in your server.
 // @docs-example-body-end
 
 export {};

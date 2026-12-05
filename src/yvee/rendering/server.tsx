@@ -115,7 +115,10 @@ export function createServerRenderer<TData extends Record<string, unknown>>(
         }
       }
       if (loaded.dispose) cleanups.push(loaded.dispose);
-      const head = combineHead(context.defaults, loaded.head);
+      const head = {
+        ...combineHead(context.defaults, loaded.head),
+        lang: loaded.page?.lang ?? context.defaults.lang,
+      };
       const body = await renderBody(loaded.body, context.layout, options.class, id, nonce, budget, signal);
       const status = loaded.status;
       const html = await renderDocument(
@@ -216,7 +219,7 @@ async function renderDocument(
   const bootstrap = renderBootstrap(data, nonce, fallback, id, budget);
   const chunks = [
     "<!doctype html>",
-    '<html lang="en">',
+    `<html lang="${escapeAttribute(head.lang ?? "en")}">`,
     "<head>",
     ...headParts,
     bootstrap,
@@ -228,7 +231,7 @@ async function renderDocument(
   // boundaries. Charge only the enclosing document syntax here.
   for (const chunk of [
     chunks[0]!,
-    "<html lang=\"en\">",
+    chunks[1]!,
     "<head>", "</head>",
     `<body id="${escapeAttribute(id)}"${status >= 400 ? ` data-error="${Number(status)}"` : ""}>`,
     "</body>", "</html>",

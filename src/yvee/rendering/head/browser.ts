@@ -15,6 +15,13 @@ type TitleOwner = {
 
 let activeTitleOwner: TitleOwner | undefined;
 
+type LanguageOwner = {
+  previousLanguage: string | null;
+  previousOwner: LanguageOwner | undefined;
+  language: string | undefined;
+};
+let activeLanguageOwner: LanguageOwner | undefined;
+
 export type HeadCleanup = (() => void) & {
   ready: Promise<void>;
   activate(): Promise<void>;
@@ -39,6 +46,7 @@ export function applyHead(
     deferTitle?: boolean;
     idSeed?: string;
     nonce?: string;
+    documentLanguage?: string | undefined;
   } = {},
 ): HeadCleanup {
   if (typeof document === "undefined") {
@@ -72,6 +80,15 @@ export function applyHead(
   let stylesSuspended = false;
   let activated = !options.deferTitle;
   let titleManaged = false;
+  const languageRoot = typeof document.documentElement?.getAttribute === "function"
+    ? document.documentElement
+    : undefined;
+  const languageOwner: LanguageOwner = {
+    previousLanguage: languageRoot?.getAttribute("lang") ?? null,
+    previousOwner: activeLanguageOwner,
+    language: options.documentLanguage,
+  };
+  let languageManaged = false;
   let cancelled = false;
   const claimTitle = (captureCurrent = true) => {
     if (!titleManaged) {
@@ -238,6 +255,8 @@ export function applyHead(
     } finally {
       const managedTitle = dynamicTitle?.textContent ?? title;
       const shouldRestoreTitle = titleManaged && activeTitleOwner === titleOwner && document.title === managedTitle;
+      const shouldRestoreLanguage = languageManaged && languageRoot && activeLanguageOwner === languageOwner &&
+        languageRoot.getAttribute("lang") === (languageOwner.language ?? null);
       nodes.forEach((node) => node.remove());
       dynamicTitle?.remove();
       if (shouldRestoreTitle) {
@@ -256,12 +275,41 @@ export function applyHead(
           descendant = descendant.previousOwner;
         }
       }
+      if (shouldRestoreLanguage) {
+        if (languageOwner.previousLanguage === null) languageRoot.removeAttribute("lang");
+        else languageRoot.setAttribute("lang", languageOwner.previousLanguage);
+        activeLanguageOwner = languageOwner.previousOwner;
+      } else if (languageManaged && activeLanguageOwner === languageOwner) {
+        activeLanguageOwner = languageOwner.previousOwner;
+      } else if (languageManaged && activeLanguageOwner) {
+        // Splice a disposed older owner from the active owner's restoration
+        // chain even when the document language was externally changed. This
+        // changes only ownership history; it never overwrites the external
+        // attribute value.
+        let descendant = activeLanguageOwner;
+        while (descendant.previousOwner) {
+          if (descendant.previousOwner === languageOwner) {
+            descendant.previousLanguage = languageOwner.previousLanguage;
+            descendant.previousOwner = languageOwner.previousOwner;
+            break;
+          }
+          descendant = descendant.previousOwner;
+        }
+      }
     }
   }) as StagedHeadCleanup;
   cleanup.ready = ready.catch(error => { cleanup(); throw error; });
   cleanup.install = () => {
     if (cancelled || activated) return;
     activated = true;
+    if (Object.prototype.hasOwnProperty.call(options, "documentLanguage") && languageRoot) {
+      languageOwner.previousLanguage = languageRoot.getAttribute("lang");
+      languageOwner.previousOwner = activeLanguageOwner;
+      languageManaged = true;
+      activeLanguageOwner = languageOwner;
+      if (options.documentLanguage === undefined) languageRoot.removeAttribute("lang");
+      else languageRoot.setAttribute("lang", options.documentLanguage);
+    }
     for (const [node, media] of stagedCssAttributes) {
       const style = node as HTMLStyleElement | HTMLLinkElement;
       const state = captureConnectedStyle(style);

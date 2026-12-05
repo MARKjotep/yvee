@@ -12,8 +12,8 @@ const allowedRoutes = new Set(["/", "/articles/:slug", "/events/signup", "/event
 type Event = {
   name: string;
   eventId: string;
-  route: string;
-  previousRoute?: string;
+  routePattern: string;
+  previousRoutePattern?: string;
   source: string;
   commitMs: number;
 };
@@ -170,10 +170,10 @@ async function verifyMount(browser: Browser, mountPath: string) {
         await waitForEvents(events, statuses, 4);
 
         const expected = [
-          { route: "/", source: "mount" },
-          { route: "/articles/:slug", source: "navigation", previousRoute: "/" },
-          { route: "/articles/:slug", source: "navigation", previousRoute: "/articles/:slug" },
-          { route: "/articles/:slug", source: "history", previousRoute: "/articles/:slug" },
+          { routePattern: "/", source: "mount" },
+          { routePattern: "/articles/:slug", source: "navigation", previousRoutePattern: "/" },
+          { routePattern: "/articles/:slug", source: "navigation", previousRoutePattern: "/articles/:slug" },
+          { routePattern: "/articles/:slug", source: "history", previousRoutePattern: "/articles/:slug" },
         ];
         for (const [index, shape] of expected.entries()) {
           const event = events[index]!;
@@ -182,11 +182,11 @@ async function verifyMount(browser: Browser, mountPath: string) {
           expect(event.eventId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
           expect(event.commitMs).toEqual(expect.any(Number));
           expect(event.commitMs).toBeGreaterThanOrEqual(0);
-          expect(allowedRoutes.has(event.route)).toBe(true);
+          expect(allowedRoutes.has(event.routePattern)).toBe(true);
           expect(Object.keys(event).sort()).toEqual(
-            (shape.previousRoute === undefined
-              ? ["commitMs", "eventId", "name", "route", "source"]
-              : ["commitMs", "eventId", "name", "previousRoute", "route", "source"]).sort(),
+            (shape.previousRoutePattern === undefined
+              ? ["commitMs", "eventId", "name", "routePattern", "source"]
+              : ["commitMs", "eventId", "name", "previousRoutePattern", "routePattern", "source"]).sort(),
           );
         }
         expect(new Set(events.slice(0, 4).map(event => event.eventId)).size).toBe(4);
@@ -237,8 +237,8 @@ async function verifyMount(browser: Browser, mountPath: string) {
         const event: Event = {
           name: "page_view",
           eventId: "123e4567-e89b-42d3-a456-426614174000",
-          route: "/articles/:slug",
-          previousRoute: "/",
+          routePattern: "/articles/:slug",
+          previousRoutePattern: "/",
           source: "navigation",
           commitMs: 14,
         };
@@ -252,7 +252,8 @@ async function verifyMount(browser: Browser, mountPath: string) {
         expect((await post(JSON.stringify(event))).status).toBe(204);
         expect((await post(JSON.stringify(event), { origin: "https://wrong.example.test" })).status).toBe(403);
         expect((await post(JSON.stringify(event), { "content-type": "text/plain" })).status).toBe(415);
-        expect((await post(JSON.stringify({ ...event, route: "/articles/private-user?secret#fragment" }))).status).toBe(400);
+        expect((await post(JSON.stringify({ ...event, routePattern: "/articles/private-user?secret#fragment" }))).status).toBe(400);
+        expect((await post(JSON.stringify({ ...event, pathname: "/articles/private-user" }))).status).toBe(400);
         expect((await post("x".repeat(1025))).status).toBe(413);
         const state = persistedCounts(collector.dbPath);
         expect(state).toEqual({ views: 1, receipts: 1, htmlGets: 1 });

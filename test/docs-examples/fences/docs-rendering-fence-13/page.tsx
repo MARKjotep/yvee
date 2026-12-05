@@ -1,4 +1,4 @@
-// @docs-example source=docs/rendering.md fence=12 part=page.tsx
+// @docs-example source=docs/rendering.md fence=13 part=page.tsx
 // @docs-example-body-start
 import { Page, State, route } from "yvee";
 

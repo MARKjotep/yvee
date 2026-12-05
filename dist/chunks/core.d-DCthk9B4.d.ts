@@ -990,6 +990,8 @@ declare namespace dom {
 declare const frag: (_attr: DOMAttr, ...ctx: DOMContext[]) => Promise<DOM>;
 
 type HeadConfig = {
+    /** Document language default. Page instances may override it with `Page.lang`. */
+    lang?: string | undefined;
     base?: Record<string, string | boolean>[];
     title?: string;
     style?: string;
@@ -1027,6 +1029,25 @@ type SeoProps = {
     canonical?: string;
     image?: string;
     index?: boolean;
+    precedence?: "page" | "managed" | "mirror";
+    imageMetadata?: {
+        width?: number;
+        height?: number;
+        type?: string;
+        alt?: string;
+    };
+    type?: string;
+    locale?: string;
+    twitterSite?: string;
+    themeColor?: string | {
+        default?: string;
+        light?: string;
+        dark?: string;
+    };
+    alternates?: readonly {
+        hreflang: string;
+        href: string;
+    }[];
 };
 /** @experimental Contribute route or app metadata to the managed document head. */
 declare function Seo(props: SeoProps): DOM;
@@ -1099,6 +1120,8 @@ type RegionLoader = () => Promise<RegionModule>;
 declare class Page<TData extends Record<string, unknown> = Record<string, unknown>> {
     #private;
     readonly resources: DisposalScope;
+    /** The language for this page's document, inheriting the app default when omitted. */
+    lang?: string;
     url: YveeURL;
     path: string;
     params: Record<string, string>;
@@ -1495,8 +1518,12 @@ declare global {
 interface SiteAnalyticsEvent {
     readonly name: "page_view";
     readonly eventId: string;
-    readonly route: string;
-    readonly previousRoute?: string;
+    readonly routePattern: string;
+    readonly pathname: string;
+    readonly previousRoute?: Readonly<{
+        routePattern: string;
+        pathname: string;
+    }>;
     readonly source: "mount" | "navigation" | "history";
     readonly commitMs: number;
 }

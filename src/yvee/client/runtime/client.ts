@@ -60,6 +60,7 @@ export class YveeClient {
   private readonly accessibility: RouteAccessibility;
   private readonly view: RouteView;
   private nonce: string | undefined;
+  private hostLanguage: string | undefined;
   private element: HTMLElement | undefined;
   private mounted = false;
   /** True from mount start until the initial page is committed and the URL hook is attached. */
@@ -133,6 +134,7 @@ export class YveeClient {
     const mountController = new AbortController();
     this.mountController = mountController;
     this.nonce = options.nonce;
+    this.hostLanguage = document.documentElement?.getAttribute?.("lang") ?? undefined;
     this.view.nonce = options.nonce;
     const mountEpoch = this.mountEpoch;
     const stop = () => { if (mountEpoch === this.mountEpoch) this.unmount(); };
@@ -184,6 +186,7 @@ export class YveeClient {
       const initialHead = this.view.stage(
         combineHead(this.options.getHead(), firstPage.head),
         mountRevision,
+        this.effectiveDocumentLanguage(firstPage.page),
       );
       this.view.base = baseHead;
       this.view.regionHead = firstPage.regionHead;
@@ -910,7 +913,11 @@ export class YveeClient {
 
     const hasHeadState = Boolean(this.view.base || nextHead || previousHead);
     const staged = hasHeadState
-      ? this.view.stage(combineHead(this.view.base ?? {}, nextHead ?? {}), token.revision)
+      ? this.view.stage(
+          combineHead(this.view.base ?? {}, nextHead ?? {}),
+          token.revision,
+          this.effectiveDocumentLanguage(page),
+        )
       : Object.assign(() => {}, {
           ready: Promise.resolve(), cancel() {}, async activate() {},
           install() {}, async bind() {}, finalize() {}, capturePrevious() {}, suspend() {}, resume() {},
@@ -1117,6 +1124,7 @@ export class YveeClient {
     const nextHead = this.view.stage(
       combineHead(this.options.getHead(), result.head),
       revision,
+      this.effectiveDocumentLanguage(result.page),
     );
     await nextHead.ready;
     if (!this.mounted || revision !== this.revision || controller.signal.aborted) {
@@ -1169,6 +1177,10 @@ export class YveeClient {
     }
   }
 
+  private effectiveDocumentLanguage(page: Page | undefined) {
+    return page?.lang ?? this.options.getHead().lang ?? this.hostLanguage;
+  }
+
   private publishReceipt(
     url: YveeURL,
     route: string | undefined,
@@ -1178,7 +1190,7 @@ export class YveeClient {
     const commitMs = Math.max(0, monotonicNow() - startedAt);
     try { this.analyticsSink?.(Object.freeze({
       pathname: url.path,
-      ...(route === undefined ? {} : { route }),
+      ...(route === undefined ? {} : { routePattern: route }),
       source,
       commitMs,
     })); } catch { /* Analytics cannot fail an already committed route. */ }

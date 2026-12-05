@@ -1,4 +1,4 @@
-// @docs-example source=docs/rendering.md fence=11 part=main
+// @docs-example source=docs/rendering.md fence=12 part=main
 import { Yvee } from "yvee";
 const app = new Yvee({ id: "docs-example" });
 // @docs-example-body-start
