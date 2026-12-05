@@ -1,6 +1,7 @@
 import type { RegionCache, RegionLoader, RegionModule, Page } from "../pages/page";
 import { normalizeHeadValue, type HeadConfig } from "../rendering/head/config";
 import { resolveHeadAssets } from "../rendering/head/asset";
+import { regionLevelIds } from "../routing/region-tree";
 import type { YveeURL } from "../routing/path";
 import { assignStateForRouteCommit } from "@/core/state/stateful.core";
 
@@ -482,6 +483,12 @@ export interface RememberedRegion {
   id: string;
   /** Region ids declared by the page when the snapshot was captured. */
   regionIds: string[];
+  /**
+   * Last active composite id per `regionTree` level (`{ analytics: "analytics/retention" }`).
+   * Absent for pages without levels, so older records and plain pages stay
+   * unchanged.
+   */
+  levelViews?: Record<string, string>;
 }
 
 const MEMORY_PREFIX = "yvee:region";
@@ -499,14 +506,33 @@ export function regionMemoryKey(path: string) {
  * Remember the active region of an opt-in page for `url.path`. Recording is
  * skipped for pages without `rememberRegion`, and storage failures (private
  * mode, `file:` documents, quota) silently keep the in-memory copy.
+ *
+ * Pages built from `regionTree` also remember the last composite id seen for
+ * each level, so a later bare level id can reopen the view the user left.
  */
 export function rememberRegion(page: Page, url: YveeURL, id: string) {
   if (!page.rememberRegion || !page.regions || !page.regionParam) return;
   if (!page.regions[id]) return;
+  const levels = regionLevelIds(page.regions);
+  let levelViews: Record<string, string> | undefined;
+  if (levels.length > 0) {
+    levelViews = Object.create(null) as Record<string, string>;
+    // Carry the other levels' selections forward when this commit is a plain
+    // region or a bare level id. A stale value is dropped rather than restored.
+    const previous = recallRegion(url.path)?.levelViews;
+    if (previous) {
+      for (const [level, view] of Object.entries(previous)) {
+        if (levels.includes(level) && page.regions[view]) levelViews[level] = view;
+      }
+    }
+    const level = levels.find(candidate => id.startsWith(`${candidate}/`));
+    if (level) levelViews[level] = id;
+  }
   const record: RememberedRegion = {
     regionParam: page.regionParam,
     id,
     regionIds: Object.keys(page.regions),
+    ...(levelViews && Object.keys(levelViews).length > 0 ? { levelViews } : {}),
   };
   remembered.set(url.path, record);
   const storage = memoryStorage();
@@ -527,8 +553,36 @@ export function recallRegion(path: string): RememberedRegion | undefined {
     clearRegionMemory(path);
     return undefined;
   }
+  if (record.levelViews) {
+    const valid = Object.create(null) as Record<string, string>;
+    for (const [level, view] of Object.entries(record.levelViews)) {
+      if (typeof view === "string" && record.regionIds.includes(view)) valid[level] = view;
+    }
+    record.levelViews = valid;
+  }
   remembered.set(path, record);
   return record;
+}
+
+/**
+ * Composite id remembered for the bare level `id` on `path`, or `undefined`
+ * when nothing is remembered or the remembered view is no longer declared.
+ * When `regions` is supplied (the loaded page), the id must still be a level
+ * and the remembered composite must still be one of its keys; without it the
+ * snapshot's own `regionIds` guard applies, matching ordinary recall. Explicit
+ * composite ids never pass through this helper.
+ */
+export function levelRegionMemory(
+  path: string,
+  id: string,
+  regions?: Record<string, RegionLoader>,
+): string | undefined {
+  const record = recallRegion(path);
+  const view = record?.levelViews?.[id];
+  if (!view || !record.regionIds.includes(view)) return undefined;
+  if (!regions) return view;
+  if (!regionLevelIds(regions).includes(id)) return undefined;
+  return regions[view] ? view : undefined;
 }
 
 /** Forget one path's remembered region, or every recorded path when omitted. */
@@ -573,10 +627,31 @@ function parseRegion(raw: string | null): RememberedRegion | undefined {
     if (!value.regionParam || !value.id) return undefined;
     if (!Array.isArray(value.regionIds)) return undefined;
     if (!value.regionIds.every(id => typeof id === "string")) return undefined;
-    return { regionParam: value.regionParam, id: value.id, regionIds: value.regionIds };
+    const record: RememberedRegion = {
+      regionParam: value.regionParam,
+      id: value.id,
+      regionIds: value.regionIds,
+    };
+    // Older records have no level map; malformed entries are ignored rather
+    // than discarding an otherwise usable plain-region snapshot.
+    const levelViews = parseLevelViews(value.levelViews);
+    if (levelViews) record.levelViews = levelViews;
+    return record;
   } catch {
     return undefined;
   }
+}
+
+function parseLevelViews(raw: unknown): Record<string, string> | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const views = Object.create(null) as Record<string, string>;
+  let found = false;
+  for (const [level, view] of Object.entries(raw)) {
+    if (typeof view !== "string") continue;
+    views[level] = view;
+    found = true;
+  }
+  return found ? views : undefined;
 }
 
 function searchPairs(url: YveeURL, regionParam: string) {

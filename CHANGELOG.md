@@ -2,8 +2,23 @@
 
 All notable changes to `yvee` are recorded here.
 
-See the [0.2.0 release notes](docs/release-notes-0.2.0.md) and the
-[release record](docs/release-process-0.2.0.md#020-release-record).
+See the [0.2.1 release notes](docs/release-notes-0.2.1.md). The
+[0.2.0 release notes](docs/release-notes-0.2.0.md) and
+[release record](docs/release-process-0.2.0.md#020-release-record) remain
+available.
+
+## 0.2.1 — 2026-12-05
+
+### Added
+
+- Pages with `rememberRegion` enabled now remember each `regionTree` level's
+  last composite view. An in-app link to the bare level id (for example
+  `?tab=analytics`) reopens the level's last view (for example
+  `?tab=analytics%2Fretention`) instead of resetting to the declared default.
+  Explicit composite ids still win, pages without level metadata keep the
+  existing flat record, and fresh document loads or history traversal continue
+  to render the URL as written, so SSR keeps the level default. Existing
+  stored records without the new optional per-level field remain readable.
 
 ## 0.2.0
 

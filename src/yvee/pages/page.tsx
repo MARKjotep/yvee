@@ -147,9 +147,11 @@ export class Page<TData extends Record<string, unknown> = Record<string, unknown
   defaultRegion?: string;
   /**
    * Remember the region the user last opened on this page's path and reopen it
-   * when a later in-app navigation omits the region parameter. Explicit region
-   * parameters always win, and fresh document loads keep rendering the URL's
-   * region. Requires `regions` and `regionParam`.
+   * when a later in-app navigation omits the region parameter. Explicit
+   * composite region ids always win, and fresh document loads keep rendering
+   * the URL's region. Pages built with `regionTree` also remember each level's
+   * last composite view, so an in-app link to the bare level id reopens that
+   * view instead of the level default. Requires `regions` and `regionParam`.
    */
   rememberRegion?: boolean;
   /**

@@ -14,6 +14,7 @@ import {
   canonicalRegionURL,
   captureRegionScroll,
   hasRegions,
+  levelRegionMemory,
   recallRegion,
   regionCache,
   regionHead,
@@ -24,6 +25,7 @@ import {
   sameRegionSearch,
   withRegionPreparation,
   waitForRegionPreparation,
+  type RememberedRegion,
 } from "../regions";
 import { RouteHistory } from "./history";
 import { RouteScroll } from "./scroll";
@@ -430,15 +432,51 @@ export class YveeClient {
    * the region classifier swaps it without a transition. Explicit region
    * parameters win, and the initial document load never passes through here, so
    * hydration always follows the URL's region.
+   *
+   * A bare `regionTree` level id is one exception inside the explicit-query
+   * rule: when that level remembered a composite view on the same path, the
+   * target is rewritten to the composite so the sidebar tab reopens where the
+   * user left. Explicit composite ids and plain region ids always win.
    */
   private rememberedTarget(target: YveeURL): YveeURL {
     if (!this.mounted || this.activeLoad || this.pendingNavigation) return target;
-    // Same-page links are an explicit in-page intent; never revive memory here.
-    if (this.currentURL && target.path === this.currentURL.path) return target;
     const memory = recallRegion(target.path);
-    if (!memory || target.params.has(memory.regionParam)) return target;
+    if (!memory) return target;
+    const samePath = Boolean(this.currentURL && target.path === this.currentURL.path);
+    const requested = target.params.get(memory.regionParam);
+    if (!requested) {
+      // Same-page links are an explicit in-page intent; never revive memory here.
+      if (samePath) return target;
+      target = this.withRegionParam(target, memory.regionParam, memory.id);
+    }
+    return this.rememberedLevelTarget(target, memory, samePath);
+  }
+
+  /**
+   * Resolve a bare level id to the composite view remembered for it. The loaded
+   * page validates the level and the composite on same-path navigations; a
+   * cross-path target is validated by the route loader, which falls back to the
+   * default region when the destination no longer declares the id.
+   */
+  private rememberedLevelTarget(
+    target: YveeURL,
+    memory: RememberedRegion,
+    samePath: boolean,
+  ): YveeURL {
+    const requested = target.params.get(memory.regionParam);
+    if (!requested) return target;
+    const page = samePath ? this.activePage : undefined;
+    // A page that turned the opt-in off must not revive per-level memory, and
+    // without a live region declaration there is no level to resolve.
+    if (page && (!page.rememberRegion || !page.regions)) return target;
+    const view = levelRegionMemory(target.path, requested, page?.regions);
+    if (!view || view === requested) return target;
+    return this.withRegionParam(target, memory.regionParam, view);
+  }
+
+  private withRegionParam(target: YveeURL, regionParam: string, id: string): YveeURL {
     const params = new URLSearchParams(target.params);
-    params.set(memory.regionParam, memory.id);
+    params.set(regionParam, id);
     const search = params.toString();
     return { ...target, search: search ? `?${search}` : "", params };
   }

@@ -82,7 +82,13 @@ rendered inside one page; they do not add path segments or register routes.
 The active region is selected through the page's configured query parameter,
 so changing a region can keep the page shell mounted while the view changes.
 The [API reference](api-reference.md#app-page-and-routing) lists the `Page`
-region settings.
+region settings. With `rememberRegion` enabled, a page built by `regionTree()`
+also remembers the last composite view selected for each level: an in-app link
+to the bare level id (for example `?tab=analytics`) reopens the last view the
+user chose (for example `?tab=analytics%2Fretention`). Explicit composite ids
+still win, and the browser writes the resolved composite into the address. A
+fresh document load and browser history traversal render the URL as written, so
+SSR keeps using the level default for a bare level id.
 
 ### Async route loading and readiness
 

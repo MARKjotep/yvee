@@ -286,9 +286,9 @@ test('retention draft and scroll keep-state regression', async ({ page }) => {
 
   await page.getByRole('link', { name: 'Leave Analytics' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Operations at a glance.' })).toBeVisible();
+  // The sidebar targets the bare Analytics level id; per-level memory reopens
+  // the retention view last selected in that level instead of its default.
   await sidebar(page).getByRole('link', { name: /Analytics/ }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Traffic that pays attention.' })).toBeVisible();
-  await nav.getByRole('link', { name: 'Retention' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Cohorts that stick around.' })).toBeVisible();
   await expect(draft).toHaveValue('cohort draft');
 

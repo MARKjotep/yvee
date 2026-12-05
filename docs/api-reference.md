@@ -416,7 +416,7 @@ head attributes; existing record-based metadata remains supported.
 
 ## Version
 
-This documentation targets `yvee@0.2.0`. The package `exports` map exposes the
+This documentation targets `yvee@0.2.1`. The package `exports` map exposes the
 root entry (`import ... from "yvee"`) plus the automatic JSX runtime subpaths
 (`yvee/jsx-runtime` and `yvee/jsx-dev-runtime`). Run `bun run test:types` in this
 repository for consumer TSX, context inference and expected-invalid calls.

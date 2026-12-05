@@ -6,7 +6,10 @@ import type { ScrollPosition } from "../../src/yvee/client/runtime/types";
 import { loadPage, type PageLoad } from "../../src/yvee/client/load-page";
 import {
   clearRegionMemory,
+  levelRegionMemory,
   recallRegion,
+  regionMemoryKey,
+  rememberRegion,
   renderRegion,
 } from "../../src/yvee/client/regions";
 import { Page, type RegionCache, type RegionLoader } from "../../src/yvee/pages/page";
@@ -162,6 +165,30 @@ function harness(page: Page, initial = "/page?tab=analytics/overview") {
 async function primeRegion(page: Page, id: string) {
   page.region.value = id;
   page.regionContent.value = await renderRegion(page, id);
+}
+
+/** Install a sessionStorage replacement for the duration of one test. */
+function installStorage(storage: unknown) {
+  const original = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage");
+  Object.defineProperty(globalThis, "sessionStorage", {
+    configurable: true,
+    get: () => storage,
+  });
+  return () => {
+    if (original) Object.defineProperty(globalThis, "sessionStorage", original);
+    else Reflect.deleteProperty(globalThis, "sessionStorage");
+  };
+}
+
+function memoryStorage(store: Map<string, string>) {
+  return {
+    get length() { return store.size; },
+    key(index: number) { return [...store.keys()][index] ?? null; },
+    getItem(key: string) { return store.get(key) ?? null; },
+    setItem(key: string, value: string) { store.set(key, value); },
+    removeItem(key: string) { store.delete(key); },
+    clear() { store.clear(); },
+  };
 }
 
 /** A leaf view that counts entries through the runtime cache for its composite id. */
@@ -534,6 +561,228 @@ describe("composite region navigation", () => {
       // Memory restores the composite id; the encoded search may use `%2F`.
       expect(h.transitions[1]!.params.get("tab")).toBe("analytics/retention");
     } finally { h.restore(); }
+  });
+
+  it("remembers each level's last view across plain and bare-level commits", async () => {
+    const page = new NestedPage();
+    rememberRegion(page, toURL("/page"), "analytics/overview");
+    expect(recallRegion("/page")?.levelViews?.analytics).toBe("analytics/overview");
+
+    // A plain id keeps the level's own selection.
+    rememberRegion(page, toURL("/page"), "overview");
+    expect(recallRegion("/page")?.id).toBe("overview");
+    expect(recallRegion("/page")?.levelViews?.analytics).toBe("analytics/overview");
+
+    // A composite id updates only its level.
+    rememberRegion(page, toURL("/page"), "analytics/retention");
+    expect(recallRegion("/page")?.levelViews?.analytics).toBe("analytics/retention");
+
+    // A bare level id is the default view, not a selection to remember.
+    rememberRegion(page, toURL("/page"), "analytics");
+    expect(recallRegion("/page")?.id).toBe("analytics");
+    expect(recallRegion("/page")?.levelViews?.analytics).toBe("analytics/retention");
+
+    // Pages without levels keep the original record shape and memory does not
+    // invent composite ids for plain region maps.
+    const plain = new Page();
+    plain.regionParam = "tab";
+    plain.rememberRegion = true;
+    plain.regions = {
+      overview: async () => ({ default: () => "Overview" }),
+      analytics: async () => ({ default: () => "Analytics" }),
+    };
+    rememberRegion(plain, toURL("/plain"), "analytics");
+    expect(recallRegion("/plain")?.levelViews).toBeUndefined();
+    expect(levelRegionMemory("/plain", "analytics")).toBeUndefined();
+  });
+
+  it("tracks several levels independently", () => {
+    class TwoLevelPage extends Page {
+      override regionParam = "tab";
+      override rememberRegion = true;
+      override regions = regionTree({
+        analytics: regionLevel({
+          chrome: async () => ({ default: ({ outlet }) => String(outlet) }),
+          views: {
+            overview: async () => ({ default: () => "Overview" }),
+            retention: async () => ({ default: () => "Retention" }),
+          },
+        }),
+        settings: regionLevel({
+          chrome: async () => ({ default: ({ outlet }) => String(outlet) }),
+          views: {
+            profile: async () => ({ default: () => "Profile" }),
+            billing: async () => ({ default: () => "Billing" }),
+          },
+        }),
+      });
+    }
+
+    const page = new TwoLevelPage();
+    rememberRegion(page, toURL("/two"), "analytics/retention");
+    rememberRegion(page, toURL("/two"), "settings/billing");
+    expect(recallRegion("/two")?.levelViews?.analytics).toBe("analytics/retention");
+    expect(recallRegion("/two")?.levelViews?.settings).toBe("settings/billing");
+
+    rememberRegion(page, toURL("/two"), "analytics/overview");
+    expect(recallRegion("/two")?.levelViews?.analytics).toBe("analytics/overview");
+    expect(recallRegion("/two")?.levelViews?.settings).toBe("settings/billing");
+
+    // A bare level update does not erase either remembered view.
+    rememberRegion(page, toURL("/two"), "settings");
+    expect(recallRegion("/two")?.levelViews?.analytics).toBe("analytics/overview");
+    expect(recallRegion("/two")?.levelViews?.settings).toBe("settings/billing");
+  });
+
+  it("resolves a bare level id to its remembered view on the same page", async () => {
+    const page = new NestedPage();
+    await primeRegion(page, "analytics/overview");
+    const h = harness(page, "/page?tab=analytics/overview");
+    try {
+      await h.start();
+
+      h.client.navigate("/page?tab=analytics/retention");
+      await flush();
+      h.client.navigate("/page?tab=overview");
+      await flush();
+      expect(page.region.value).toBe("overview");
+
+      // The top-level Analytics tab targets the bare level id; the runtime
+      // reopens the level's last view instead of resetting to its default.
+      h.client.navigate("/page?tab=analytics");
+      await flush();
+
+      expect(h.transitions).toHaveLength(0);
+      expect(page.region.value).toBe("analytics/retention");
+      expect(page.regionContent.value).toBe("chrome(analytics/retention)[analytics/retention#1]");
+      const address = new URL(h.pushedPaths.at(-1)!, "http://localhost");
+      expect(address.searchParams.get("tab")).toBe("analytics/retention");
+      expect(recallRegion("/page")?.id).toBe("analytics/retention");
+    } finally { h.restore(); }
+  });
+
+  it("ignores level memory when the page turned rememberRegion off", async () => {
+    rememberRegion(new NestedPage(), toURL("/page"), "analytics/retention");
+    class ForgetfulNestedPage extends NestedPage {
+      override rememberRegion = false;
+    }
+    const page = new ForgetfulNestedPage();
+    await primeRegion(page, "overview");
+    const h = harness(page, "/page?tab=overview");
+    try {
+      await h.start();
+      h.client.navigate("/page?tab=analytics");
+      await flush();
+
+      expect(page.region.value).toBe("analytics");
+      expect(page.regionContent.value).toBe("chrome(analytics)[analytics/overview#0]");
+      const address = new URL(h.pushedPaths.at(-1)!, "http://localhost");
+      expect(address.searchParams.get("tab")).toBe("analytics");
+    } finally { h.restore(); }
+  });
+
+  it("keeps explicit composite ids and stale level memory from winning", async () => {
+    const page = new NestedPage();
+    await primeRegion(page, "analytics/overview");
+    const h = harness(page, "/page?tab=analytics/overview");
+    try {
+      await h.start();
+      h.client.navigate("/page?tab=analytics/retention");
+      await flush();
+
+      // An explicit composite is the user's exact request, not a level shortcut.
+      h.client.navigate("/page?tab=analytics/overview");
+      await flush();
+      expect(page.region.value).toBe("analytics/overview");
+
+      h.client.navigate("/page?tab=analytics/retention");
+      await flush();
+      h.client.navigate("/page?tab=overview");
+      await flush();
+      h.client.navigate("/page?tab=analytics");
+      await flush();
+      expect(page.region.value).toBe("analytics/retention");
+      expect(levelRegionMemory("/page", "analytics", page.regions!)).toBe("analytics/retention");
+    } finally { h.restore(); }
+
+    // A record captured before the level dropped the remembered view no longer
+    // restores it; the bare level falls back to its declared default.
+    rememberRegion(new NestedPage(), toURL("/page"), "analytics/retention");
+    class DefaultOnlyPage extends NestedPage {
+      override regions = regionTree({
+        overview: viewLoader(this, "overview"),
+        analytics: regionLevel({
+          chrome: chromeLoader(this),
+          views: { overview: viewLoader(this, "analytics/overview") },
+        }),
+      });
+    }
+    const narrowed = new DefaultOnlyPage();
+    await primeRegion(narrowed, "analytics/overview");
+    const n = harness(narrowed, "/page?tab=analytics/overview");
+    try {
+      await n.start();
+      n.client.navigate("/page?tab=analytics");
+      await flush();
+      expect(narrowed.region.value).toBe("analytics");
+      expect(narrowed.regionContent.value).toBe("chrome(analytics)[analytics/overview#0]");
+      expect(levelRegionMemory("/page", "analytics", narrowed.regions!)).toBeUndefined();
+      const address = new URL(n.pushedPaths.at(-1)!, "http://localhost");
+      expect(address.searchParams.get("tab")).toBe("analytics");
+    } finally { n.restore(); }
+  });
+
+  it("rewrites a cross-page bare level link to the remembered view", async () => {
+    const page = new NestedPage();
+    await primeRegion(page, "analytics/overview");
+    rememberRegion(page, toURL("/page"), "analytics/retention");
+    const h = harness(page, "/page?tab=analytics/overview");
+    try {
+      await h.start();
+      h.client.navigate("/other");
+      await flush();
+      h.settle("/other");
+      h.client.navigate("/page?tab=analytics");
+      await flush();
+
+      expect(h.transitions).toHaveLength(2);
+      expect(h.transitions[1]!.params.get("tab")).toBe("analytics/retention");
+    } finally { h.restore(); }
+  });
+
+  it("reads legacy records without a level map and drops stale level entries", () => {
+    const store = new Map<string, string>();
+    const restore = installStorage(memoryStorage(store));
+    try {
+      store.set(regionMemoryKey("/legacy"), JSON.stringify({
+        regionParam: "tab",
+        id: "analytics/retention",
+        regionIds: ["overview", "analytics", "analytics/overview", "analytics/retention"],
+      }));
+      expect(recallRegion("/legacy")?.id).toBe("analytics/retention");
+      expect(recallRegion("/legacy")?.levelViews).toBeUndefined();
+      expect(levelRegionMemory("/legacy", "analytics")).toBeUndefined();
+
+      store.set(regionMemoryKey("/stale"), JSON.stringify({
+        regionParam: "tab",
+        id: "overview",
+        regionIds: ["overview", "analytics", "analytics/overview"],
+        levelViews: { analytics: "analytics/retention", missing: 42 },
+      }));
+      expect(recallRegion("/stale")?.id).toBe("overview");
+      expect(recallRegion("/stale")?.levelViews?.analytics).toBeUndefined();
+      expect(levelRegionMemory("/stale", "analytics")).toBeUndefined();
+
+      // Malformed level maps never discard an otherwise usable record.
+      store.set(regionMemoryKey("/malformed"), JSON.stringify({
+        regionParam: "tab",
+        id: "overview",
+        regionIds: ["overview"],
+        levelViews: ["analytics"],
+      }));
+      expect(recallRegion("/malformed")?.id).toBe("overview");
+      expect(recallRegion("/malformed")?.levelViews).toBeUndefined();
+    } finally { restore(); }
   });
 
   it("passes composite from/to to guards and the leave hook", async () => {
