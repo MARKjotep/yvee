@@ -1,0 +1,123 @@
+# Yvee 0.2.1 release record
+
+**Status: 🟡 prepared · publication blocked by registry credentials.**
+The 0.2.1 candidate passed the local release gate, but `npm publish` was
+rejected with HTTP 404 and the configured npm token also fails `npm whoami`
+(HTTP 401). `yvee@0.2.1` is not published. No retry was attempted because this
+is an authorization failure, not a transient network failure.
+
+The manual release procedure in
+[release-process-0.2.0.md](release-process-0.2.0.md) remains the active
+process. This document records the 0.2.1 candidate and the attempted
+publication.
+
+## Version decision
+
+0.2.1 is a patch increment consistent with the repository's own precedent:
+the 0.1.5 and 0.1.7 feature releases were patch bumps. The change adds no
+public export and only refines the opt-in `rememberRegion` behavior for pages
+built by `regionTree()`; the smallest bump consistent with precedent was
+chosen. It remains backward-compatible under the 0.2.0 stability policy.
+
+## Candidate
+
+| Field | Value |
+| --- | --- |
+| Package version | `0.2.1` |
+| Source commit | `639c4a8910381d222316d667ea2af44a487bfe76` |
+| Commit subject | `release: yvee 0.2.1 — per-level region memory` |
+| Worktree at gate | clean |
+| Package tarball | `yvee-0.2.1.tgz` (91,397 bytes, 17 files) |
+| Tarball SHA-256 | `c7806f94cc1c70c821c6f12f8eefb1505360d1efa790bf9f5d9814f38bfc108d` |
+| Tarball SHA-1 (npm shasum) | `be3d0f7a987c3ef48b9a7ff707906784bf797571` |
+| Tarball integrity | `sha512-D8UgFOx6g05LPT70w0obduNlhFzhCXcux/WFKpszm0ibHcMRkJVh5ka8R4zldz2Mz2fx6rqw+SdHvC0ON7PLUg==` |
+| `bun.lock` SHA-256 | `307843ac2b596ad118c3fdd63c82b72c160f4f3b4c24f065964f0644f3cc158e` |
+| Toolchain | Bun 1.4.5; Node v24.22.3; npm 11.19.1; TypeScript 5.9.3 |
+| Browsers | Chromium 159.0.8154.6; Firefox 159.0; WebKit 27.2; Playwright 1.65.2 |
+
+The local `npm pack --ignore-scripts` tarball digest matched the digest produced
+independently by `scripts/check-reproducible-pack.ts`. The package contains the
+17 declared files: `LICENSE`, `README.md`, `package.json` and `dist/` (including
+`dist/chunks/`). No source maps, runtime dependencies or private files are
+included.
+
+## Local release gate
+
+Run at `639c4a8` on macOS (darwin, arm64), 2026-12-05. Logs are in the
+ignored `.ai/reports/logs/0.2.1/` directory.
+
+| Gate | Command | Exit | Result |
+| --- | --- | --- | --- |
+| Frozen install | `bun install --frozen-lockfile` | 0 | pass |
+| Unit | `bun test` | 0 | 704 pass, 64 opt-in skip, 0 fail; 768 tests, 36,524 assertions |
+| Source types | `bun run tsc --noEmit -p tsconfig.source.json` | 0 | pass |
+| Consumer types | `bun run test:types` | 0 | pass |
+| Example types | `bun run typecheck:examples` | 0 | pass |
+| Asset graph | `bun run scripts/check-asset-build.ts` | 0 | pass |
+| Production size report | `bun run scripts/report-production-app-size.ts` | 0 | informational; no byte cap |
+| Build | `bun run build` | 0 | pass; deterministic against committed `dist/` |
+| Docs examples | `bun run test:docs` | 0 | 86 TypeScript/TSX fences across 87 modules |
+| Packed consumers | `bun run scripts/check-packed-consumer.ts` | 0 | npm and Bun consumers; 17 files |
+| Reproducible pack | `bun run scripts/check-reproducible-pack.ts` | 0 | two independent tarballs byte-identical |
+| Browser suite | `YVEE_PERFORMANCE_SMOKE=1 bun run test:browser --workers=1` | 1 | 478 pass, 20 skip, 21 known failures |
+| Production browser | `bunx playwright test --config=playwright.production.config.ts --workers=1` | 0 | 13 pass, 2 skip, 0 fail |
+
+### Pre-existing browser failures
+
+The 21 failures are the recorded `HEAD` baseline and are unrelated to this
+change. They were independently reproduced from a pristine `git archive` of
+`077809e` (the pre-release `HEAD`) by running the same seven cases: 21 failed,
+with identical file, line and title across Chromium, Firefox and WebKit.
+
+- `browser/app-owned-lifecycle.spec.ts:57` — 3
+- `browser/keyed.spec.ts:424`, `:501`, `:651` — 9
+- `browser/non-root-static-hosting.spec.ts:3` — 3
+- `browser/sample.spec.ts:3` — 3
+- `browser/seo-reference.integration.spec.ts:34` — 3
+
+All other browser cases passed, including the new
+`browser/remembered-region-level.spec.ts` (9/9 across three engines) and the
+updated dashboard keep-state regression.
+
+## Publication attempt
+
+On 2026-12-05, `npm publish` ran from the clean candidate worktree. Its
+`prepublishOnly` hook re-ran `bun test` (704 pass, 64 skip, 0 fail) and
+`bun run build` successfully, then the registry rejected the upload:
+
+```text
+npm notice Publishing to https://registry.npmjs.org/ with tag latest and default access
+npm error code E404
+npm error 404 Not Found - PUT https://registry.npmjs.org/yvee - Not found
+npm error 404
+npm error 404  The requested resource 'yvee@0.2.1' could not be found or you do not have permission to access it.
+npm error 404
+```
+
+Follow-up checks:
+
+- `npm whoami` → `E401 Unauthorized` (the configured `//registry.npmjs.org/:_authToken` is not accepted).
+- `npm view yvee@0.2.1 version` → `E404` (not published).
+- `npm view yvee maintainers` → `markjotep <markjotep@gmail.com>` (the package exists; this is an ownership/credential problem, not a missing package).
+- No `NPM_TOKEN` or `NODE_AUTH_TOKEN` environment variable is set, and the repository has no `.npmrc`.
+
+No package version was consumed by the registry, so a later authorized
+`npm publish` of this exact tarball remains possible without a version bump.
+
+## Post-release verification
+
+| Check | Result |
+| --- | --- |
+| `npm view yvee version` | `0.2.0` (0.2.1 absent) |
+| Registry clean-room install | blocked; `yvee@0.2.1` does not exist in the registry |
+| Local-tarball clean-room install (`npm install yvee-0.2.1.tgz`) | pass |
+| Entry-point smoke | root 103 exports; `yvee/browser` and `yvee/server` load |
+| Feature probe on packed artifact | pass; `levelViews` present and the recorder stores `{ analytics: "analytics/retention" }` |
+
+## Required follow-up
+
+1. Refresh or replace the npm credential with one authorized for the
+   `markjotep` account/`yvee` package, then re-run `npm publish` from
+   `639c4a8` (or the equivalent clean release commit).
+2. After publication, repeat the registry checks above and update this record
+   to 🟢 with the published version, registry integrity and clean-room result.

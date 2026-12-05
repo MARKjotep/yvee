@@ -91,3 +91,13 @@ browser setup. The earlier
 [run 47379114252](https://github.com/MARKjotep/yvee/actions/runs/47379114252)
 failed at the since-removed gzip size cap. Protected environment settings
 and artifact attestation remain unverified.
+
+## Follow-up: 0.2.1
+
+A backward-compatible 0.2.1 candidate adds per-level region memory for
+`regionTree` pages. It passed the local release gate from commit
+`639c4a8910381d222316d667ea2af44a487bfe76`, but registry publication is blocked:
+`npm publish` returned HTTP 404 and the configured npm token is rejected by
+`npm whoami` with HTTP 401. No version was consumed. See the
+[0.2.1 release record](release-process-0.2.1.md#yvee-021-release-record) for the
+candidate digest, gate results and required follow-up.
