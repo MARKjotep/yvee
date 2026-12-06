@@ -16,7 +16,12 @@ by Yvee's JSX types. SVG markup keeps SVG namespace semantics, including the
 HTML integration point inside `foreignObject`; HTML descendants there use the
 HTML namespace, and an SVG subtree nested inside it returns to the SVG
 namespace. The intrinsic element map covers HTML and SVG; MathML elements such
-as `math` are not part of that public TSX surface. Yvee uses the automatic JSX
+as `math` are not part of that public TSX surface.
+
+SVG JSX attributes use native names, such as `font-size`, `fill-rule`, and
+`viewBox`. CSS style objects use camelCase keys, such as `style={{ fontSize: "12px" }}`.
+
+Yvee uses the automatic JSX
 runtime, so no import is needed for JSX. Configure TypeScript (and Bun 1.4+)
 with:
 
@@ -821,3 +826,33 @@ and their local UI state, so data that must survive belongs outside the list.
 - [Routing](routing.md)
 - [State](state.md)
 - [The Bun demo](../examples/yvee-bun/README.md)
+
+### Layout resource ownership
+
+A layout receives a resource scope as its second argument. Register subscriptions
+and other layout-owned resources with it so the same layout works on the server
+and in the browser:
+
+```text
+app.Main(async (content, { resources }) => {
+  const unsubscribe = await StateHook(() => {
+    // React to a change in sharedState.
+  }, [sharedState]);
+  resources.defer(unsubscribe);
+  return content;
+});
+```
+
+On the server, each request has its own scope, disposed after rendering even
+when rendering fails. In the browser, the scope belongs to one mount and stays
+alive across soft route and region changes; it is disposed on unmount or a
+failed or superseded mount. The scope signal indicates disposal, not request
+cancellation. Server rendering waits for an asynchronous layout to settle before
+cleaning up, so a layout that never settles also delays request cleanup. Late
+registrations on a disposed scope are cleaned up immediately.
+
+`app.resources` belongs to the app's browser lifecycle and is not request
+scoped. Register layout subscriptions, including subscriptions to long-lived app
+state, with the layout context. Existing server layouts using `app.resources`
+for these subscriptions must migrate; captured subscriptions are not detected
+automatically.

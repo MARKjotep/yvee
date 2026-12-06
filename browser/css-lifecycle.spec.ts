@@ -140,6 +140,7 @@ test('waits for layered route CSS while retaining app CSS through repeated navig
     void (window as unknown as { fixture: { app: { history: { navigate(path: string): Promise<unknown> } } } }).fixture.app.history.navigate('/a');
   });
   await secondARequest;
+  await expect(page).toHaveURL(/\/b$/);
   await expect(heading).toHaveText('b');
   await expect.poll(() => heading.evaluate(node => getComputedStyle(node).color)).toBe('rgb(0, 128, 0)');
   const stagedA = page.locator('link[href="/style/a.css?return=1"]');
@@ -148,6 +149,7 @@ test('waits for layered route CSS while retaining app CSS through repeated navig
   await expect.poll(() => heading.evaluate(node => getComputedStyle(node).color)).toBe('rgb(0, 128, 0)');
   await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
   releaseSecondA();
+  await expect(page).toHaveURL(/\/a$/);
   await expect(heading).toHaveText('a');
   await expect.poll(() => heading.evaluate(node => getComputedStyle(node).color)).toBe('rgb(255, 0, 0)');
   await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
@@ -163,7 +165,7 @@ test('waits for layered route CSS while retaining app CSS through repeated navig
     `Route-B CSS samples (time is performance.now() ms): ${JSON.stringify(routeBSamples)}`,
   ).toBe(true);
   expect(
-    routeBSamples.some(sample => sample.path === '/a' && sample.stylesheets.some(sheet =>
+    routeBSamples.some(sample => sample.path === '/b' && sample.stylesheets.some(sheet =>
       sheet.href.includes('/style/a.css?return=1') && sheet.attributes.some(([name, value]) => name === 'media' && value === 'not all'))),
     `Expected an inert staged A stylesheet while route B remained committed; samples: ${JSON.stringify(routeBSamples)}`,
   ).toBe(true);

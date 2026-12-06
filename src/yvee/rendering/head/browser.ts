@@ -1,5 +1,7 @@
 import { validateAttribute, inlineContent } from "@/dom/render/trust.dom";
 import { Wizard } from "@/dom/render/oz.dom";
+import type { RendererDeliveryGate } from "@/core/state/renderer-binding.core";
+import type { RendererBindingGeneration } from "@/dom/render/route-ownership.dom";
 import type { RenderedDOM } from "@/dom/dom.dom";
 import { resolveHeadAssets } from "./asset";
 import { asArray, type HeadConfig } from "./config";
@@ -22,6 +24,65 @@ type LanguageOwner = {
 };
 let activeLanguageOwner: LanguageOwner | undefined;
 
+/**
+ * Managed `<base>` ownership. WebKit enforces CSP `base-uri` when a base
+ * element is inserted, so a head that resolves to the same effective href as
+ * the current first base adopts that node instead of replacing it. The host
+ * list keeps shared nodes alive until every head that refers to them has
+ * released ownership; rollbacks restore the previous owner rather than
+ * dropping the base.
+ */
+type BaseOwnership = {
+  scope: string | undefined;
+  hosts: string[];
+  managed: boolean;
+};
+const baseOwnership = new WeakMap<HTMLBaseElement, BaseOwnership>();
+
+/** `"app-id-r3-h7"` -> `"app-id"`; app ids may themselves contain dashes. */
+function headOwnerScope(owner: string | null): string | undefined {
+  return /^(.*)-r\d+-h\d+$/.exec(owner ?? "")?.[1];
+}
+
+function adoptableBase(node: HTMLBaseElement, scope: string | undefined): boolean {
+  const entry = baseOwnership.get(node);
+  if (entry) return entry.scope === scope;
+  const nodeOwner = node.getAttribute("data-yv");
+  // SSR bootstrap bases use the stable "root" owner; an untagged base is
+  // authored markup and stays untouched by cleanup.
+  if (nodeOwner === null || nodeOwner === "root") return true;
+  return scope !== undefined && headOwnerScope(nodeOwner) === scope;
+}
+
+function resolveDocumentHref(raw: string, documentURL: string): string {
+  try {
+    return new URL(raw, documentURL).href;
+  } catch {
+    return raw;
+  }
+}
+
+function baseHref(node: HTMLBaseElement, documentURL: string): string {
+  const raw = node.getAttribute("href");
+  return raw === null ? documentURL : resolveDocumentHref(raw, documentURL);
+}
+
+function releaseBaseNode(node: HTMLBaseElement, owner: string) {
+  const entry = baseOwnership.get(node);
+  if (!entry) {
+    node.remove();
+    return;
+  }
+  const index = entry.hosts.indexOf(owner);
+  if (index >= 0) entry.hosts.splice(index, 1);
+  if (entry.hosts.length) {
+    if (entry.managed) node.setAttribute("data-yv", entry.hosts[entry.hosts.length - 1]!);
+    return;
+  }
+  baseOwnership.delete(node);
+  if (entry.managed) node.remove();
+}
+
 export type HeadCleanup = (() => void) & {
   ready: Promise<void>;
   activate(): Promise<void>;
@@ -31,7 +92,7 @@ export type HeadCleanup = (() => void) & {
 /** Private two-phase operations used only by RouteView's paired commit. */
 export type StagedHeadCleanup = HeadCleanup & {
   install(): void;
-  bind(isCurrent?: () => boolean): Promise<void>;
+  bind(isCurrent?: () => boolean, gate?: RendererDeliveryGate): Promise<void>;
   finalize(): void;
   capturePrevious(): void;
   suspend(): void;
@@ -47,6 +108,8 @@ export function applyHead(
     idSeed?: string;
     nonce?: string;
     documentLanguage?: string | undefined;
+    /** App id used to distinguish same-app base ownership from nested apps. */
+    baseScope?: string;
   } = {},
 ): HeadCleanup {
   if (typeof document === "undefined") {
@@ -74,6 +137,7 @@ export function applyHead(
   const stagedCssAttributes = new Map<HTMLElement, string | null>();
   let dynamicTitle: HTMLTitleElement | undefined;
   let renderedHead: RenderedDOM | undefined;
+  let managedBinding: RendererBindingGeneration | undefined;
   const stylesheetWaits: ReturnType<typeof waitForStylesheets>[] = [];
   const connectedStyles: ConnectedStyleState[] = [];
   const styleObservers: Array<{ observer?: MutationObserver; node: HTMLStyleElement | HTMLLinkElement; load?: () => void }> = [];
@@ -131,7 +195,7 @@ export function applyHead(
       const type = String(attrs.type ?? "").toLowerCase();
       const existing = Array.from(document.head.querySelectorAll<HTMLScriptElement>("script[src]"))
         .find(script => script.src === src && script.type.toLowerCase() === type);
-      if (existing) return;
+      if (existing) return undefined;
     }
 
     const node = document.createElement(tag);
@@ -158,7 +222,7 @@ export function applyHead(
     else if (options.deferTitle && !isStylesheet && tag !== "style") deferredNodes.push(node);
     else document.head.insertBefore(node, before ?? null);
     nodes.push(node);
-
+    return node;
   };
 
   const ownerIdSeed = options.idSeed ?? `${owner}:h`;
@@ -175,12 +239,43 @@ export function applyHead(
 
     const base = config.base?.at(-1);
     if (base) {
-      document.head.querySelectorAll("base").forEach(node => {
-        if (node.getAttribute("data-yv") === owner) node.remove();
-      });
-      // The first base element controls URL resolution. Put the newest active
-      // owner first; cleanup then reveals the previous owner's base again.
-      append("base", base, document.head.querySelector("base"));
+      const targetHref = typeof base.href === "string" ? base.href : undefined;
+      const firstBase = document.head.querySelector<HTMLBaseElement>("base");
+      const documentURL = typeof document.URL === "string" ? document.URL : document.baseURI;
+      // Keep an existing base with the same effective href. WebKit reports a
+      // CSP `base-uri` violation for a dynamic base insertion even when the
+      // href is unchanged, so the managed base must be idempotent.
+      const reusable = firstBase !== null && targetHref !== undefined &&
+        baseHref(firstBase, documentURL) === resolveDocumentHref(targetHref, documentURL) &&
+        adoptableBase(firstBase, options.baseScope);
+      if (reusable) {
+        const entry = baseOwnership.get(firstBase);
+        if (entry) {
+          if (!entry.hosts.includes(owner)) entry.hosts.push(owner);
+          if (entry.managed) firstBase.setAttribute("data-yv", owner);
+        } else {
+          const nodeOwner = firstBase.getAttribute("data-yv");
+          baseOwnership.set(firstBase, { scope: options.baseScope, hosts: [owner], managed: nodeOwner !== null });
+          if (nodeOwner !== null) firstBase.setAttribute("data-yv", owner);
+        }
+        for (const [key, value] of Object.entries(base)) {
+          if (key === "body" || key === "href" || key === "data-yv" || value === undefined) continue;
+          validateAttribute(key, value);
+          if (typeof value === "boolean") firstBase.toggleAttribute(key, value);
+          else if (firstBase.getAttribute(key) !== String(value)) firstBase.setAttribute(key, String(value));
+        }
+        if (!nodes.includes(firstBase)) nodes.push(firstBase);
+      } else {
+        document.head.querySelectorAll("base").forEach(node => {
+          if (node.getAttribute("data-yv") === owner) node.remove();
+        });
+        // The first base element controls URL resolution. Put the newest active
+        // owner first; cleanup then reveals the previous owner's base again.
+        const created = append("base", base, document.head.querySelector("base"));
+        if (created) {
+          baseOwnership.set(created as HTMLBaseElement, { scope: options.baseScope, hosts: [owner], managed: true });
+        }
+      }
     }
     if (config.description) {
       append("meta", { name: "description", content: config.description });
@@ -251,13 +346,17 @@ export function applyHead(
         observer?.disconnect();
         if (load) node.removeEventListener("load", load);
       });
-      if (activated && renderedHead) Wizard.resetScope(ownerIdSeed);
+      if (managedBinding) managedBinding.retire();
+      else if (activated && renderedHead) Wizard.resetScope(ownerIdSeed);
     } finally {
       const managedTitle = dynamicTitle?.textContent ?? title;
       const shouldRestoreTitle = titleManaged && activeTitleOwner === titleOwner && document.title === managedTitle;
       const shouldRestoreLanguage = languageManaged && languageRoot && activeLanguageOwner === languageOwner &&
         languageRoot.getAttribute("lang") === (languageOwner.language ?? null);
-      nodes.forEach((node) => node.remove());
+      nodes.forEach((node) => {
+        if (node.tagName === "BASE") releaseBaseNode(node as HTMLBaseElement, owner);
+        else node.remove();
+      });
       dynamicTitle?.remove();
       if (shouldRestoreTitle) {
         if (!titleOwner.previousTitleNode?.isConnected) document.title = titleOwner.previousTitle;
@@ -371,9 +470,14 @@ export function applyHead(
     titleOwner.previousTitleNode = previousTitleNode();
     titleOwner.previousOwner = activeTitleOwner;
   };
-  cleanup.bind = async (isCurrent = () => true) => {
+  cleanup.bind = async (isCurrent = () => true, gate) => {
     if (cancelled || !activated || !renderedHead || !isCurrent()) return;
-    await Wizard.RPS(renderedHead.oz, () => !cancelled && activated && isCurrent());
+    if (!gate) await Wizard.RPS(renderedHead.oz, () => !cancelled && activated && isCurrent());
+    else {
+      managedBinding = renderedHead.oz.bindRendererGeneration(document.head, undefined, false, undefined, gate);
+      await managedBinding.ready;
+      if (!cancelled && isCurrent()) managedBinding.resume();
+    }
   };
   cleanup.finalize = () => {
     if (cancelled || !activated) return;
@@ -382,10 +486,21 @@ export function applyHead(
   };
   cleanup.suspend = () => {
     if (cancelled || suspendedNodes) return;
+    managedBinding?.pause();
     stylesSuspended = true;
     connectedStyles.forEach(style => setConnectedStyle(style, false));
     suspendedNodes = nodes
-      .filter(node => !authoredScripts.has(node) && !connectedStyles.some(style => style.node === node) && node.parentNode)
+      .filter(node => {
+        if (authoredScripts.has(node) || !node.parentNode) return false;
+        if (connectedStyles.some(style => style.node === node)) return false;
+        if (node.tagName === "BASE") {
+          // A base shared with a newer head belongs to that head too; parking it
+          // would force the newer owner to re-insert it.
+          const entry = baseOwnership.get(node as HTMLBaseElement);
+          return !entry || !entry.hosts.some(host => host !== owner);
+        }
+        return true;
+      })
       .map(node => ({ node, parent: node.parentNode!, next: node.nextSibling }));
     for (const entry of suspendedNodes) entry.node.remove();
   };
@@ -397,6 +512,7 @@ export function applyHead(
     connectedStyles.forEach(restoreConnectedStyle);
     stylesSuspended = false;
     suspendedNodes = undefined;
+    managedBinding?.resume();
   };
   cleanup.activate = async () => {
     cleanup.install();

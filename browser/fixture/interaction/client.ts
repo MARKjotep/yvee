@@ -13,6 +13,7 @@ declare global {
     eventFirstClicks?: number;
     eventSecondClicks?: number;
     replaceEventBranch?: () => Promise<void>;
+    updateSvgFontSize?: () => Promise<void>;
   };
   }
 }
@@ -150,7 +151,10 @@ async function mountInteraction() {
     "fill-rule": "evenodd",
     "stroke-width": "2",
   }, []);
-  const svg = await dom("svg", { viewBox: "0 0 10 10", id: "yvee-interaction-svg" }, foreignObject, path);
+  const svgFontSize = State("12px");
+  const tspan = await dom("tspan", { id: "yvee-interaction-tspan", "font-size": svgFontSize }, "SVG text");
+  const text = await dom("text", {}, tspan);
+  const svg = await dom("svg", { viewBox: "0 0 10 10", id: "yvee-interaction-svg" }, foreignObject, path, text);
   const root = await dom("div", { id: "yvee-interaction-root" }, form, controlsForm, svg, eventOwner);
   const rendered = await renderDom(root, new Idm("t022-interaction"));
   const mount = document.createElement("div");
@@ -160,6 +164,7 @@ async function mountInteraction() {
   await rendered.oz.stage();
   window.yveeInteraction = {
     get value() { return interaction.value; },
+    updateSvgFontSize: async () => { svgFontSize.value = "24px"; await svgFontSize.flush(); },
     eventFirstClicks: 0,
     eventSecondClicks: 0,
     replaceEventBranch: async () => {

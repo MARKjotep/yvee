@@ -113,6 +113,10 @@ export const guardsFor = (controller: Function): readonly Guard<any, any, any>[]
  * this helper is for building a redirect target by hand.
  */
 export function buildReturnTo(url: YveeURL, to: string): string {
+  if (url === null || typeof url !== "object" ||
+      typeof url.path !== "string" || typeof url.search !== "string" || typeof url.hash !== "string") {
+    throw new TypeError("buildReturnTo expects a YveeURL with string path, search, and hash fields");
+  }
   return appendQuery(to, "returnTo", urlKey(url));
 }
 
@@ -138,11 +142,13 @@ export function readReturnTo(url: string | URL | YveeURL): string | undefined {
     : queryValue ?? undefined;
   if (value === undefined || !/^\/(?!\/)/.test(value) || /[\\\u0000-\u001f\u007f]/.test(value)) return undefined;
 
-  // A later URL parser may interpret percent-encoded separators or controls.
-  // Validate one additional decoding layer without changing the returned path.
+  // Check escaped controls and backslashes without changing the destination.
+  // Encoded slashes remain path data when passed directly to the URL parser.
   try {
     const decoded = decodeURIComponent(value);
-    if (decoded.startsWith("//") || /[\\\u0000-\u001f\u007f]/.test(decoded)) return undefined;
+    if (/[\\\u0000-\u001f\u007f]/.test(decoded)) return undefined;
+    const origin = "https://return-to.invalid";
+    if (new URL(value, origin).origin !== origin) return undefined;
   } catch {
     return undefined;
   }

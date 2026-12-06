@@ -1,8 +1,10 @@
 import type { IStateful } from "@/core/core.core";
 import type { maybePromise } from "@/utils";
 import type { DOMContext } from "@/dom/render/contracts.dom";
+import type { DisposalScope } from "@/core/disposal.core";
 
-export type Layout = (content: IStateful<unknown[]>) => maybePromise<DOMContext>;
+export interface LayoutContext { readonly resources: DisposalScope }
+export type Layout = (content: IStateful<unknown[]>, context: LayoutContext) => maybePromise<DOMContext>;
 
 export interface YveeOptions {
   base?: string;

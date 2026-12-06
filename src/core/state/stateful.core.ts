@@ -12,7 +12,7 @@ import {
   type hookM,
 } from "./hook.stateful.core";
 import { getElementById, type Elements } from "@/core/util/element.core";
-import type { RendererStateBinding, RendererStateBindingOptions } from "./renderer-binding.core";
+import type { RendererDeliveryGate, RendererStateBinding, RendererStateBindingOptions } from "./renderer-binding.core";
 
 export { shallowEqual, type Equality } from "./equality.core";
 
@@ -50,6 +50,8 @@ type RendererStateRegistration<T> = {
   readonly element: Elements;
   readonly callback: (this: Elements, value: T, update: StateUpdate) => unknown;
   readonly phase: "update" | "loaded";
+  readonly gate?: RendererDeliveryGate;
+  scheduleCatchUp?: () => void;
   paused: boolean;
   retired: boolean;
   epoch: number;
@@ -173,7 +175,13 @@ export class Stateful<T> extends EventTarget {
     for (const [handle, binding] of [...this.rendererStates]) {
       if (binding.phase !== "update") continue;
       if (skipped.has(handle)) { if (!binding.retired) binding.missedRevision = revision; continue; }
-      if (binding.paused || binding.retired) { binding.missedRevision = revision; continue; }
+      if (binding.paused || binding.retired || (binding.gate && !binding.gate.isOpen)) {
+        if (!binding.retired && !binding.gate?.isDiscarded) {
+          binding.missedRevision = revision;
+          if (!binding.paused) binding.gate?.defer(binding.scheduleCatchUp!);
+        }
+        continue;
+      }
       if (!update.isCurrent()) return;
       await attempt(() => this.runRendererBinding(handle, binding, value, revision, update));
     }
@@ -184,10 +192,11 @@ export class Stateful<T> extends EventTarget {
         if (this.loads.get(id) === loaded) await attempt(loaded);
       }
       for (const [handle, binding] of [...this.rendererStates]) {
-        if (binding.phase === "loaded" && !binding.paused && !binding.retired && update.isCurrent()) {
+        if (binding.phase === "loaded" && !binding.paused && !binding.retired && (!binding.gate || binding.gate.isOpen) && update.isCurrent()) {
           await attempt(() => this.runRendererBinding(handle, binding, value, revision, update));
-        } else if (binding.phase === "loaded" && binding.paused && !binding.retired) {
+        } else if (binding.phase === "loaded" && !binding.retired && !binding.gate?.isDiscarded && (binding.paused || (binding.gate && !binding.gate.isOpen))) {
           binding.missedRevision = revision;
+          if (!binding.paused) binding.gate?.defer(binding.scheduleCatchUp!);
         }
       }
       if (update.isCurrent()) this.dispatchEvent(new CustomEvent("loaded", { detail: value }));
@@ -253,7 +262,7 @@ export class Stateful<T> extends EventTarget {
     delete binding.missedRevision;
     const epoch = binding.epoch;
     binding.activeRevision = revision;
-    const current = () => update.isCurrent() && this.rendererStates.get(handle) === binding && !binding.retired && !binding.paused && binding.epoch === epoch;
+    const current = () => update.isCurrent() && this.rendererStates.get(handle) === binding && !binding.retired && !binding.paused && (!binding.gate || binding.gate.isOpen) && binding.epoch === epoch;
     const controller = new AbortController();
     const abort = () => controller.abort();
     update.signal.addEventListener("abort", abort, { once: true });
@@ -282,6 +291,7 @@ export class Stateful<T> extends EventTarget {
   private registerRendererState(options: RendererStateBindingOptions<T>): RendererStateBinding {
     const binding: RendererStateRegistration<T> = {
       element: options.element, callback: options.callback, phase: options.phase,
+      ...(options.gate ? { gate: options.gate } : {}),
       paused: options.paused ?? false, retired: false, epoch: 0,
       controller: new AbortController(),
     };
@@ -298,16 +308,8 @@ export class Stateful<T> extends EventTarget {
         if (binding.retired || !binding.paused) return;
         binding.paused = false; binding.epoch++; binding.controller.abort(); binding.controller = new AbortController();
         if (binding.missedRevision === undefined) return;
-        const missed = binding.missedRevision;
-        queueMicrotask(() => {
-          if (this.rendererStates.get(handle) !== binding || binding.paused || binding.retired || binding.missedRevision !== missed) return;
-          const stateController = this.controller;
-          const update: StateUpdate = { signal: stateController.signal, isCurrent: () => !stateController.signal.aborted };
-          const job = this.runRendererBinding(handle, binding, this._value, missed, update)
-            .catch(error => { if (!binding.retired && !binding.paused) this.report(error); })
-            .finally(() => { this.pending.delete(job); this.resetFeedbackIfQuiescent(); });
-          this.pending.add(job);
-        });
+        if (binding.gate && !binding.gate.isOpen) binding.gate.defer(binding.scheduleCatchUp!);
+        else binding.scheduleCatchUp!();
       },
       retire: () => {
         if (binding.retired) return;
@@ -316,6 +318,20 @@ export class Stateful<T> extends EventTarget {
         if (this.rendererStates.get(handle) === binding) this.rendererStates.delete(handle);
         this.stopListeningWhenUnused();
       },
+    };
+    binding.scheduleCatchUp = () => {
+      if (binding.missedRevision === undefined) return;
+      const missed = binding.missedRevision;
+      const epoch = binding.epoch;
+      queueMicrotask(() => {
+        if (this.rendererStates.get(handle) !== binding || binding.paused || binding.retired || binding.epoch !== epoch || binding.missedRevision !== missed || (binding.gate && !binding.gate.isOpen)) return;
+        const stateController = this.controller;
+        const update: StateUpdate = { signal: stateController.signal, isCurrent: () => !stateController.signal.aborted };
+        const job = this.runRendererBinding(handle, binding, this._value, missed, update)
+          .catch(error => { if (!binding.retired && !binding.paused) this.report(error); })
+          .finally(() => { this.pending.delete(job); this.resetFeedbackIfQuiescent(); });
+        this.pending.add(job);
+      });
     };
     this.rendererStates.set(handle, binding);
     this.listen();
@@ -383,6 +399,11 @@ export function registerRendererState<T>(state: Stateful<T>, options: RendererSt
  * @internal
  */
 export function assignStateForRouteCommit<T>(state: Stateful<T>, value: T, preinstalled?: readonly RendererStateBinding[]): () => void {
+  return prepareStateForRouteCommit(state, value, preinstalled)();
+}
+
+/** Evaluate equality before publication; the returned operation performs the assignment once. @internal */
+export function prepareStateForRouteCommit<T>(state: Stateful<T>, value: T, preinstalled?: readonly RendererStateBinding[]): () => () => void {
   const internals = state as unknown as {
     _value: T;
     options: StateOptions<T>;
@@ -391,16 +412,23 @@ export function assignStateForRouteCommit<T>(state: Stateful<T>, value: T, prein
     dispatch(): void;
   };
   const equals = internals.options.equals ?? Object.is;
-  if (equals !== false && equals(internals._value, value)) return () => {};
-  internals._value = value;
-  const revision = ++internals.revision;
-  let handedOff = false;
+  const unchanged = equals !== false && equals(internals._value, value);
+  const skipped = preinstalled?.length ? new Set(preinstalled) : undefined;
+  let published = false;
   return () => {
-    if (handedOff) return;
-    handedOff = true;
-    if (internals.revision !== revision) return;
-    if (preinstalled?.length) internals.skipByRevision.set(revision + 1, new Set(preinstalled));
-    internals.dispatch();
+    if (published) return () => {};
+    published = true;
+    if (unchanged) return () => {};
+    internals._value = value;
+    const revision = ++internals.revision;
+    let handedOff = false;
+    return () => {
+      if (handedOff) return;
+      handedOff = true;
+      if (internals.revision !== revision) return;
+      if (skipped) internals.skipByRevision.set(revision + 1, skipped);
+      internals.dispatch();
+    };
   };
 }
 

@@ -71,3 +71,42 @@ it("propagates quota and security exceptions from setItem", () => {
     else Reflect.deleteProperty(globalThis, "window");
   }
 });
+
+for (const name of ["localStorage", "sessionStorage"] as const) {
+  it(`${name} exposes failed optional writes and removals to the caller`, () => {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
+    const denied = new DOMException("access denied", "SecurityError");
+    const quota = new DOMException("quota exceeded", "QuotaExceededError");
+    const blockedWindow = {};
+    Object.defineProperty(blockedWindow, name, { configurable: true, get() { throw denied; } });
+    Object.defineProperty(globalThis, "window", { configurable: true, value: blockedWindow });
+
+    try {
+      const store = new BrowserStore(name);
+      const staged = store.get("theme", "light").set("dark");
+      expect(() => store.set("theme", "dark")).toThrow(denied);
+      expect(() => staged.save()).toThrow(denied);
+      expect(() => store.remove("theme")).toThrow(denied);
+      expect(() => staged.remove()).toThrow(denied);
+
+      const storage = {
+        getItem: () => null,
+        setItem: () => { throw quota; },
+        removeItem: () => { throw denied; },
+      };
+      Object.defineProperty(blockedWindow, name, { configurable: true, value: storage });
+      expect(() => store.set("theme", "dark")).toThrow(quota);
+      expect(() => staged.save()).toThrow(quota);
+      expect(staged.value).toBe("dark");
+      expect(() => store.remove("theme")).toThrow(denied);
+      expect(() => staged.remove()).toThrow(denied);
+
+      const circular: { self?: unknown } = {};
+      circular.self = circular;
+      expect(() => store.set("circular", circular)).toThrow(TypeError);
+    } finally {
+      if (previous) Object.defineProperty(globalThis, "window", previous);
+      else Reflect.deleteProperty(globalThis, "window");
+    }
+  });
+}

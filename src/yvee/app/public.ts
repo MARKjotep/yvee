@@ -2,7 +2,7 @@
 // modules so browser/server entry graphs never pass through the root barrel.
 export { Page, MissingPage, FailurePage } from "../pages/page";
 export type {
-  PageFetchContext, RegionLoader, RegionModule, RegionCache,
+  PageFetchContext, PageLeaveContext, RegionLoader, RegionModule, RegionCache,
   RegionLeaveContext, RegionEnterContext,
 } from "../pages/page";
 export { page, route, error, RouteBook, interpolate } from "../routing/routes";
@@ -30,6 +30,6 @@ export type { DOMAttr, DOMContext, DOMComponent } from "@/dom/render/contracts.d
 export { keyed } from "@/dom/render/keyed.dom";
 export type { KeyedList, KeyedListKey, KeyedListOptions, KeyedListSource, KeyedRow } from "@/dom/render/keyed.dom";
 export type { HeadConfig, HeadResult } from "../rendering/head";
-export type { Layout } from "./types";
+export type { Layout, LayoutContext } from "./types";
 /** @experimental Page-view callback event and receiver types. */
 export type { SiteAnalyticsEvent, SiteAnalyticsCallback } from "../analytics";

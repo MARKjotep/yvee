@@ -51,6 +51,8 @@ function expectSsrMetadata(html: string, article: (typeof articleCases)[number])
   expect(html).toContain('property="og:type" content="article"');
   expect(html).toContain('property="og:locale" content="en_US"');
   expect(html).toContain('name="twitter:site" content="@yvee"');
+  expect((html.match(/name="twitter:creator"/g) ?? []).length).toBe(article.slug === "glasshouse-morning" ? 1 : 0);
+  if (article.slug === "glasshouse-morning") expect(html).toContain('name="twitter:creator" content="@gardener"');
   expect(html).toContain('name="theme-color"');
   expect(html).toContain('hreflang="en-US"');
   expect(html).toContain('hreflang="x-default"');
@@ -71,6 +73,7 @@ test("article SSR emits route-specific public SEO metadata under the configured 
   await page.goto(appPath(`/articles/${articleCases[0].slug}`));
   await expect(page.locator("body")).toHaveAttribute("data-yvee-ready", "true");
   await expect(page).toHaveTitle(articleCases[0].title);
+  await expect(page.locator('meta[name="twitter:creator"]')).toHaveAttribute("content", "@gardener");
   await expect(page.locator('meta[name="description"]')).toHaveAttribute("content", articleCases[0].description);
   await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", `${publicOrigin}${appPath(`/articles/${articleCases[0].slug}`)}`);
   await expect(page.locator('meta[property="og:title"]')).toHaveAttribute("content", articleCases[0].title);
@@ -88,6 +91,7 @@ test("article SSR emits route-specific public SEO metadata under the configured 
   await page.locator(`[data-next-article="${articleCases[1].slug}"]`).click();
   await expect(page.locator("main[data-seo-article]")).toHaveAttribute("data-seo-article", articleCases[1].slug);
   await expect(page).toHaveTitle(articleCases[1].title);
+  await expect(page.locator('meta[name="twitter:creator"]')).toHaveCount(0);
   await expect(page.locator('meta[name="description"]')).toHaveAttribute("content", articleCases[1].description);
   await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", `${publicOrigin}${appPath(`/articles/${articleCases[1].slug}`)}`);
   await expect(page.locator('meta[property="og:title"]')).toHaveAttribute("content", articleCases[1].title);

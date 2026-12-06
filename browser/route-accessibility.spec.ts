@@ -24,35 +24,42 @@ test('history restores route focus, announcement, metadata and scroll around a s
   await page.evaluate(() => window.scrollTo(0, 760));
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(700);
 
-  // The history entry and URL are created immediately, while the route loader waits.
+  const entryCount = await page.evaluate(() => history.length);
   await page.evaluate(() => window.fixture.app.history.navigate('/slow?history=pending'));
-  await expect(page).toHaveURL(/\/slow\?history=pending$/);
   await expect.poll(() => page.evaluate(() => window.fixture.app.loading.value)).toBe(true);
-  // The URL can advance before the route commits; keep the last committed
-  // announcement and focus while the loader is pending.
+  await expect(page).toHaveURL(/\/b\?history=restore$/);
+  expect(await page.evaluate(() => history.length)).toBe(entryCount);
   await expect(status).toHaveText('Route b');
   await expect(page.locator('h1')).toHaveText('b');
   await expect(page.locator('h1')).toBeFocused();
   await expect(status).not.toBeFocused();
 
   await page.goBack();
-  await expect(page).toHaveURL(/\/b\?history=restore$/);
-  await expect(page.locator('h1')).toHaveText('b');
+  await expect(page).toHaveURL(/\/a$/);
+  await expect(page.locator('h1')).toHaveText('a');
   await expect(page.locator('h1')).toBeFocused();
-  await expect(page).toHaveTitle('Route b');
-  await expect(page.locator('meta[name="description"]')).toHaveAttribute('content', 'b');
-  await expect(status).toHaveText('Route b');
+  await expect(page).toHaveTitle('Route a');
+  await expect(page.locator('meta[name="description"]')).toHaveAttribute('content', 'a');
+  await expect(status).toHaveText('Route a');
   await expect(status).not.toBeFocused();
-  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(700);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(500);
 
   // Let the abandoned load finish; it must not commit stale body or head state.
   releaseGate();
+  await expect.poll(() => page.evaluate(() => window.fixture.metrics.delayedLoaderReturned)).toBe(1);
+  await expect(page.locator('h1')).toHaveText('a');
+  await expect(page).toHaveTitle('Route a');
+  expect(await page.evaluate(() => history.length)).toBe(entryCount);
+
+  await page.goForward();
+  await expect(page).toHaveURL(/\/b\?history=restore$/);
   await expect(page.locator('h1')).toHaveText('b');
   await expect(page).toHaveTitle('Route b');
   await expect(page.locator('meta[name="description"]')).toHaveAttribute('content', 'b');
   await expect(status).toHaveText('Route b');
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(700);
 
-  await page.goForward();
+  await page.evaluate(() => window.fixture.app.history.navigate('/slow?history=pending'));
   await expect(page).toHaveURL(/\/slow\?history=pending$/);
   await expect(page.locator('h1')).toHaveText('slow');
   await expect(page.locator('h1')).toBeFocused();

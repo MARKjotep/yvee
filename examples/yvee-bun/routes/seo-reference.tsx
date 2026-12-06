@@ -74,6 +74,7 @@ export class SeoReferenceRoute extends Page<{ article?: Article }> {
         type="article"
         locale="en_US"
         twitterSite="@yvee"
+        {...(article.slug === "glasshouse-morning" ? { twitterCreator: "@gardener" } : {})}
         themeColor={{ default: article.slug === "winter-seeds" ? "#f4ead2" : "#eef3e7", dark: "#20231d" }}
         alternates={[{ hreflang: "en-US", href: `${publicOrigin}${underBase(`/articles/${encodeURIComponent(article.slug)}`)}` }, { hreflang: "x-default", href: `${publicOrigin}${underBase("/articles/glasshouse-morning")}` }]}
       />

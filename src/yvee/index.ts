@@ -7,12 +7,13 @@ export { Yvee } from "./app";
 export * from "./jsx-runtime";
 export { MissingPage } from "./pages/page";
 export { FailurePage } from "./pages/page";
-export type { YveeOptions, MountOptions, RenderResult, Layout } from "./app";
+export type { YveeOptions, MountOptions, RenderResult, Layout, LayoutContext } from "./app";
 /** @experimental Page-view callback event and receiver types. */
 export type { SiteAnalyticsEvent, SiteAnalyticsCallback } from "./analytics";
 export { Page } from "./pages/page";
 export type {
   PageFetchContext,
+  PageLeaveContext,
   RegionLoader,
   RegionModule,
   RegionCache,

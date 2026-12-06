@@ -1,11 +1,64 @@
 import { describe, expect, it } from "bun:test";
 import { assignStateForRouteCommit, registerRendererState, Stateful } from "../../src/core/state/stateful.core";
 import type { Elements } from "@/core/util/element.core";
+import { RendererDeliveryGate } from "../../src/core/state/renderer-binding.core";
 
 const node = {} as Elements;
 function gate() { let release!: () => void; const promise = new Promise<void>(resolve => { release = resolve; }); return { promise, release }; }
 
 describe("renderer-owned state registrations", () => {
+  it("holds both phases until publication and catches up to the latest revision once", async () => {
+    const state = new Stateful(0);
+    const delivery = new RendererDeliveryGate();
+    const seen: string[] = [];
+    const handles = (["update", "loaded"] as const).map(phase => registerRendererState(state, {
+      element: node, phase, gate: delivery, paused: true,
+      callback: value => { seen.push(`${phase}:${value}`); },
+    }));
+    handles.forEach(handle => handle.resume());
+    state.value = 1; await state.flush();
+    state.value = 2; await state.flush();
+    expect(seen).toEqual([]);
+    delivery.open();
+    expect(seen).toEqual([]);
+    delivery.drain();
+    await Promise.resolve(); await state.flush();
+    expect(seen).toEqual(["update:2", "loaded:2"]);
+    delivery.drain(); await state.flush();
+    expect(seen).toHaveLength(2);
+    handles.forEach(handle => handle.retire());
+  });
+
+  it("discards missed state delivery and ignores stale queued catch-up", async () => {
+    const state = new Stateful(0);
+    const delivery = new RendererDeliveryGate();
+    const seen: number[] = [];
+    const handle = registerRendererState(state, { element: node, phase: "update", gate: delivery, callback: value => { seen.push(value); } });
+    state.value = 1; await state.flush();
+    delivery.discard(); delivery.open(); delivery.drain();
+    state.value = 2; await state.flush();
+    expect(seen).toEqual([]);
+    handle.retire();
+  });
+
+  it("drops catch-up when a newer revision is delivered or the handle retires", async () => {
+    const state = new Stateful(0);
+    const delivery = new RendererDeliveryGate();
+    const seen: number[] = [];
+    const handle = registerRendererState(state, { element: node, phase: "update", gate: delivery, callback: value => { seen.push(value); } });
+    state.value = 1; await state.flush();
+    delivery.open(); delivery.drain();
+    state.value = 2; await state.flush();
+    expect(seen).toEqual([2]);
+    handle.retire();
+
+    const next = new RendererDeliveryGate();
+    const retired = registerRendererState(state, { element: node, phase: "update", gate: next, callback: value => { seen.push(value); } });
+    state.value = 3; await state.flush();
+    next.open(); next.drain(); retired.retire();
+    await Promise.resolve(); await state.flush();
+    expect(seen).toEqual([2]);
+  });
   it("keeps exact same-ID registrations independent and catches a paused handle up once", async () => {
     const state = new Stateful(0);
     const seen: string[] = [];

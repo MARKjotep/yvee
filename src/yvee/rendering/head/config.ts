@@ -36,6 +36,10 @@ export function asArray<T>(value: T | T[] | undefined): T[] {
 export function combineHead(defaults: HeadConfig, page: HeadConfig): HeadConfig {
   const defaultSeoCount = asArray(defaults.seo).length;
   const defaultElementCount = asArray(defaults.elements).length;
+  const links = [...asArray(defaults.link), ...asArray(page.link)];
+  const canonical = links.findLastIndex(link =>
+    typeof link.rel === "string" && link.rel.trim().toLowerCase() === "canonical"
+  );
   return {
     ...defaults,
     ...page,
@@ -44,7 +48,9 @@ export function combineHead(defaults: HeadConfig, page: HeadConfig): HeadConfig 
     lang: defaults.lang,
     base: [...asArray(defaults.base), ...asArray(page.base)],
     meta: [...asArray(defaults.meta), ...asArray(page.meta)],
-    link: [...asArray(defaults.link), ...asArray(page.link)],
+    link: links.filter((link, index) =>
+      typeof link.rel !== "string" || link.rel.trim().toLowerCase() !== "canonical" || index === canonical
+    ),
     script: [...asArray(defaults.script), ...asArray(page.script)],
     css: [...asArray(defaults.css), ...asArray(page.css)],
     js: [...asArray(defaults.js), ...asArray(page.js)],

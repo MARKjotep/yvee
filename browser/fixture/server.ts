@@ -4,6 +4,9 @@ import { renderJSONScript } from '../../src/yvee';
 const build = await Bun.build({ entrypoints: [`${import.meta.dir}/client.tsx`], target: 'browser', format: 'esm' });
 if (!build.success) throw new AggregateError(build.logs, 'Browser fixture build failed');
 const client = await build.outputs[0]!.text();
+const sessionBuild = await Bun.build({ entrypoints: [`${import.meta.dir}/session-reconciliation/client.ts`], target: 'browser', format: 'esm' });
+if (!sessionBuild.success) throw new AggregateError(sessionBuild.logs, 'Session fixture build failed');
+const sessionClient = await sessionBuild.outputs[0]!.text();
 const csrfBuild = await Bun.build({ entrypoints: [`${import.meta.dir}/csrf.ts`], target: 'browser', format: 'esm' });
 if (!csrfBuild.success) throw new AggregateError(csrfBuild.logs, 'CSRF fixture build failed');
 const csrfClient = await csrfBuild.outputs[0]!.text();
@@ -36,10 +39,28 @@ const generatedManifest = {
 const fixtureSvg = await Bun.file(`${import.meta.dir}/assets/media/fixture.svg`).arrayBuffer();
 const accountDashboardWorker = await Bun.file(`${import.meta.dir}/account-dashboard-offline-sw.js`).text();
 const hydrationEffectHits = new Map<string, number>();
+const fixtureSessions = new Map<string, { identity: string | null; revision: number }>();
 const render = createApp('fixture', true, '/client.js').server();
 const staticPortalRender = createApp(undefined, true, '/portal/client.js', '/portal').server();
 Bun.serve({ hostname: '127.0.0.1', port: Number(process.env.YVEE_FIXTURE_PORT ?? 3851), async fetch(request) {
   const url = new URL(request.url);
+  if (url.pathname === '/session-reconciliation/change' && request.method === 'POST') {
+    const key = url.searchParams.get('scenario') ?? 'default';
+    const current = fixtureSessions.get(key) ?? { identity: 'alice', revision: 0 };
+    fixtureSessions.set(key, { identity: url.searchParams.get('identity') || null, revision: current.revision + 1 });
+    return Response.json(fixtureSessions.get(key));
+  }
+  if (url.pathname === '/session-reconciliation/check') {
+    const scenario = url.searchParams.get('scenario');
+    if (scenario) {
+      const session = fixtureSessions.get(scenario) ?? { identity: 'alice', revision: 0 };
+      return Response.json(session.identity === url.searchParams.get('identity') ? 'valid' : 'invalid', { headers: { 'cache-control': 'no-store' } });
+    }
+    const outcome = url.searchParams.get('outcome');
+    return Response.json(outcome === 'invalid' || outcome === 'unavailable' ? outcome : 'valid', { headers: { 'cache-control': 'no-store' } });
+  }
+  if (url.pathname === '/session-reconciliation/client.js') return new Response(sessionClient, { headers: { 'content-type': 'text/javascript' } });
+  if (url.pathname === '/session-reconciliation') return new Response('<!doctype html><title>Session fixture</title><script type="module" src="/session-reconciliation/client.js"></script>', { headers: { 'content-type': 'text/html' } });
   if (url.pathname === '/health') return new Response('ok');
   if (url.pathname === '/account-dashboard/sw.js') {
     return new Response(accountDashboardWorker, { headers: { 'content-type': 'text/javascript', 'service-worker-allowed': '/account-dashboard/' } });

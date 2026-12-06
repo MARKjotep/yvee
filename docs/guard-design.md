@@ -127,3 +127,5 @@ mid-flight-aborted signals, superseded results, cleanup errors and error-page
 recovery. Test lifecycle behavior in real browsers and inference/invalid calls
 in the consumer type suite. Pure wrappers should reuse the existing runner's
 contract rather than creating another execution engine.
+
+Cross-tab session changes are hints, not route authorization. Applications can mount the [session reconciliation recipe](../examples/session-reconciliation/index.ts) and decide separately whether an invalid session should navigate. Focus and visibility provide a best-effort fallback when storage events are unavailable; server-side authorization remains necessary.

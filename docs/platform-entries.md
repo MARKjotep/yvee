@@ -207,6 +207,32 @@ Both apps provide `route()`, `register()`, `error()`, `use()`, `head()`,
 integration needs route metadata; the platform facades do not add a socket
 transport runtime.
 
+### WebSocket session lifetime
+
+The server hosting a session-guarded WebSocket route checks authorization when
+the HTTP request is upgraded. A valid session can establish the connection;
+that upgrade check alone does not continuously revalidate an already-open
+socket when the session later expires or is revoked. Yvee's SocketHub owns the
+client connection, not the server session or its authorization policy.
+
+If an application needs enforcement throughout a connection, its server must
+own that policy: revalidate the session at the chosen interval, on a revocation
+event, or before handling messages, and authorize each sensitive operation.
+When the policy determines that a session is no longer valid, server code must
+stop accepting unauthorized messages and close the connection. A client-side
+notification or close request is advisory and cannot enforce this policy.
+On reconnect, the server must perform a fresh authorization check during the
+new upgrade. Anonymous socket routes can retain their existing behavior; live
+session enforcement is an opt-in application/server policy, not a change to the
+default upgrade contract.
+
+This is design guidance, not a shipped live-session enforcement feature. If a
+reusable Rossa policy is desired, it needs a separate Rossa proposal and task.
+That work should use a controlled server fixture to verify a valid upgrade,
+session expiry or revocation, server-directed closure under the enabled policy,
+and rejection of a reconnect with invalid credentials, alongside anonymous
+route behavior.
+
 Guards receive the actual app instance in `context.app`, plus `page`, `url`,
 route `params`, request or browser `data`, an `AbortSignal`, and the normalized
 `server` environment flag. A guard shared between browser and server apps

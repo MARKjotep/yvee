@@ -2,8 +2,34 @@ import type { IStateful } from "@/core/core.core";
 import { applyHead, type HeadCleanup, type HeadConfig } from "../../rendering/head";
 import type { StagedHeadCleanup } from "../../rendering/head/browser";
 import { prepareRouteTargets, setRouteBodyCommit, type RouteBodyBinding, type PreparedRouteTarget } from "@/dom/render/ctx.dom";
-import { assignStateForRouteCommit } from "@/core/state/stateful.core";
+import { prepareStateForRouteCommit } from "@/core/state/stateful.core";
+import { RendererDeliveryGate } from "@/core/state/renderer-binding.core";
 import type { ManagedRouteBodyOwner, RouteBodyInstallation } from "@/dom/render/route-ownership.dom";
+import type { YveeURL } from "../../routing/path";
+
+/** Prepared inputs for the private managed-history publication boundary. */
+export interface ManagedHistoryPublication {
+  readonly urlState: IStateful<YveeURL>;
+  readonly url: YveeURL;
+  readonly page?: unknown;
+  readonly afterCommit?: () => void;
+  /** Private, plain record owned by the client runtime; never application supplied. */
+  readonly client?: {
+    readonly target: ManagedClientRoute;
+    readonly next: ManagedClientRoute;
+    readonly pendingPages?: Set<() => void>;
+    readonly regionIds?: WeakMap<object, string>;
+    readonly regionId?: string;
+  };
+  readonly routeHead?: { base: HeadConfig; region: HeadConfig | undefined; combined: HeadConfig };
+}
+
+/** Client route ownership fields published in the protected route slot. */
+export interface ManagedClientRoute {
+  currentURL: YveeURL | undefined;
+  activePage: unknown;
+  stopPage: (() => void) | undefined;
+}
 
 /** Owns staged head resources and the last committed body/head for rollback. */
 export class RouteView {
@@ -24,6 +50,16 @@ export class RouteView {
   private mountRoot: Element | undefined;
   private bodyOwner: ManagedRouteBodyOwner | undefined;
   private activeBody: RouteBodyInstallation | undefined;
+  private committedRoute: { url: YveeURL; page: unknown } | undefined;
+  get routeSnapshot() { return this.committedRoute; }
+  private accepting = false;
+  private readonly deferredIntents: Array<() => void> = [];
+  /** Defer synchronous navigation re-entry until the accepted pair settles. */
+  deferIntent(intent: () => void) {
+    if (!this.accepting) return false;
+    this.deferredIntents.push(intent);
+    return true;
+  }
   private transaction: {
     body: unknown;
     previousBody: unknown;
@@ -86,6 +122,7 @@ export class RouteView {
 
   /** Revoke and synchronously restore an installed candidate at request time. */
   invalidate() {
+    if (this.deferIntent(() => this.invalidate())) return;
     const transaction = this.transaction;
     if (!transaction) return;
     if (transaction.installing) {
@@ -109,6 +146,7 @@ export class RouteView {
     this.transaction = undefined;
     this.committedHead = undefined;
     this.committedBody = undefined;
+    this.committedRoute = undefined;
     this.base = undefined;
     this.regionHead = undefined;
     this.mountRoot = undefined;
@@ -129,11 +167,14 @@ export class RouteView {
     }
   }
 
-  async commit(body: unknown[], head: StagedHeadCleanup, revision: number, publish?: () => void | (() => void), isCurrent = () => this.options.isCurrent(revision)) {
+  async commit(body: unknown[], head: StagedHeadCleanup, revision: number, publish?: () => void | (() => void), isCurrent = () => this.options.isCurrent(revision), accept?: () => void, historyPublication?: ManagedHistoryPublication) {
     if (this.mountRoot) {
-      await this.commitManaged(this.options.root, body, head, revision, isCurrent, true, publish);
+      if (accept && publish) throw new Error("History acceptance cannot use an arbitrary publication callback.");
+      if (historyPublication && !accept) throw new Error("Prepared history publication requires history acceptance.");
+      await this.commitManaged(this.options.root, body, head, revision, isCurrent, true, publish, accept, historyPublication);
       return;
     }
+    if (accept) throw new Error("History acceptance requires a managed route body.");
     await this.commitContent(this.options.root, body, head, revision, isCurrent, true, publish);
   }
 
@@ -156,9 +197,11 @@ export class RouteView {
 
   private async commitManaged(
     state: IStateful<unknown>, body: unknown, head: StagedHeadCleanup, revision: number,
-    isCurrent: () => boolean, route: boolean, publish?: () => void | (() => void),
+    isCurrent: () => boolean, route: boolean, publish?: () => void | (() => void), accept?: () => void,
+    historyPublication?: ManagedHistoryPublication,
   ) {
     const controller = new AbortController();
+    const gate = new RendererDeliveryGate();
     const outgoing = this.active;
     const previousBody = state.value;
     this.invalidate();
@@ -184,7 +227,7 @@ export class RouteView {
     let installation: RouteBodyInstallation | undefined;
     let installed = false;
     try {
-      const preparation = await this.bodyOwner!.prepare(state as object, body, controller.signal);
+      const preparation = await this.bodyOwner!.prepare(state as object, body, controller.signal, gate);
       if (!isCurrent() || this.transaction !== transaction || !preparation.validate()) {
         throw new Error("Prepared managed route body is stale.");
       }
@@ -198,6 +241,7 @@ export class RouteView {
       installed = true;
       transaction.unwind = () => {
         if (!installed) return;
+        gate.discard();
         installation?.restore();
         head();
         (outgoing as StagedHeadCleanup | undefined)?.resume();
@@ -215,24 +259,67 @@ export class RouteView {
       if (!isCurrent() || this.transaction !== transaction) throw new Error("Route commit was superseded during installation.");
       await Promise.race([installation.ready, cancelled]);
       if (this.transaction !== transaction) throw new Error("Route commit was superseded.");
-      await Promise.race([head.bind(), cancelled]);
+      await Promise.race([head.bind(undefined, gate), cancelled]);
       if (!isCurrent() || this.transaction !== transaction) throw new Error("Route commit was superseded.");
 
-      const handoff = assignStateForRouteCommit(state as never, body as never, installation.preinstalled);
-      installation.finalize();
+      const publishState = prepareStateForRouteCommit(state as never, body as never, installation.preinstalled);
+      const seal = installation.prepareFinalize();
+      if (accept && !historyPublication) throw new Error("History acceptance requires prepared route publication.");
+      const publishURL = historyPublication ? prepareStateForRouteCommit(historyPublication.urlState as never, historyPublication.url as never) : undefined;
+      const snapshot = historyPublication ? { url: historyPublication.url, page: historyPublication.page } : undefined;
+      const clientPublication = historyPublication?.client;
+      const clientTarget = clientPublication?.target;
+      const clientURL = clientPublication?.next.currentURL;
+      const clientPage = clientPublication?.next.activePage;
+      const clientStop = clientPublication?.next.stopPage;
+      const pendingPages = clientPublication?.pendingPages;
+      const regionIds = clientPublication?.regionIds;
+      const regionId = clientPublication?.regionId;
+      const routeHead = historyPublication?.routeHead;
+      if (!isCurrent() || this.transaction !== transaction) throw new Error("Route commit was superseded before acceptance.");
+      if (accept) this.accepting = true;
+      accept?.();
+      seal();
+      const handoff = publishState();
+      const urlHandoff = publishURL?.();
+      if (snapshot) this.committedRoute = snapshot;
+      if (clientTarget) {
+        clientTarget.currentURL = clientURL;
+        clientTarget.activePage = clientPage;
+        clientTarget.stopPage = clientStop;
+        if (clientStop) pendingPages?.delete(clientStop);
+        if (clientPage && typeof clientPage === "object" && regionId !== undefined) regionIds?.set(clientPage, regionId);
+      }
       transaction.committed = true;
       this.active = head;
       this.releasePending(head);
       if (route) this.committedBody = body as unknown[];
+      if (routeHead) {
+        this.base = routeHead.base;
+        this.regionHead = routeHead.region;
+        this.committedHead = routeHead.combined;
+      }
       if (outgoing && outgoing !== head) this.retiredHeads.add(outgoing);
       this.activeBody = installation;
       installed = false;
       transaction.unwind = undefined;
-      try {
-        const publishHandoff = publish?.();
-        if (typeof publishHandoff === "function") publishHandoff();
-      } catch (error) { this.reportAfterCommitError(error); }
+      let publishHandoff: void | (() => void) = undefined;
+      let publicationError: unknown;
+      let publicationFailed = false;
+      try { publishHandoff = publish?.(); }
+      catch (error) { publicationFailed = true; publicationError = error; }
+      gate.open();
+      this.accepting = false;
+      if (publicationFailed) this.reportAfterCommitError(publicationError);
+      try { if (typeof publishHandoff === "function") publishHandoff(); }
+      catch (error) { this.reportAfterCommitError(error); }
+      try { gate.drain(); }
+      catch (error) { this.reportAfterCommitError(error); }
       try { handoff(); }
+      catch (error) { this.reportAfterCommitError(error); }
+      try { urlHandoff?.(); }
+      catch (error) { this.reportAfterCommitError(error); }
+      try { historyPublication?.afterCommit?.(); }
       catch (error) { this.reportAfterCommitError(error); }
       try { head.finalize(); }
       catch (error) { this.reportAfterCommitError(error); }
@@ -244,17 +331,16 @@ export class RouteView {
         this.reportAfterCommitError(error);
         return;
       }
+      gate.discard();
       if (this.transaction === transaction) {
-        let rollbackError: unknown;
-        try {
-          if (installation && installed) installation.restore();
-          head();
-          (outgoing as StagedHeadCleanup | undefined)?.resume();
-          this.flushConnectedStyles();
-          if (installation) installation.retireCandidate();
-          state.value = previousBody;
-        } catch (failure) { rollbackError = failure; }
-        if (rollbackError !== undefined) throw new AggregateError([error, rollbackError], "Route commit and rollback failed.");
+        const rollbackErrors: unknown[] = [];
+        const rollback = (effect: () => void) => { try { effect(); } catch (failure) { rollbackErrors.push(failure); } };
+        if (installation && installed) rollback(() => installation!.restore());
+        rollback(() => head());
+        rollback(() => (outgoing as StagedHeadCleanup | undefined)?.resume());
+        rollback(() => this.flushConnectedStyles());
+        if (installation) rollback(() => installation!.retireCandidate());
+        if (rollbackErrors.length) throw new AggregateError([error, ...rollbackErrors], "Route commit and rollback failed.");
       } else if (!installed) {
         try { head(); } catch (cleanupError) { this.reportAfterCommitError(cleanupError); }
       }
@@ -262,6 +348,9 @@ export class RouteView {
     } finally {
       if (this.transaction === transaction) this.transaction = undefined;
       cancel();
+      this.accepting = false;
+      const deferred = this.deferredIntents.splice(0);
+      if (deferred.length) queueMicrotask(() => { for (const intent of deferred) intent(); });
     }
   }
 
@@ -414,6 +503,7 @@ export class RouteView {
         deferTitle: true,
         idSeed: `${this.options.id}:h${sequence}`,
         documentLanguage,
+        baseScope: this.options.id,
         ...(this.nonce === undefined ? {} : { nonce: this.nonce }),
       },
     );

@@ -15,6 +15,7 @@ export type SeoProps = {
   type?: string;
   locale?: string;
   twitterSite?: string;
+  twitterCreator?: string;
   themeColor?: string | { default?: string; light?: string; dark?: string };
   alternates?: readonly { hreflang: string; href: string }[];
 };
@@ -23,9 +24,9 @@ export type SeoProps = {
 export function Seo(props: SeoProps): DOM {
   validateSeoProps(props);
   const attributes: Record<string, string | boolean> = {};
-  for (const key of ["title", "description", "canonical", "image", "index", "precedence", "imageMetadata", "type", "locale", "twitterSite", "themeColor", "alternates"] as const) {
+  for (const key of ["title", "description", "canonical", "image", "index", "precedence", "imageMetadata", "type", "locale", "twitterSite", "twitterCreator", "themeColor", "alternates"] as const) {
     const value = props[key];
-    if (value !== undefined) attributes[`data-${key}`] = typeof value === "object" ? JSON.stringify(value) : value;
+    if (value !== undefined) attributes[`data-${key}`] = typeof value === "object" || key === "themeColor" ? JSON.stringify(value) : value;
   }
   return new DOM("yv-seo", attributes, []);
 }
@@ -111,6 +112,7 @@ export async function resolveHeadSeo(config: HeadConfig): Promise<HeadConfig> {
   if (values.type) managed.push(meta("og:type", values.type));
   if (values.locale) managed.push(meta("og:locale", values.locale));
   if (values.twitterSite) managed.push(meta("twitter:site", values.twitterSite));
+  if (values.twitterCreator) managed.push(meta("twitter:creator", values.twitterCreator));
   if (values.themeColor) {
     const slots = typeof values.themeColor === "string" ? { default: values.themeColor } : values.themeColor;
     if (slots.default) managed.push(new DOM("meta", { name: "theme-color", content: slots.default }, []));
@@ -188,7 +190,7 @@ async function collect(value: DOMContext, contributions: DOM[]): Promise<DOM[]> 
 function readMarker(marker: DOM): SeoProps {
   const attrs = marker.attr as Record<string, unknown>;
   if (attrs["data-index"] !== undefined && typeof attrs["data-index"] !== "boolean") throw new TypeError("Seo index must be a boolean.");
-  for (const key of ["title", "description", "canonical", "image", "precedence", "type", "locale", "twitterSite"] as const) {
+  for (const key of ["title", "description", "canonical", "image", "precedence", "type", "locale", "twitterSite", "twitterCreator"] as const) {
     const value = attrs[`data-${key}`];
     if (value !== undefined && typeof value !== "string") throw new TypeError(`Seo ${key} must be a string.`);
   }
@@ -208,7 +210,7 @@ function readMarker(marker: DOM): SeoProps {
       catch { throw new TypeError(`Seo ${field} must contain valid serialized data.`); }
     }
   }
-  for (const field of ["type", "locale", "twitterSite"] as const) if (typeof attrs[`data-${field}`] === "string") result[field] = attrs[`data-${field}`] as string;
+  for (const field of ["type", "locale", "twitterSite", "twitterCreator"] as const) if (typeof attrs[`data-${field}`] === "string") result[field] = attrs[`data-${field}`] as string;
   validateSeoProps(result);
   return result;
 }
@@ -235,6 +237,7 @@ function validateSeoProps(props: SeoProps) {
   if (props.type !== undefined && (typeof props.type !== "string" || !/^[^\s]+$/.test(props.type))) throw new TypeError("Seo type must be a nonempty token.");
   if (props.locale !== undefined && (typeof props.locale !== "string" || !/^[a-z]{2,3}_(?:[A-Z]{2}|[0-9]{3})$/.test(props.locale))) throw new TypeError("Seo locale must be a language and territory such as en_US.");
   if (props.twitterSite !== undefined && (typeof props.twitterSite !== "string" || !/^@[A-Za-z0-9_]+$/.test(props.twitterSite))) throw new TypeError("Seo twitterSite must be an @handle.");
+  if (props.twitterCreator !== undefined && (typeof props.twitterCreator !== "string" || !/^@[A-Za-z0-9_]+$/.test(props.twitterCreator))) throw new TypeError("Seo twitterCreator must be an @handle.");
   if (props.themeColor !== undefined) {
     const colors = typeof props.themeColor === "string" ? [props.themeColor] : props.themeColor && typeof props.themeColor === "object" ? Object.values(props.themeColor) : [];
     if (!colors.length || colors.some(color => color !== undefined && (typeof color !== "string" || !/^#(?:[\da-f]{3}|[\da-f]{4}|[\da-f]{6}|[\da-f]{8})$/i.test(color)))) throw new TypeError("Seo themeColor must use 3, 4, 6, or 8 digit hex colors.");
@@ -363,6 +366,7 @@ function isManagedElement(element: DOM, values: SeoProps) {
     if (key === "og:type") return values.type !== undefined;
     if (key === "og:locale") return values.locale !== undefined;
     if (key === "twitter:site") return values.twitterSite !== undefined;
+    if (key === "twitter:creator") return values.twitterCreator !== undefined;
     if (key === "theme-color") return themeColorSlot(values.themeColor, attrs.media) !== undefined;
   }
   if (element.tag.toLowerCase() === "link") {
@@ -384,6 +388,7 @@ function managedMetaKeyFor(value: unknown, seo: SeoProps, media?: unknown) {
   if (key === "og:type") return seo.type !== undefined;
   if (key === "og:locale") return seo.locale !== undefined;
   if (key === "twitter:site") return seo.twitterSite !== undefined;
+  if (key === "twitter:creator") return seo.twitterCreator !== undefined;
   if (key === "theme-color") return themeColorSlot(seo.themeColor, media) !== undefined;
   return false;
 }

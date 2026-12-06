@@ -1,6 +1,6 @@
 import { type Elements, clearScopedElement, getElementById, IDNotConnected, registerScopedElement, reserveScopedElement, resolveElementInRoot, unregisterScopedElement } from "@/core/util/element.core";
 import { registerRendererState, Stateful } from "@/core/state/stateful.core";
-import type { RendererStateBinding } from "@/core/state/renderer-binding.core";
+import type { RendererDeliveryGate, RendererStateBinding } from "@/core/state/renderer-binding.core";
 import type { CATT, RendererBindingPlan } from "./cat.dom";
 import type { ManagedRendererOwnerContext } from "./route-ownership.dom";
 import {
@@ -136,7 +136,8 @@ export class OZ {
     return [...groups].map(([target, plan]) => ({ target, plan }));
   }
   /** Acquires the captured plan against one exact root. Legacy RPS remains available. */
-  bindRendererGeneration(root: ParentNode & { readonly nodeType: number }, signal?: AbortSignal, autoResume = true, ownerContext?: ManagedRendererOwnerContext) {
+  bindRendererGeneration(root: ParentNode & { readonly nodeType: number }, signal?: AbortSignal, autoResume = true, ownerContext?: ManagedRendererOwnerContext, deliveryGate?: RendererDeliveryGate) {
+    const gate = deliveryGate ?? ownerContext?.gate;
     const nodes = root.nodeType === 1 ? [root as Node] : Array.from((root as DocumentFragment).childNodes);
     const handles: RendererStateBinding[] = [];
     const handlesBySource = new Map<object, RendererStateBinding[]>();
@@ -190,7 +191,7 @@ export class OZ {
         if (acquireDescriptor) release(acquireDescriptor());
         const element = resolve(plan.nodeKey);
         const handle = registerRendererState(plan.source, {
-          element, callback: plan.callback, phase: plan.phase, paused: true,
+          element, callback: plan.callback, phase: plan.phase, paused: true, ...(gate ? { gate } : {}),
         });
         handles.push(handle);
         const sourceHandles = handlesBySource.get(plan.source) ?? [];
@@ -246,6 +247,7 @@ export class OZ {
                 callback: function (_value, update) { return callback(...states.map((state: Stateful<unknown>) => state.value), update); },
                 phase: loaded ? "loaded" : "update",
                 paused: true,
+                ...(gate ? { gate } : {}),
               }));
             }
           }
@@ -257,13 +259,13 @@ export class OZ {
             const target: EventTarget = type.startsWith("doc") || type === "paste" ? document : window;
             const actualType = type.startsWith("win") || type.startsWith("doc") ? type.slice(3) : type;
             const listenerCallback = (event: Event) => {
-              if (!paused && !retired && !controller.signal.aborted) void callback.call(element, event);
+              if (!paused && !retired && !controller.signal.aborted && (!gate || gate.isOpen)) void callback.call(element, event);
             };
             target.addEventListener(actualType, listenerCallback);
             release(() => target.removeEventListener(actualType, listenerCallback));
           } else {
             const listenerCallback = (event: Event) => {
-              if (!paused && !retired && !controller.signal.aborted) void callback.call(element, event);
+              if (!paused && !retired && !controller.signal.aborted && (!gate || gate.isOpen)) void callback.call(element, event);
             };
             element.addEventListener(type, listenerCallback);
             release(() => element.removeEventListener(type, listenerCallback));

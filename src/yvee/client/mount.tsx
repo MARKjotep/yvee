@@ -4,7 +4,7 @@ import { DOM, dom } from "@/dom/render/node.dom";
 import { Wizard } from "@/dom/render/oz.dom";
 import type { ManagedRouteBodyOwner, RendererBindingGeneration } from "@/dom/render/route-ownership.dom";
 import type { IStateful } from "@/core/core.core";
-import type { Layout } from "../app/types";
+import type { Layout, LayoutContext } from "../app/types";
 import type { StagedHeadCleanup } from "../rendering/head/browser";
 import { captureConnectedStyle, restoreConnectedStyle, setConnectedStyle } from "../rendering/head/stylesheets";
 export type { Layout } from "../app/types";
@@ -15,6 +15,7 @@ interface MountOptions {
   className?: string | string[];
   root: IStateful<unknown[]>;
   layout?: Layout;
+  layoutContext: LayoutContext;
   hydrate?: boolean;
   nonce?: string;
   isCurrent?: () => boolean;
@@ -23,8 +24,9 @@ interface MountOptions {
   owner?: ManagedRouteBodyOwner;
 }
 
-export async function mountRoot({ element, id, className, root, layout, hydrate = true, nonce, isCurrent, signal, stagedHead, owner }: MountOptions): Promise<RendererBindingGeneration | undefined> {
-  const content = layout ? await layout(root) : root;
+export async function mountRoot({ element, id, className, root, layout, layoutContext, hydrate = true, nonce, isCurrent, signal, stagedHead, owner }: MountOptions): Promise<RendererBindingGeneration | undefined> {
+  const content = layout ? await layout(root, layoutContext) : root;
+  if (isCurrent && !isCurrent()) return;
   const tree = content instanceof DOM
     ? content
     : <main class={className}>{content}</main>;
@@ -77,17 +79,19 @@ export async function mountRoot({ element, id, className, root, layout, hydrate 
     rootHeadNodes.forEach(node => node.remove());
     return generation;
   } catch (error) {
-    generation?.retire();
-    stagedHead?.();
+    const errors: unknown[] = [error];
+    const cleanup = (action: () => void) => { try { action(); } catch (failure) { errors.push(failure); } };
+    cleanup(() => generation?.retire());
+    cleanup(() => stagedHead?.());
     if (!isCurrent || isCurrent()) {
-      while (element.firstChild) element.removeChild(element.firstChild);
-      previousChildren.forEach(node => element.appendChild(node));
+      for (const node of Array.from(element.childNodes)) cleanup(() => { element.removeChild(node); });
+      previousChildren.forEach(node => cleanup(() => { element.appendChild(node); }));
       for (const { node, parent, next } of rootHeadPositions) {
-        if (!node.isConnected) parent.insertBefore(node, next?.parentNode === parent ? next : null);
+        cleanup(() => { if (!node.isConnected) parent.insertBefore(node, next?.parentNode === parent ? next : null); });
       }
-      rootStyles.forEach(restoreConnectedStyle);
-      if (stagedHead && element.isConnected && typeof element.getBoundingClientRect === "function") element.getBoundingClientRect();
+      rootStyles.forEach(style => cleanup(() => restoreConnectedStyle(style)));
+      if (stagedHead && element.isConnected && typeof element.getBoundingClientRect === "function") cleanup(() => { element.getBoundingClientRect(); });
     }
-    throw error;
+    throw errors.length === 1 ? error : new AggregateError(errors, "Mount rollback failed.");
   }
 }

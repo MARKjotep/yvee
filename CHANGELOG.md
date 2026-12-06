@@ -2,10 +2,90 @@
 
 All notable changes to `yvee` are recorded here.
 
-See the [0.2.1 release notes](docs/release-notes-0.2.1.md). The
+See the [0.2.2 release notes](docs/release-notes-0.2.2.md) and the
+[0.2.1 release notes](docs/release-notes-0.2.1.md). The
 [0.2.0 release notes](docs/release-notes-0.2.0.md) and
 [release record](docs/release-process-0.2.0.md#020-release-record) remain
 available.
+
+## 0.2.2 — prepared 2026-12-06
+
+Work after the published `yvee@0.2.1`, addressing issues reported against that
+version.
+
+### Added
+
+- `Page.pageWillLeave(context)` lets the active page allow, stop, or redirect an
+  in-app full-route request before the destination's guards and loading run.
+  The context contains URL snapshots, route parameters, page data and an
+  `AbortSignal`; `PageLeaveContext` is exported from `yvee`, `yvee/browser` and
+  `yvee/server`. The hook covers intercepted links, `navigate`, `replace` and
+  direct URL-state requests, including bounded redirects and `returnTo`. It does
+  not run for Back/Forward, region or fragment changes, initial rendering or
+  direct document loads, which keep their existing traversal and guard paths.
+- `Seo({ twitterCreator })` emits `twitter:creator` with the same @handle
+  validation as `twitterSite`. Route values inherit or override the app default
+  independently without duplicating a managed tag.
+- Layouts receive a second `LayoutContext` argument with a `resources`
+  `DisposalScope`. The server owns one scope per request and disposes it after
+  rendering, including failed renders; the browser owns one scope per mount,
+  keeps it across soft route and region changes, and disposes it on unmount or a
+  failed or superseded mount. Late registrations on a disposed scope release
+  immediately. `app.resources` keeps its existing app lifetime.
+
+### Changed
+
+- WebSocket retry budgets now count consecutive reconnects and reset after a
+  successful open, so repeated recoveries no longer permanently exhaust the
+  policy. Retry policies accept a synchronous
+  `shouldRetry(closeEvent, retryNumber)` predicate; returning false or throwing
+  ends the load, and a thrown predicate is reported. Other retry options and
+  defaults are unchanged.
+- Reloading a WebSocket path after a terminal close returns a fresh controller.
+  Disposal still deletes only the controller it owns, so a replacement is not
+  removed by a stale close callback.
+- `Seo` accepts the string form of `themeColor` without an SSR failure. The
+  shorthand is serialized consistently for the managed marker, while the
+  default/light/dark slot object and named color validation are unchanged.
+- Shared head composition keeps one ordinary `rel="canonical"` link: the last
+  canonical (the active region view) wins over the region chrome canonical,
+  while stylesheet, alternate and unrelated links keep their order.
+- The HTML and SVG TSX attribute maps now cover the missing standard attributes,
+  including global `inert`, `popover`, `inputmode` and `nonce`, element-specific
+  `th` `abbr`, `fetchpriority`, `imagesrcset`, `focusable`, nested SVG
+  `viewBox`, and native hyphenated SVG presentation names such as `font-size`
+  and `fill-rule`. Existing camel-case SVG aliases remain accepted; attribute
+  names are still emitted verbatim, so native spellings are the portable form.
+- `EAttr` and its `DOMAttr` alias now accept a `Record<string, unknown>`
+  attribute bag, while intrinsic `data-*` and `aria-*` values keep their
+  narrower primitive type.
+- `buildReturnTo` now rejects malformed inputs with a `TypeError` instead of
+  producing a corrupted destination. `readReturnTo` round-trips legitimate
+  leading and later encoded slashes, while still rejecting escaped controls,
+  backslashes and network-path destinations.
+- Browser-storage guidance now shows failures propagating from direct and
+  staged writes and removals, and distinguishes optional preference writes from
+  persistence the application requires. The runtime behavior is unchanged.
+- Added an app-owned example for cross-tab session checks and guidance for
+  live WebSocket authorization and rolling-deploy chunk failures.
+- Full-route URL state is published at commit: `app.url` and the client URL
+  state keep the committed URL while a request is pending, and stay unchanged
+  when it is denied, fails or is canceled. Observe the URL state or wait for
+  the route to settle instead of reading it immediately after `navigate()`.
+- Full-route in-app history entries are written only after the candidate route
+  is prepared and accepted. Full-route `navigate()` no longer pushes
+  synchronously, and a full-route request queued during the boot window replays
+  through the same commit path. A failed or canceled history write leaves the
+  outgoing entry, address, body and head unchanged.
+
+### Fixed
+
+- Hydration no longer re-inserts an unchanged managed `<base>` element. A head
+  whose base href already matches the first base adopts that node (including
+  the server-rendered one), keeping it across route handoffs until the last
+  owner releases it. WebKit enforces CSP `base-uri` for dynamic base
+  insertions, so unchanged pages no longer log a spurious violation; a
+  differing href still reconciles normally.
 
 ## 0.2.1 — 2026-12-05
 

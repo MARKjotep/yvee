@@ -2,6 +2,8 @@ import type { IntrinsicAttr } from "./base.attr.dom";
 import type { DVal } from "./value-types.attr.dom";
 
 export interface aAttr<T = DVal> extends IntrinsicAttr<T> {
+  attributionsrc?: T | undefined;
+  type?: T | undefined;
   download?: T | undefined;
   href?: T | undefined;
   hreflang?: T | undefined;
@@ -27,6 +29,8 @@ export interface areaAttr<T = DVal> extends IntrinsicAttr<T> {
 }
 
 export interface audioAttr<T = DVal> extends IntrinsicAttr<T> {
+  controlslist?: T | undefined;
+  disableremoteplayback?: T | undefined;
   autoplay?: T | undefined;
   controls?: T | undefined;
   crossorigin?: T | undefined;
@@ -46,6 +50,10 @@ export interface blockquoteAttr<T = DVal> extends IntrinsicAttr<T> {
 }
 
 export interface buttonAttr<T = DVal> extends IntrinsicAttr<T> {
+  command?: T | undefined;
+  commandfor?: T | undefined;
+  popovertarget?: T | undefined;
+  popovertargetaction?: T | undefined;
   disabled?: T | undefined;
   form?: T | undefined;
   formaction?: T | undefined;
@@ -81,6 +89,7 @@ export interface delAttr<T = DVal> extends IntrinsicAttr<T> {
 }
 
 export interface detailsAttr<T = DVal> extends IntrinsicAttr<T> {
+  name?: T | undefined;
   open?: T | undefined;
 }
 
@@ -102,6 +111,7 @@ export interface fieldsetAttr<T = DVal> extends IntrinsicAttr<T> {
 }
 
 export interface formAttr<T = DVal> extends IntrinsicAttr<T> {
+  rel?: T | undefined;
   accept?: T | undefined;
   "accept-charset"?: T | undefined;
   action?: T | undefined;
@@ -114,6 +124,10 @@ export interface formAttr<T = DVal> extends IntrinsicAttr<T> {
 }
 
 export interface iframeAttr<T = DVal> extends IntrinsicAttr<T> {
+  allowfullscreen?: T | undefined;
+  allowpaymentrequest?: T | undefined;
+  browsingtopics?: T | undefined;
+  credentialless?: T | undefined;
   allow?: T | undefined;
   csp?: T | undefined;
   loading?: T | undefined;
@@ -127,6 +141,9 @@ export interface iframeAttr<T = DVal> extends IntrinsicAttr<T> {
 }
 
 export interface imgAttr<T = DVal> extends IntrinsicAttr<T> {
+  attributionsrc?: T | undefined;
+  elementtiming?: T | undefined;
+  fetchpriority?: T | undefined;
   alt?: T | undefined;
   crossorigin?: T | undefined;
   decoding?: T | undefined;
@@ -142,6 +159,8 @@ export interface imgAttr<T = DVal> extends IntrinsicAttr<T> {
 }
 
 export interface inputAttr<T = DVal> extends IntrinsicAttr<T> {
+  popovertarget?: T | undefined;
+  popovertargetaction?: T | undefined;
   accept?: T | undefined;
   alt?: T | undefined;
   autocomplete?: T | undefined;
@@ -191,6 +210,10 @@ export interface liAttr<T = DVal> extends IntrinsicAttr<T> {
 }
 
 export interface linkAttr<T = DVal> extends IntrinsicAttr<T> {
+  blocking?: T | undefined;
+  fetchpriority?: T | undefined;
+  imagesizes?: T | undefined;
+  imagesrcset?: T | undefined;
   as?: T | undefined;
   crossorigin?: T | undefined;
   href?: T | undefined;
@@ -212,6 +235,7 @@ export interface menuAttr<T = DVal> extends IntrinsicAttr<T> {
 }
 
 export interface metaAttr<T = DVal> extends IntrinsicAttr<T> {
+  media?: T | undefined;
   charset?: T | undefined;
   content?: T | undefined;
   "http-equiv"?: T | undefined;
@@ -279,6 +303,9 @@ export interface qAttr<T = DVal> extends IntrinsicAttr<T> {
 }
 
 export interface scriptAttr<T = DVal> extends IntrinsicAttr<T> {
+  blocking?: T | undefined;
+  fetchpriority?: T | undefined;
+  nomodule?: T | undefined;
   async?: T | undefined;
   crossorigin?: T | undefined;
   defer?: T | undefined;
@@ -299,6 +326,8 @@ export interface selectAttr<T = DVal> extends IntrinsicAttr<T> {
 }
 
 export interface sourceAttr<T = DVal> extends IntrinsicAttr<T> {
+  height?: T | undefined;
+  width?: T | undefined;
   media?: T | undefined;
   sizes?: T | undefined;
   src?: T | undefined;
@@ -336,6 +365,7 @@ export interface textareaAttr<T = DVal> extends IntrinsicAttr<T> {
 }
 
 export interface thAttr<T = DVal> extends IntrinsicAttr<T> {
+  abbr?: T | undefined;
   colspan?: T | undefined;
   headers?: T | undefined;
   rowspan?: T | undefined;
@@ -355,6 +385,8 @@ export interface trackAttr<T = DVal> extends IntrinsicAttr<T> {
 }
 
 export interface videoAttr<T = DVal> extends IntrinsicAttr<T> {
+  controlslist?: T | undefined;
+  disableremoteplayback?: T | undefined;
   autoplay?: T | undefined;
   controls?: T | undefined;
   crossorigin?: T | undefined;

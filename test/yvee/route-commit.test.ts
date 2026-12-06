@@ -1,6 +1,28 @@
 import { expect, it } from "bun:test";
 import type { StagedHeadCleanup } from "@/yvee/rendering/head/browser";
 import { onRouteFinalized, publishRouteFinalized } from "@/yvee/client/runtime/route-commit";
+import { prepareStateForRouteCommit, Stateful } from "@/core/state/stateful.core";
+import { YveeClient } from "@/yvee/client/runtime/client";
+
+it("prepares route state without publishing or notifying until the handoff", async () => {
+  let comparisons = 0;
+  const state = new Stateful("old", { equals: (a, b) => { comparisons++; return a === b; } });
+  let updates = 0;
+  state.addEventListener("updated", () => updates++);
+  const publish = prepareStateForRouteCommit(state, "new");
+  expect(comparisons).toBe(1);
+  expect(state.value).toBe("old");
+  const notify = publish();
+  expect(state.value).toBe("new");
+  expect(updates).toBe(0);
+  publish()();
+  notify();
+  notify();
+  await state.flush();
+  await Promise.resolve();
+  expect(updates).toBe(1);
+  expect(comparisons).toBe(1);
+});
 
 class CommitElement extends EventTarget {
   readonly nodeType = 1;
@@ -300,6 +322,7 @@ it("restores A before C preparation and ignores late B after C commits", async (
             preinstalled: [],
             restore() { visible = "A"; events.push(`restore-${label}`); },
             retireCandidate() { events.push(`retire-candidate-${label}`); },
+            prepareFinalize() { return () => { events.push(`finalize-${label}`); }; },
             finalize() { events.push(`finalize-${label}`); },
             retirePrevious() { events.push(`retire-previous-${label}`); },
           };
@@ -358,7 +381,7 @@ it("restores the previous pair and publishes no receipt after candidate bind fai
           visible = "B";
           return {
             ready: Promise.reject(new Error("candidate bind failed")), preinstalled: [],
-            restore() { visible = "A"; }, retireCandidate() {}, finalize() {}, retirePrevious() {},
+            restore() { visible = "A"; }, retireCandidate() {}, prepareFinalize() { return () => {}; }, finalize() {}, retirePrevious() {},
           };
         },
       };
@@ -408,7 +431,7 @@ it("keeps A after C fails even when superseded B settles late", async () => {
             ready: name === "B" ? bReady : cReady, preinstalled: [],
             restore() { visible = "A"; events.push(`restore-${name}`); },
             retireCandidate() { events.push(`retire-${name}`); },
-            finalize() {}, retirePrevious() {},
+            prepareFinalize() { return () => {}; }, finalize() {}, retirePrevious() {},
           };
         },
       };
@@ -454,7 +477,7 @@ it("keeps head-only and region commits in the managed slot without publishing ro
           events.push("install-empty-body");
           return {
             ready: Promise.resolve(), preinstalled: [], restore() {}, retireCandidate() {},
-            finalize() { events.push("finalize-empty-body"); }, retirePrevious() { events.push("retire-empty-previous"); },
+            prepareFinalize() { return () => { events.push("finalize-empty-body"); }; }, finalize() { events.push("finalize-empty-body"); }, retirePrevious() { events.push("retire-empty-previous"); },
           };
         },
       };
@@ -543,7 +566,7 @@ it("retires the previous managed body when post-commit reporting and head finali
         install() {
           return {
             ready: Promise.resolve(), preinstalled: [], restore() {}, retireCandidate() {},
-            finalize() { events.push("body-finalize"); },
+            prepareFinalize() { return () => { events.push("body-finalize"); }; }, finalize() { events.push("body-finalize"); },
             retirePrevious() { previousRetirements++; events.push("retire-previous"); },
           };
         },
@@ -579,4 +602,128 @@ it("retires the previous managed body when post-commit reporting and head finali
   expect(events).toEqual(["body-finalize", "publish", "publish-handoff", "head-finalize", "retire-previous"]);
   expect(reported).toEqual([finalizeError]);
   expect(consoleErrors).toEqual([["Yvee post-commit error handler failed", handlerError]]);
+});
+
+it("does not publish body state when managed finalization fails", async () => {
+  const previous = ["A"];
+  const root = State<unknown[]>(previous);
+  const effects: string[] = [];
+  let receipts = 0;
+  const owner = {
+    root: {} as Element,
+    bindInitial() { throw new Error("not used"); },
+    async prepare() { return {
+      targets: [], validate: () => true,
+      install() { return {
+        ready: Promise.resolve(), preinstalled: [],
+        restore() { effects.push("restore"); },
+        retireCandidate() { effects.push("retire candidate"); },
+        prepareFinalize() { throw new Error("adoption failed"); }, finalize() { throw new Error("adoption failed"); }, retirePrevious() {},
+      }; },
+    }; },
+    retire() {},
+  };
+  const view = new RouteView({ id: "managed-adoption-failure", root, isCurrent: () => true });
+  view.setMountRoot(owner.root);
+  view.setBodyOwner(owner as never);
+  const head = Object.assign(() => { effects.push("discard head"); }, {
+    ready: Promise.resolve(), cancel() {}, async activate() {}, install() {}, async bind() {},
+    finalize() {}, capturePrevious() {}, suspend() {}, resume() {},
+  }) as StagedHeadCleanup;
+  await expect(view.commit(["B"], head, 1, () => { receipts++; })).rejects.toThrow("adoption failed");
+  expect(root.value).toBe(previous);
+  expect(receipts).toBe(0);
+  expect(effects).toEqual(["restore", "discard head", "retire candidate"]);
+});
+
+it("prepares before history acceptance and defers re-entry until publication", async () => {
+  const root = State<unknown[]>(["A"]);
+  const url = State("/a");
+  const effects: string[] = [];
+  const owner = {
+    root: {} as Element,
+    bindInitial() { throw new Error("not used"); },
+    async prepare() { return { targets: [], validate: () => true, install() { return {
+      ready: Promise.resolve(), preinstalled: [], restore() { effects.push("restore"); },
+      retireCandidate() { effects.push("retire candidate"); },
+      prepareFinalize() { effects.push("prepare"); return () => { effects.push("seal"); }; },
+      finalize() { throw new Error("unexpected finalize"); }, retirePrevious() { effects.push("retire previous"); },
+    }; } }; },
+    retire() {},
+  };
+  const view = new RouteView({ id: "accept", root, isCurrent: () => true });
+  const runtime = new YveeClient({ id: "publication-client", base: "/", useHistory: false, root, url, onLoading() {}, onError() {}, onUnmount() {}, getHead: () => ({}), getLayout: () => undefined, load: async () => { throw new Error("unused"); } } as never);
+  const internal = runtime as unknown as { routeOwner: { currentURL: unknown; activePage: unknown; stopPage: (() => void) | undefined }; currentURL: unknown; activePage: unknown };
+  internal.routeOwner.currentURL = "/a";
+  internal.routeOwner.activePage = "A";
+  const client = internal.routeOwner;
+  view.setMountRoot(owner.root); view.setBodyOwner(owner as never);
+  const head = Object.assign(() => { effects.push("discard head"); }, {
+    ready: Promise.resolve(), cancel() {}, async activate() {}, install() {}, async bind() {},
+    finalize() {}, capturePrevious() {}, suspend() {}, resume() {},
+  }) as StagedHeadCleanup;
+  await view.commit(["B"], head, 1, undefined, () => true, () => {
+    effects.push("accept");
+    expect(view.deferIntent(() => { effects.push(`reentry:${root.value[0]}:${url.value}`); })).toBe(true);
+  }, { urlState: url as never, url: "/b" as never, page: "B", client: { target: client as never, next: { currentURL: "/b" as never, activePage: "B", stopPage: undefined } }, afterCommit: () => { expect(internal.activePage).toBe("B"); expect(internal.currentURL).toBe("/b"); effects.push("publish"); } });
+  await Promise.resolve();
+  expect(effects).toEqual(["prepare", "accept", "seal", "publish", "retire previous", "reentry:B:/b"]);
+  expect(url.value).toBe("/b");
+  expect(view.routeSnapshot).toEqual({ url: "/b", page: "B" });
+  await expect(view.commit(["C"], head, 2, () => { throw new Error("must not run"); }, () => true, () => {}, { urlState: url as never, url: "/c" as never })).rejects.toThrow("arbitrary publication callback");
+  expect(url.value).toBe("/b");
+});
+
+it("rejects history acceptance without a managed owner before installation", async () => {
+  const root = State<unknown[]>(["A"]);
+  const view = new RouteView({ id: "unmanaged-accept", root, isCurrent: () => true });
+  let installed = false;
+  const head = Object.assign(() => {}, {
+    ready: Promise.resolve(), cancel() {}, async activate() {}, install() { installed = true; }, async bind() {},
+    finalize() {}, capturePrevious() {}, suspend() {}, resume() {},
+  }) as StagedHeadCleanup;
+  await expect(view.commit(["B"], head, 1, undefined, () => true, () => {})).rejects.toThrow("requires a managed route");
+  expect(installed).toBe(false);
+  expect(root.value).toEqual(["A"]);
+});
+
+it("restores the old pair and drops the receipt when history acceptance fails", async () => {
+  const oldBody = ["A"];
+  const root = State<unknown[]>(oldBody);
+  const url = State("/a");
+  const effects: string[] = [];
+  const owner = {
+    root: {} as Element,
+    bindInitial() { throw new Error("not used"); },
+    async prepare() { return { targets: [], validate: () => true, install() { return {
+      ready: Promise.resolve(), preinstalled: [], restore() { effects.push("restore body"); },
+      retireCandidate() { effects.push("retire candidate"); },
+      prepareFinalize() { effects.push("prepare"); return () => { effects.push("seal"); }; },
+      finalize() {}, retirePrevious() { effects.push("retire previous"); },
+    }; } }; }, retire() {},
+  };
+  const view = new RouteView({ id: "reject-accept", root, isCurrent: () => true });
+  const client = { currentURL: "/a", activePage: "A", stopPage: undefined };
+  view.setMountRoot(owner.root); view.setBodyOwner(owner as never);
+  view.active = Object.assign(() => {}, { suspend() { effects.push("suspend old head"); }, resume() { effects.push("resume old head"); } }) as never;
+  const head = Object.assign(() => { effects.push("discard head"); }, {
+    ready: Promise.resolve(), cancel() {}, async activate() {}, install() {}, async bind() {},
+    finalize() {}, capturePrevious() {}, suspend() {}, resume() {},
+  }) as StagedHeadCleanup;
+  await expect(view.commit(["B"], head, 1, undefined, () => true, () => { throw new Error("write canceled"); }, { urlState: url as never, url: "/b" as never, client: { target: client as never, next: { currentURL: "/b" as never, activePage: "B", stopPage: undefined } }, afterCommit: () => { effects.push("receipt"); } })).rejects.toThrow("write canceled");
+  expect(root.value).toBe(oldBody);
+  expect(client).toEqual({ currentURL: "/a", activePage: "A", stopPage: undefined });
+  expect(effects).toEqual(["suspend old head", "prepare", "restore body", "discard head", "resume old head", "retire candidate"]);
+
+  effects.length = 0;
+  const badClient = { get currentURL(): never { throw new Error("client preparation failed"); }, activePage: "B", stopPage: undefined };
+  await expect(view.commit(["B"], head, 3, undefined, () => true, () => { effects.push("history write"); }, { urlState: url as never, url: "/b" as never, client: { target: client as never, next: badClient as never } })).rejects.toThrow("client preparation failed");
+  expect(client).toEqual({ currentURL: "/a", activePage: "A", stopPage: undefined });
+  expect(effects).not.toContain("history write");
+
+  effects.length = 0;
+  const failingURL = new Stateful("/a", { equals() { throw new Error("URL preparation failed"); } });
+  await expect(view.commit(["B"], head, 2, undefined, () => true, () => { effects.push("history write"); }, { urlState: failingURL as never, url: "/b" as never })).rejects.toThrow("URL preparation failed");
+  expect(root.value).toBe(oldBody);
+  expect(effects).toEqual(["suspend old head", "prepare", "restore body", "discard head", "resume old head", "retire candidate"]);
 });

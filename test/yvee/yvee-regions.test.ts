@@ -433,7 +433,11 @@ describe("in-page regions", () => {
 
       expect(h.transitions).toHaveLength(1);
       expect(h.transitions[0]!.search).toBe("?tab=analytics");
-      expect(h.url.value.search).toBe("?tab=analytics");
+      // T864 (2026-12-06): full-route navigations publish URL state only in the
+      // managed commit. This harness replaces `transition`, so the committed
+      // query stays visible while the request is pending; acceptance
+      // publication is covered by route-history-acceptance.test.ts.
+      expect(h.url.value.search).toBe("");
     } finally { h.restore(); }
   });
 });

@@ -93,11 +93,11 @@ jobs:
       - name: Pack release candidate without lifecycle scripts
         run: |
           set -euo pipefail
-          test "$(node -p "require('./package.json').version")" = "0.2.1"
+          test "$(node -p "require('./package.json').version")" = "0.2.2"
           mkdir -p candidate-artifacts
           npm pack --ignore-scripts --pack-destination candidate-artifacts
-          test -f candidate-artifacts/yvee-0.2.1.tgz
-          tar -tzf candidate-artifacts/yvee-0.2.1.tgz | sort > candidate-artifacts/file-list.txt
+          test -f candidate-artifacts/yvee-0.2.2.tgz
+          tar -tzf candidate-artifacts/yvee-0.2.2.tgz | sort > candidate-artifacts/file-list.txt
           {
             printf 'source_sha=%s\n' "$(git rev-parse HEAD)"
             printf 'package_version=%s\n' "$(node -p "require('./package.json').version")"
@@ -105,7 +105,7 @@ jobs:
             printf 'bun_version=%s\n' "$(bun --version)"
             printf 'npm_version=%s\n' "$(npm --version)"
             printf 'bun_lock_sha256=%s\n' "$(sha256sum bun.lock | cut -d' ' -f1)"
-            printf 'tarball_sha256=%s\n' "$(sha256sum candidate-artifacts/yvee-0.2.1.tgz | cut -d' ' -f1)"
+            printf 'tarball_sha256=%s\n' "$(sha256sum candidate-artifacts/yvee-0.2.2.tgz | cut -d' ' -f1)"
           } > candidate-artifacts/candidate-manifest.txt
           cat candidate-artifacts/candidate-manifest.txt
 
@@ -138,4 +138,4 @@ jobs:
       - name: Generate build provenance attestation
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
-          subject-path: candidate-artifacts/yvee-0.2.1.tgz
+          subject-path: candidate-artifacts/yvee-0.2.2.tgz

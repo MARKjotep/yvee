@@ -70,6 +70,15 @@ export interface RegionEnterContext {
   region: string;
 }
 
+/** Context for a full-route navigation initiated by the mounted app. */
+export interface PageLeaveContext<TData extends Record<string, unknown> = Record<string, unknown>> {
+  from: YveeURL;
+  to: YveeURL;
+  params: Readonly<Record<string, string>>;
+  data: TData;
+  signal: AbortSignal;
+}
+
 /** Imports one region view module; the runtime caches the promise per page and region. */
 export type RegionLoader = () => Promise<RegionModule>;
 
@@ -139,6 +148,8 @@ export class Page<TData extends Record<string, unknown> = Record<string, unknown
   fetch?(context: PageFetchContext<TData>): Partial<TData> | Promise<Partial<TData>>;
   head?(): HeadResult | Promise<HeadResult>;
   body?(): unknown | Promise<unknown>;
+  /** Decide whether an in-app full-route request may leave this page. */
+  pageWillLeave?(context: PageLeaveContext<TData>): GuardResult | Promise<GuardResult>;
 
   /**
    * Query parameter that selects the active region, for example `"tab"`.

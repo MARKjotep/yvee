@@ -5,8 +5,8 @@ and returns head and body content. The same route table is used by the browser
 app and by the server renderer.
 
 Related guides: [State](state.md) for page state, [Rendering](rendering.md) for
-head and SSR, and the [guard design notes](guard-design.md) for proposed
-departure/leave guards that are not part of the current API.
+head and SSR, and the [guard design notes](guard-design.md) for additional
+guard design context.
 
 ## Pages and routes
 
@@ -168,6 +168,24 @@ For example, call `app.history.navigate("/users/42", { source: "search" })`,
 `app.history.replace("/users/42?tab=activity")`, `app.history.back()` or
 `app.history.forward()`.
 
+### Guarding departure from a page
+
+An active page may implement `pageWillLeave(context)` to decide whether an
+in-app full-route request should proceed. Return nothing or `{ kind: "allow" }`
+to continue, `{ kind: "stop" }` to keep the page, or a guard redirect to
+request another destination. A thrown error also stops the request and reaches
+`app.onError`. The hook runs before the destination's guards and loading.
+`context.from` and `context.to` are URL snapshots, `params` is a copy of the
+current page's route parameters, `data` is the page's own data, and `signal`
+aborts when a newer request supersedes the decision. Redirected full routes run
+the hook again, with the usual bounded redirect limit and `returnTo` support.
+
+The hook covers intercepted links, `navigate`, `replace`, and direct URL-state
+requests. It does not run for region or fragment changes, initial rendering,
+direct document loads, or browser Back and Forward. Browser traversal follows
+the existing `popstate` flow and cancels a pending app request; use app-owned
+draft persistence if a draft must survive traversal or document unload.
+
 Refreshing or opening a deep link such as `/users/42` sends that URL to the
 host before Yvee runs. Configure the host to serve the app entry for the app's
 route URLs (a history fallback); setting `base` alone does not configure this
@@ -301,8 +319,13 @@ const returnTo = readReturnTo(window.location.href) ?? "/account";
 ```
 
 `readReturnTo()` accepts a redirect target string, a `URL`, or a parsed
-`YveeURL` and returns the decoded value or `undefined`. `buildReturnTo(url, to)`
-builds the same target by hand when a guard cannot return a redirect object.
+`YveeURL` and returns the query-decoded value or `undefined`. Percent escapes in
+the destination itself remain encoded, including encoded slashes. Pass the
+returned destination directly to navigation without decoding it again.
+`buildReturnTo(url, to)`
+builds the same target by hand when a guard cannot return a redirect object. Its
+first argument must be a parsed `YveeURL` (such as the guard context's `url`),
+with string `path`, `search`, and `hash` fields; malformed inputs throw a `TypeError`.
 Only navigate to paths you trust; a `returnTo` value comes from the URL.
 
 ### Built-in guards
@@ -415,6 +438,21 @@ reported through the same callback; the currently displayed page remains in
 place. Yvee does not automatically retry the import or reload the document.
 The configured error page owns any user initiated recovery action, such as
 offering a refresh.
+
+After a deployment removes an older lazy chunk, an open document can continue
+requesting that chunk and reach the failure page. A fresh document request can
+load the current entry and its chunks. An app may offer a link to the target
+URL supplied to `app.onError`, including its query and fragment, so the user
+can retry that destination in a fresh document. Configure the host to serve
+the current app entry for nested routes under the app base. A document
+navigation discards unsaved in-memory state, so preserve drafts before offering
+that action when needed.
+
+Dynamic import errors do not portably expose the failed asset's HTTP status.
+An arbitrary `TypeError` can also come from other failures, so apps should use
+deployment-specific evidence before treating an import rejection as a purged
+chunk or triggering an automatic reload. Bound any automatic retry across
+document loads to prevent a reload loop.
 
 This handling starts only after the Yvee client entry has loaded and started.
 If that entry itself cannot load, Yvee cannot render its fallback or call

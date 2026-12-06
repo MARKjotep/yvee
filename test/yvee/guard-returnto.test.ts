@@ -79,6 +79,23 @@ describe("guard returnTo", () => {
     expect(readReturnTo(buildReturnTo(toURL("/"), "/login"))).toBe("/");
   });
 
+  it("accepts structurally parsed URLs and rejects malformed JavaScript inputs", () => {
+    const structural = { path: "/account%20name", search: "?tab=1", hash: "#section", params: new URLSearchParams("tab=1") };
+    expect(buildReturnTo(structural, "/login?mode=signin#form"))
+      .toBe(`/login?mode=signin&returnTo=${encodeURIComponent("/account%20name?tab=1#section")}#form`);
+
+    const malformed: unknown[] = ["/account", null, undefined, {},
+      { path: "/account", search: "" },
+      { path: "/account", search: 1, hash: "" },
+      { path: null, search: "", hash: "" }];
+    for (const value of malformed) {
+      expect(() => buildReturnTo(value as Parameters<typeof buildReturnTo>[0], "/login"))
+        .toThrow(TypeError);
+      expect(() => buildReturnTo(value as Parameters<typeof buildReturnTo>[0], "/login"))
+        .toThrow(/buildReturnTo.*YveeURL/);
+    }
+  });
+
   it("appends to an existing query even when it ends with an ampersand", () => {
     expect(buildReturnTo(toURL("/account"), "/login?next=1&"))
       .toBe("/login?next=1&returnTo=%2Faccount");
@@ -99,11 +116,15 @@ describe("guard returnTo", () => {
   });
 
   it("returns only safe single-slash in-app paths and preserves query and hash", () => {
-    for (const target of ["/account", "/account?tab=billing#invoices", "/account?x=a+b#part-1"]) {
-      const encoded = encodeURIComponent(target);
-      expect(readReturnTo(`/login?returnTo=${encoded}`)).toBe(target);
-      expect(readReturnTo(new URL(`https://example.test/login?returnTo=${encoded}`))).toBe(target);
-      expect(readReturnTo(toURL(`/login?returnTo=${encoded}`))).toBe(target);
+    for (const target of ["/account", "/account?tab=billing#invoices", "/account?x=a+b#part-1", "/%2Fprivate?next=a%2Fb#part", "/account%2Fprivate?x=1#part"]) {
+      const redirect = buildReturnTo(toURL(target), "/login");
+      for (const input of [redirect, new URL(redirect, "https://example.test"), toURL(redirect)]) {
+        const destination = readReturnTo(input);
+        expect(destination).toBe(target);
+        const navigation = new URL(destination!, "https://example.test");
+        expect(navigation.origin).toBe("https://example.test");
+        expect(`${navigation.pathname}${navigation.search}${navigation.hash}`).toBe(target);
+      }
     }
   });
 
@@ -111,7 +132,7 @@ describe("guard returnTo", () => {
     const unsafe = [
       "https://example.test/path", "javascript:alert(1)", "//example.test/path", "///example.test/path",
       "\\\\example.test\\path", "/\\example.test", "/account\\admin", "/account\nadmin", "/account\u0000admin",
-      "/%2Fexample.test/path", "/%5Cexample.test/path", "/account%0Aadmin", "/account%ZZ", "/account%E0%A4%A",
+      "/%5Cexample.test/path", "/account%0Aadmin", "/account%ZZ", "/account%E0%A4%A",
     ];
     for (const target of unsafe) {
       const encoded = encodeURIComponent(target);

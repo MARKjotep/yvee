@@ -12,8 +12,8 @@ export interface JsonMessageOptions<T> {
 }
 export interface SocketLoadOptions {
   signal?: AbortSignal;
-  /** No retries by default. Attempts are a total budget per load, including after successful opens. */
-  retry?: { attempts: number; delay?: number; maxDelay?: number };
+  /** No retries by default. The retry budget resets when a connection opens. */
+  retry?: { attempts: number; delay?: number; maxDelay?: number; shouldRetry?: (event: CloseEvent, retryNumber: number) => boolean };
 }
 
 export class SocketController {
@@ -155,6 +155,7 @@ export class SocketHub {
       const release = scope.defer(() => connection.dispose());
       connection.defer(() => { if (socket.readyState < WebSocket.CLOSING) socket.close(); });
       connection.listen(socket, 'open', event => {
+        retries = 0;
         controller.opened();
         try { Promise.resolve(controller.open(event)).catch(report); } catch (error) { report(error); }
         controller.flush();
@@ -168,7 +169,13 @@ export class SocketHub {
         controller.closed();
         try { Promise.resolve(controller.close(event as CloseEvent)).catch(report); } catch (error) { report(error); }
         if (scope.disposed) return;
-        if (retries < attempts) scope.timeout(() => { try { connect(); } catch (error) { report(error); scope.dispose(); } }, Math.min(maxDelay, delay * 2 ** retries++));
+        let retry = retries < attempts;
+        if (retry && options.retry?.shouldRetry) {
+          try { retry = options.retry.shouldRetry(event as CloseEvent, retries + 1); }
+          catch (error) { report(error); retry = false; }
+        }
+        if (scope.disposed) return;
+        if (retry) scope.timeout(() => { try { connect(); } catch (error) { report(error); scope.dispose(); } }, Math.min(maxDelay, delay * 2 ** retries++));
         else scope.dispose();
       });
     };

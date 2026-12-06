@@ -103,6 +103,29 @@ describe("experimental Seo", () => {
     }
   });
 
+  it("inherits the app creator and lets a route override it", async () => {
+    class InheritedCreatorPage extends Page {
+      override body() { return "inherited"; }
+      override head() { return <Seo twitterSite="@route_site" />; }
+    }
+    class OverrideCreatorPage extends Page {
+      override body() { return "override"; }
+      override head() { return <Seo twitterCreator="@route_author" />; }
+    }
+    route("/creator-inherited")(InheritedCreatorPage);
+    route("/creator-override")(OverrideCreatorPage);
+    const app = new Yvee({ history: false });
+    app.head({ seo: Seo({ twitterCreator: "@app_author", twitterSite: "@app_site" }) });
+    app.register(InheritedCreatorPage, OverrideCreatorPage);
+    const inherited = await app.renderHTML("/creator-inherited");
+    const override = await app.renderHTML("/creator-override");
+    expect(inherited).toContain('name="twitter:creator" content="@app_author"');
+    expect(inherited).toContain('name="twitter:site" content="@route_site"');
+    expect(override).toContain('name="twitter:creator" content="@route_author"');
+    expect(override).toContain('name="twitter:site" content="@app_site"');
+    for (const html of [inherited, override]) expect(html.match(/name="twitter:creator"/g)).toHaveLength(1);
+  });
+
   it("validates canonical and image URLs and omits undefined fields", () => {
     expect(() => Seo({ canonical: "/relative" })).toThrow("absolute HTTP(S)");
     expect(() => Seo({ image: "https://user:pass@example.test/img.png" })).toThrow("without credentials");
@@ -122,6 +145,41 @@ describe("experimental Seo", () => {
     expect(html).not.toContain('property="og:image:width"');
     expect(html).toContain('media="(prefers-color-scheme: light)"');
     expect(html).toContain('hreflang="en-US" href="https://example.test/en"');
+  });
+
+  it("renders string theme colors and merges their default slot with inherited variants", async () => {
+    class StringColorPage extends Page {
+      override body() { return "color"; }
+      override head() { return <Seo themeColor="#123456" />; }
+    }
+    class InheritedColorPage extends Page {
+      override body() { return "inherited"; }
+    }
+    route("/string-color")(StringColorPage);
+    route("/inherited-color")(InheritedColorPage);
+    const app = new Yvee({ history: false });
+    app.head({ seo: Seo({ themeColor: { default: "#abcdef", light: "#fff", dark: "#000" } }) });
+    app.register(StringColorPage, InheritedColorPage);
+    const override = await app.server().withStatus({ url: "/string-color" });
+    const inherited = await app.server().withStatus({ url: "/inherited-color" });
+    for (const result of [override, inherited]) {
+      expect(result.status).toBe(200);
+      expect(result.html.match(/name="theme-color"/g)).toHaveLength(3);
+      expect(result.html).toContain('media="(prefers-color-scheme: light)" content="#fff"');
+      expect(result.html).toContain('media="(prefers-color-scheme: dark)" content="#000"');
+    }
+    expect(override.html).toContain('name="theme-color" content="#123456"');
+    expect(override.html).not.toContain('content="#abcdef"');
+    expect(inherited.html).toContain('name="theme-color" content="#abcdef"');
+
+    const configured = new Yvee({ history: false });
+    configured.head({ seo: Seo({ themeColor: "#123456" }) });
+    configured.register(InheritedColorPage);
+    const result = await configured.server().withStatus({ url: "/inherited-color" });
+    expect(result.status).toBe(200);
+    expect(result.html.match(/name="theme-color"/g)).toHaveLength(1);
+    expect(result.html).toContain('name="theme-color" content="#123456"');
+    expect(() => Seo({ themeColor: "invalid" })).toThrow("Seo themeColor");
   });
 
   it("mirrors a reactive ordinary title into OG metadata and lets managed mode own the visible title", async () => {
@@ -166,24 +224,28 @@ describe("experimental Seo", () => {
     await expect(resolveHeadSeo({ seo: { title: "not DOM" } as never })).rejects.toThrow("seo[0]");
     await expect(resolveHeadSeo({ seo: new DOM("div", {}, []) })).rejects.toThrow("seo[0]");
     await expect(resolveHeadSeo({ seo: new DOM("yv-seo", { "data-index": "false" }, []) })).rejects.toThrow("Seo index");
+    expect(() => Seo({ twitterCreator: "invalid" })).toThrow("Seo twitterCreator");
+    await expect(resolveHeadSeo({ seo: new DOM("yv-seo", { "data-twitterCreator": "bad handle" }, []) })).rejects.toThrow("Seo twitterCreator");
     await expect(resolveHeadSeo({ seo: new DOM("yv-seo", { "data-imageMetadata": "{bad" }, []) })).rejects.toThrow("Seo imageMetadata");
 
     const config = await resolveHeadSeo({
-      seo: Seo({ image: "https://example.test/card.png", imageMetadata: { width: 1200, alt: "Card" }, type: "article", locale: "en_US", twitterSite: "@yvee", themeColor: { light: "#fff" }, alternates: [{ hreflang: "en-US", href: "https://example.test/en" }] }),
+      seo: Seo({ image: "https://example.test/card.png", imageMetadata: { width: 1200, alt: "Card" }, type: "article", locale: "en_US", twitterSite: "@yvee", twitterCreator: "@author", themeColor: { light: "#fff" }, alternates: [{ hreflang: "en-US", href: "https://example.test/en" }] }),
       meta: [
         { property: "og:image", content: "stale" }, { name: "twitter:image", content: "stale" },
         { property: "og:image:width", content: "1" }, { property: "og:type", content: "website" },
         { property: "og:locale", content: "fr_FR" }, { name: "twitter:site", content: "@stale" },
         { name: "theme-color", media: "(prefers-color-scheme: light)", content: "#000" },
+        { name: "twitter:creator", content: "@stale" }, { name: "twitter:label1", content: "keep" },
         { name: "unrelated", content: "keep" },
       ],
       link: [{ rel: "alternate", hreflang: "EN-us", href: "https://stale.test" }, { rel: "alternate", hreflang: "fr", href: "https://example.test/fr" }],
       elements: [new DOM("meta", { property: "OG:IMAGE", content: "stale JSX" }, []), new DOM("link", { rel: "alternate", hreflang: "en-US", href: "https://stale.test/jsx" }, [])],
     });
     const visible = (config.elements ?? []).filter(item => item instanceof DOM);
-    expect((config.meta ?? []).map(item => item.name)).toEqual(["unrelated"]);
+    expect((config.meta ?? []).map(item => item.name)).toEqual(["twitter:label1", "unrelated"]);
     expect(config.link).toEqual([{ rel: "alternate", hreflang: "fr", href: "https://example.test/fr" }]);
     expect(visible.filter(item => item.tag === "meta" && (item.attr as Record<string, unknown>).property === "og:image")).toHaveLength(1);
+    expect(visible.filter(item => item.tag === "meta" && (item.attr as Record<string, unknown>).name === "twitter:creator").map(item => (item.attr as Record<string, unknown>).content)).toEqual(["@author"]);
     expect(visible.filter(item => item.tag === "link" && (item.attr as Record<string, unknown>).hreflang === "en-US")).toHaveLength(1);
   });
 

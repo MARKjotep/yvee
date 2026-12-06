@@ -173,12 +173,17 @@ describe("native attribute grammar", () => {
   it("emits style properties and SVG/foreignObject tags without changing names", async () => {
     const rendered = await renderDom(await dom("svg", { viewBox: "0 0 10 10" }, [
       await dom("foreignObject", {}, [await dom("input", { type: "text", value: "x" }, [])]),
+      await dom("tspan", { "font-size": "12px", "dominant-baseline": "middle" }, []),
+      await dom("path", { "fill-rule": "evenodd" }, []),
       await dom("path", { fillRule: "evenodd", style: { strokeWidth: 2, "--accent": "red" } }, []),
     ]));
 
     expect(rendered.ctx).toContain('<svg viewBox="0 0 10 10">');
     expect(rendered.ctx).toContain("<foreignObject>");
     expect(rendered.ctx).toContain('<input type="text" value="x">');
+    expect(rendered.ctx).toContain('font-size="12px"');
+    expect(rendered.ctx).toContain('dominant-baseline="middle"');
+    expect(rendered.ctx).toContain('fill-rule="evenodd"');
     expect(rendered.ctx).toContain('fillRule="evenodd"');
     expect(rendered.ctx).toContain('style="stroke-width:2;--accent:red;"');
   });

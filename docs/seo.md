@@ -26,3 +26,5 @@ export function ArticleHead() {
 Image metadata applies to the effective image. A route image replaces an app image and its dimensions, type, and alt text; provide route metadata when those details describe the replacement. When an image resolves, Yvee emits both Open Graph and Twitter image URLs.
 
 Canonical, image, and alternate URLs must be absolute credential-free HTTP(S) URLs. `index={false}` emits one `noindex` robots value. Theme colors accept a hex color or independent default, light, and dark slots. Alternate language keys use canonical language tags or `x-default`; route entries replace matching app entries.
+
+`twitterSite` and `twitterCreator` accept @handles. Route values override app defaults independently; an omitted route value inherits its app default. Resolve card images in the app and pass an absolute `image` URL; omit it after a missing or failed lookup to use the app default.

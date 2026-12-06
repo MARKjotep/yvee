@@ -1,17 +1,17 @@
 # Yvee 0.2.1 release record
 
-**Status: 🟡 published (owner-reported) · registry propagation and verification pending.**
+**Status: 🟢 published and registry artifact verified.**
 
-On 2026-12-05, the package owner reported publishing `yvee@0.2.1`. Registry
-visibility may lag, so this record follows the owner's report and does not claim
-a current `npm view`, install, or integrity check. The earlier 404/401 response
-below describes the first, superseded publication attempt only.
+On 2026-12-05, the package owner reported publishing `yvee@0.2.1`. On
+2026-12-06, registry metadata, the served tarball and a clean consumer install
+were verified. The earlier 404/401 response below describes the first,
+superseded publication attempt only.
 
 The published version is `0.2.1`; the owner directed retaining it because the
 first attempt did not publish or consume that version. The prepared replacement
 contains the integrated SEO, analytics, sitemap, document-language and
-region-memory work. The registry artifact has not yet been compared with the
-prepared local tarball.
+region-memory work. The served tarball is byte-identical to the prepared local
+tarball.
 
 The manual release procedure in
 [release-process-0.2.0.md](release-process-0.2.0.md) remains the active
@@ -24,8 +24,8 @@ local artifact, and the original rejected attempt as history.
 | --- | --- |
 | Package | `yvee@0.2.1` |
 | Publication status | Published per owner report, 2026-12-05 |
-| Registry visibility | Pending propagation; not checked after the report |
-| Registry integrity / clean install | Not yet verified |
+| Registry visibility | `0.2.1` verified on 2026-12-06 |
+| Registry integrity / clean install | SHA-512 verified against the downloaded tarball; clean install and three entrypoint imports passed |
 | Prepared artifact | SHA-256 `085f245bf9be329e9a331ff72e2b27fed362c7a2b79e5c23df770582e9cfc660` |
 
 ## Prepared package artifact
@@ -66,9 +66,8 @@ not publish it.
 The default sandbox browser run cannot bind fixture port 3851 (`EADDRINUSE`);
 the final Chromium checks passed with approved loopback access. The full
 multi-engine suite and production browser smoke were not rerun for the prepared
-artifact. Hosted candidate attestation was not run. The owner reports that the
-package was published; no post-publication registry or integrity check has
-been performed.
+artifact. Hosted candidate attestation was not run. The registry artifact was
+subsequently verified as recorded above.
 
 ## Original candidate (superseded)
 
@@ -185,10 +184,10 @@ are historical rather than current registry evidence.
 | Entry-point smoke | root 103 exports; `yvee/browser` and `yvee/server` load |
 | Feature probe on packed artifact | pass; `levelViews` present and the recorder stores `{ analytics: "analytics/retention" }` |
 
-### Post-publication verification still pending
+### Post-publication verification
 
-After registry propagation, verify `npm view yvee@0.2.1 version`, download the
-registry tarball and compare its integrity with the prepared artifact if that
-is the artifact that was published, then perform a clean install. Update this
-record with observed registry output and artifact integrity before marking the
-release technically verified.
+On 2026-12-06, registry metadata reported `0.2.1` with integrity
+`sha512-g3aGLXR54co9C2Vy7ejlPl7jrloxGa0j8R019IjwXzQqHVti+NyT4aLlERTQKyDa/1mKnYhe4OBq5qs8/Il3Rw==`.
+The downloaded 17-file tarball matched the prepared artifact byte-for-byte.
+A clean npm install and imports of the root, browser and server entrypoints
+passed. [Verification report](../.ai/archive/yvee-0.2.0-roadmap/reports/T850.md).

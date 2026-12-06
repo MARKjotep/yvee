@@ -53,6 +53,18 @@ type BootNavigation =
     }
   | { kind: "pop"; url: YveeURL; state: unknown };
 
+interface AppRequest {
+  controller: AbortController;
+  state?: Record<string, unknown>;
+  replace: boolean;
+  direct: boolean;
+  redirects: number;
+  startedAt: number;
+  target?: YveeURL;
+  address?: string;
+  entry?: unknown;
+}
+
 export class YveeClient {
   private readonly navigation: NavigationEvents;
   private readonly history: RouteHistory;
@@ -71,17 +83,25 @@ export class YveeClient {
   private revision = 0;
   private mountEpoch = 0;
   private mountController: AbortController | undefined;
+  private layoutResources: DisposalScope | undefined;
   private redirects = 0;
-  private stopPage: (() => void) | undefined;
+  private readonly routeOwner: { currentURL: YveeURL | undefined; activePage: Page | undefined; stopPage: (() => void) | undefined } = { currentURL: undefined, activePage: undefined, stopPage: undefined };
+  private get stopPage() { return this.routeOwner.stopPage; }
+  private set stopPage(value: (() => void) | undefined) { this.routeOwner.stopPage = value; }
   private readonly pendingPages = new Set<() => void>();
-  private currentURL: YveeURL | undefined;
-  private activePage: Page | undefined;
+  private get currentURL() { return this.routeOwner.currentURL; }
+  private set currentURL(value: YveeURL | undefined) { this.routeOwner.currentURL = value; }
+  private get activePage() { return this.routeOwner.activePage; }
+  private set activePage(value: Page | undefined) { this.routeOwner.activePage = value; }
   private regionEpoch = 0;
   private pendingNavigation:
     | { key: string; replace: boolean; scroll?: ScrollPosition }
     | undefined;
   private stopURL: (() => void) | undefined;
   private activeLoad: AbortController | undefined;
+  private appRequest: AppRequest | undefined;
+  private cancelingAppRequest = false;
+  private readonly cancellationIntents: Array<{ kind: "app" | "pop"; run(): void }> = [];
   /** Abort controller for the in-flight region guard run, if any. */
   private regionGuardRun: AbortController | undefined;
   private readonly pendingRegionScopes = new Set<DisposalScope>();
@@ -116,18 +136,22 @@ export class YveeClient {
   async mount(options: RuntimeMountOptions = {}) {
     this.unmount();
     const mountRevision = this.revision;
+    const layoutResources = new DisposalScope();
+    this.layoutResources = layoutResources;
     try {
-      return await this.mountAtRevision(options, mountRevision);
+      return await this.mountAtRevision(options, mountRevision, layoutResources);
     } catch (error) {
       if (mountRevision === this.revision) {
-        this.unmount();
-        this.options.onError?.(error, this.initialURL());
+        let failure = error;
+        try { this.unmount(); } catch (cleanup) { failure = new AggregateError([error, cleanup], "Mount cleanup failed."); }
+        try { this.options.onError?.(failure, this.initialURL()); } catch { /* preserve the mount failure */ }
+        throw failure;
       }
       throw error;
     }
   }
 
-  private async mountAtRevision(options: RuntimeMountOptions, mountRevision: number) {
+  private async mountAtRevision(options: RuntimeMountOptions, mountRevision: number, layoutResources: DisposalScope) {
     const startedAt = monotonicNow();
     this.analyticsSink = this.options.createAnalyticsSink?.();
     this.options.onMount?.();
@@ -197,10 +221,11 @@ export class YveeClient {
         return stop;
       }
       const layout = this.options.getLayout();
-      this.initialGeneration = await mountRoot({
+      const initialGeneration = await mountRoot({
         element: this.element,
         id: this.options.id,
         root: this.options.root,
+        layoutContext: { resources: layoutResources },
         isCurrent: () => this.mounted && mountRevision === this.revision,
         signal: mountController.signal,
         ...(this.nonce === undefined ? {} : { nonce: this.nonce }),
@@ -212,6 +237,7 @@ export class YveeClient {
       });
       this.view.releasePending(initialHead);
       if (!this.mounted || mountRevision !== this.revision) return stop;
+      this.initialGeneration = initialGeneration;
       this.accessibility.mount();
       this.stopPage = firstPage.dispose;
       this.activePage = firstPage.page;
@@ -240,6 +266,8 @@ export class YveeClient {
   }
 
   navigate(path: string | YveeURL, state?: Record<string, unknown>, replace = false) {
+    if (this.cancelingAppRequest) { this.cancellationIntents.push({ kind: "app", run: () => this.navigate(path, state, replace) }); return; }
+    if (this.view.deferIntent(() => this.navigate(path, state, replace))) return;
     const raw = typeof path === "string"
       ? toURL(path)
       : fromURLParts(path.path, path.search, path.hash);
@@ -250,6 +278,8 @@ export class YveeClient {
       this.queueBootNavigation(raw, state, replace);
       return;
     }
+
+    if (this.cancelAppRequest()) return;
 
     const target = this.rememberedTarget(raw);
 
@@ -277,20 +307,80 @@ export class YveeClient {
     // A region URL that resolves to the displayed region needs no work.
     if (region === "noop") { this.redirectReceipt = undefined; return; }
 
-    this.history.saveCurrentScroll();
-    const targetKey = urlKey(target);
-    const savedScroll = replace || target.hash
-      ? undefined
-      : this.history.getScroll(targetKey);
-    this.history.write(target, state, replace, savedScroll);
-    if (this.options.useHistory && location.protocol !== "file:") {
-      this.pendingNavigation = {
-        key: targetKey,
-        replace,
-        ...(savedScroll ? { scroll: savedScroll } : {}),
-      };
+    const request: AppRequest = { controller: new AbortController(), ...(state === undefined ? {} : { state }), replace, direct: false, redirects: 0, startedAt: monotonicNow(), ...(typeof location === "undefined" ? {} : { address: location.href, entry: history.state }) };
+    this.appRequest = request;
+    void this.requestAppRoute(target, request);
+  }
+
+  private cancelAppRequest(traversal = false) {
+    const request = this.appRequest;
+    if (!request) return false;
+    this.appRequest = undefined;
+    this.cancelingAppRequest = true;
+    let queued = false;
+    try {
+      this.revision++;
+      this.activeLoad?.abort();
+      this.activeLoad = undefined;
+      this.view.invalidate();
+      try { this.view.discardPending(); } catch { /* superseded cleanup must not publish an error */ }
+      try { this.discardPendingPages(); } catch { /* continue canceling the stale request */ }
+      request.controller.abort();
+      this.options.onLoading(false);
+    } finally {
+      this.cancelingAppRequest = false;
+      const intents = this.cancellationIntents.splice(0);
+      const pop = [...intents].reverse().find(intent => intent.kind === "pop");
+      const next = pop ?? (traversal ? undefined : intents[intents.length - 1]);
+      if (next) queueMicrotask(next.run);
+      queued = next !== undefined;
     }
-    this.options.url.value = target;
+    return queued;
+  }
+
+  private async requestAppRoute(target: YveeURL, request: AppRequest) {
+    const current = () => this.mounted && this.appRequest === request && !request.controller.signal.aborted;
+    if (!current()) return;
+    request.target = target;
+    const from = this.currentURL;
+    const page = this.activePage;
+    if (!from || urlKey(target) === urlKey(from)) { this.appRequest = undefined; return; }
+    try {
+      const result = await page?.pageWillLeave?.({
+        from: fromURLParts(from.path, from.search, from.hash),
+        to: fromURLParts(target.path, target.search, target.hash),
+        params: { ...page.params }, data: page.data, signal: request.controller.signal,
+      });
+      if (!current()) return;
+      if (result?.kind === "stop") { this.appRequest = undefined; return; }
+      if (result?.kind === "redirect") {
+        const redirect = result.returnTo === undefined || result.returnTo === false ? result.to : appendReturnTo(result.to, result.returnTo === true ? urlKey(target) : result.returnTo);
+        this.redirectAppRequest(redirect, result.replace ?? true, request);
+        return;
+      }
+      await this.transition(target, false, undefined, request);
+    } catch (error) {
+      if (!current()) return;
+      this.appRequest = undefined;
+      this.options.onError?.(error, target);
+    }
+  }
+
+  private redirectAppRequest(path: string, replace: boolean, request: AppRequest) {
+    const target = this.rememberedTarget(toURL(path));
+    if (this.currentURL && urlKey(target) === urlKey(this.currentURL)) { this.appRequest = undefined; return; }
+    if (++request.redirects > 10) {
+      this.appRequest = undefined;
+      this.options.onError?.(new Error("Yvee redirect limit exceeded."), request.target ?? target);
+      return;
+    }
+    request.replace = replace;
+    if (this.isHashNavigation(target) || this.regionNavigation(target)) {
+      this.appRequest = undefined;
+      this.navigate(target, undefined, replace);
+      return;
+    }
+    void this.requestAppRoute(target, request);
   }
 
   /**
@@ -342,10 +432,13 @@ export class YveeClient {
    * initial page has committed.
    */
   private handlePop(url: YveeURL, state: unknown) {
+    if (this.cancelingAppRequest) { this.cancellationIntents.push({ kind: "pop", run: () => this.handlePop(url, state) }); return; }
+    if (this.view.deferIntent(() => this.handlePop(url, state))) return;
     if (this.booting) {
       this.bootQueue = { kind: "pop", url, state };
       return;
     }
+    if (this.cancelAppRequest(true)) return;
     // Classify before clearing pending state: an in-flight transition owns
     // the URL and must still complete as a full navigation. A fragment-only
     // move wins over the region path because the search did not change.
@@ -1051,13 +1144,13 @@ export class YveeClient {
     }
   }
 
-  private async transition(url: YveeURL, fromHistory = false, restoredScroll?: ScrollPosition) {
-    if (urlKey(url) !== urlKey(this.options.url.value)) return;
+  private async transition(url: YveeURL, fromHistory = false, restoredScroll?: ScrollPosition, request?: AppRequest) {
+    if (!request && urlKey(url) !== urlKey(this.options.url.value)) return;
     const revision = this.revision + 1;
     const receipt = this.redirectReceipt ?? { source: fromHistory ? "history" as const : "navigation" as const, startedAt: monotonicNow() };
     this.redirectReceipt = undefined;
     try {
-      await this.runTransition(url, fromHistory, restoredScroll, receipt);
+      await this.runTransition(url, fromHistory, restoredScroll, receipt, request);
     } catch (error) {
       if (!this.mounted || revision !== this.revision) return;
       const errors = [error];
@@ -1065,7 +1158,13 @@ export class YveeClient {
       try { this.discardPendingPages(); } catch (cleanup) { errors.push(cleanup); }
       this.options.onLoading(false);
       this.options.onError?.(errors.length === 1 ? error : new AggregateError(errors, "Transition cleanup failed."), url);
-      if (this.currentURL) this.cancelNavigation(url, fromHistory);
+      if (request) {
+        if (this.appRequest === request) this.appRequest = undefined;
+        if (this.options.useHistory && location.protocol !== "file:" && request.address !== undefined && (location.href !== request.address || history.state !== request.entry)) {
+          this.handlePop(toURL(location.href), history.state);
+        }
+      }
+      else if (this.currentURL) this.cancelNavigation(url, fromHistory);
     }
   }
 
@@ -1074,13 +1173,14 @@ export class YveeClient {
     fromHistory = false,
     restoredScroll?: ScrollPosition,
     receipt: { source: "navigation" | "history"; startedAt: number } = { source: fromHistory ? "history" : "navigation", startedAt: monotonicNow() },
+    request?: AppRequest,
   ) {
     this.view.invalidate();
     const revision = ++this.revision;
     this.regionEpoch++;
     this.abortRegionGuards();
     this.abortPendingRegionScopes();
-    this.history.beginTransition();
+    if (!request) this.history.beginTransition();
     this.view.discardPending();
     this.discardPendingPages();
     this.activeLoad?.abort();
@@ -1096,7 +1196,8 @@ export class YveeClient {
       this.activeLoad = undefined;
       this.options.onLoading(false);
       this.options.onError?.(error, url);
-      if (this.currentURL) this.cancelNavigation(url, fromHistory);
+      if (request) { if (this.appRequest === request) this.appRequest = undefined; }
+      else if (this.currentURL) this.cancelNavigation(url, fromHistory);
       return;
     }
 
@@ -1108,11 +1209,13 @@ export class YveeClient {
 
     if (result.kind === "stop") {
       this.options.onLoading(false);
-      if (this.currentURL) this.cancelNavigation(url, fromHistory);
+      if (request) { if (this.appRequest === request) this.appRequest = undefined; }
+      else if (this.currentURL) this.cancelNavigation(url, fromHistory);
       return;
     }
     if (result.kind === "redirect") {
       this.options.onLoading(false);
+      if (request) { this.redirectAppRequest(result.to, result.replace ?? true, request); return; }
       this.redirectReceipt = receipt;
       this.followRedirect(result);
       return;
@@ -1121,8 +1224,13 @@ export class YveeClient {
     if (result.dispose) this.pendingPages.add(result.dispose);
     this.redirects = 0;
     if (result.failure !== undefined) this.options.onError?.(result.failure, result.url);
+    const appHead = this.options.getHead();
+    const routeHead = combineHead(appHead, result.head);
+    const routeBaseHead = combineHead(appHead, result.baseHead ?? result.head);
+    const page = result.page;
+    const regionId = page?.region.value;
     const nextHead = this.view.stage(
-      combineHead(this.options.getHead(), result.head),
+      routeHead,
       revision,
       this.effectiveDocumentLanguage(result.page),
     );
@@ -1132,27 +1240,59 @@ export class YveeClient {
       return;
     }
 
-    const navigationScroll = this.pendingNavigation?.key === urlKey(url)
-      ? this.pendingNavigation.scroll
-      : undefined;
+    const navigationScroll = request
+      ? (request.replace || result.url.hash ? undefined : this.history.getScroll(urlKey(result.url)))
+      : this.pendingNavigation?.key === urlKey(url) ? this.pendingNavigation.scroll : undefined;
     const previousPage = this.stopPage;
-    await this.view.commit(result.body, nextHead, revision, () => {
+    const publication = () => {
       this.clearPendingNavigation(url);
       this.stopPage = result.dispose;
-      this.activePage = result.page;
-      if (result.page) {
-        committedRegionIds.set(result.page, result.page.region.value);
-        rememberRegion(result.page, result.url, result.page.region.value);
-      }
+      this.activePage = page;
+      if (page && regionId !== undefined) committedRegionIds.set(page, regionId);
       if (result.dispose) this.pendingPages.delete(result.dispose);
-      this.view.base = combineHead(this.options.getHead(), result.baseHead ?? result.head);
+      this.view.base = routeBaseHead;
       this.view.regionHead = result.regionHead;
-      this.view.remember(result.body, combineHead(this.options.getHead(), result.head));
+      this.view.remember(result.body, routeHead);
       this.currentURL = result.url;
-      reconcileBodyError(result.status);
-      this.publishReceipt(result.url, result.route, receipt.source, receipt.startedAt);
       this.redirectReceipt = undefined;
-    }, () => this.mounted && revision === this.revision && urlKey(this.options.url.value) === urlKey(url));
+      return () => {
+        const effects = [
+          () => { if (page && regionId !== undefined) rememberRegion(page, result.url, regionId); },
+          () => reconcileBodyError(result.status),
+          () => this.publishReceipt(result.url, result.route, receipt.source, receipt.startedAt),
+        ];
+        for (const effect of effects) {
+          try { effect(); } catch (error) { try { this.options.onError?.(error, result.url); } catch { /* continue independent effects */ } }
+        }
+      };
+    };
+    const isCurrent = () => this.mounted && revision === this.revision && (request
+      ? this.appRequest === request && !request.controller.signal.aborted
+      : urlKey(this.options.url.value) === urlKey(url));
+    if (request) {
+      this.history.rememberCurrentScroll();
+      const accept = !request.direct && this.options.useHistory && location.protocol !== "file:"
+        ? this.history.prepareAcceptance(result.url, request.state, request.replace, navigationScroll)
+        : () => {};
+      await this.view.commit(result.body, nextHead, revision, undefined, isCurrent, accept, {
+        urlState: this.options.url,
+        url: result.url,
+        page,
+        client: { target: this.routeOwner, next: { currentURL: result.url, activePage: page, stopPage: result.dispose }, pendingPages: this.pendingPages, regionIds: committedRegionIds, ...(regionId === undefined ? {} : { regionId }) },
+        routeHead: { base: routeBaseHead, region: result.regionHead, combined: routeHead },
+        afterCommit: () => {
+          if (this.appRequest === request) this.appRequest = undefined;
+          this.redirectReceipt = undefined;
+          for (const effect of [
+            () => { if (page && regionId !== undefined) rememberRegion(page, result.url, regionId); },
+            () => reconcileBodyError(result.status),
+            () => this.publishReceipt(result.url, result.route, receipt.source, request.startedAt),
+          ]) { try { effect(); } catch (error) { try { this.options.onError?.(error, result.url); } catch { /* continue other postcommit effects */ } } }
+        },
+      });
+    } else {
+      await this.view.commit(result.body, nextHead, revision, publication, isCurrent);
+    }
     try { previousPage?.(); } catch (error) { try { this.options.onError?.(error, result.url); } catch { /* post-commit errors cannot undo the visible pair */ } }
     try { this.view.retireOutgoing(); } catch (error) { try { this.options.onError?.(error, result.url); } catch { /* keep later post-commit work running */ } }
     this.notifyFinalization(result.url, result.page, result.status, false);
@@ -1164,7 +1304,7 @@ export class YveeClient {
     }
     if (fromHistory) await this.scroll.restoreScroll(restoredScroll, revision, result.url);
     else {
-      this.history.replaceAddressIfNeeded(result.url);
+      if (!request?.direct) this.history.replaceAddressIfNeeded(result.url);
       if (navigationScroll && !result.url.hash) {
         await this.scroll.restoreScroll(navigationScroll, revision, result.url);
       } else {
@@ -1203,9 +1343,21 @@ export class YveeClient {
   }
 
   private async watchURL() {
-    this.stopURL = await StateHook(async (url) => {
+    this.stopURL = await StateHook(url => this.handleURLRequest(url), [this.options.url], { id: `${this.options.id}_url` });
+  }
+
+  private async handleURLRequest(url: YveeURL) {
+      if (this.cancelingAppRequest) {
+        const target = fromURLParts(url.path, url.search, url.hash);
+        this.cancellationIntents.push({ kind: "app", run: () => { void this.handleURLRequest(target); } });
+        return;
+      }
       if (!this.mounted || this.ignoreURLHook) return;
-      if (this.currentURL && urlKey(url) === urlKey(this.currentURL)) return;
+      if (this.currentURL && urlKey(url) === urlKey(this.currentURL)) {
+        if (this.appRequest?.target && urlKey(this.appRequest.target) !== urlKey(this.currentURL)) this.cancelAppRequest();
+        return;
+      }
+      if (this.cancelAppRequest()) return;
       this.view.invalidate();
       if (this.currentURL && this.isHashNavigation(url)) {
         this.navigateHash(url);
@@ -1217,8 +1369,11 @@ export class YveeClient {
         return;
       }
       if (region === "noop") return;
-      await this.transition(url);
-    }, [this.options.url], { id: `${this.options.id}_url` });
+      const target = fromURLParts(url.path, url.search, url.hash);
+      if (this.currentURL) assignStateForRouteCommit(this.options.url as never, this.currentURL as never);
+      const request: AppRequest = { controller: new AbortController(), replace: true, direct: true, redirects: 0, startedAt: monotonicNow(), address: location.href, entry: history.state };
+      this.appRequest = request;
+      await this.requestAppRoute(target, request);
   }
 
   private followRedirect(result: Extract<PageLoad, { kind: "redirect" }>) {
@@ -1305,6 +1460,9 @@ export class YveeClient {
   }
 
   private unmount() {
+    const errors: unknown[] = [];
+    const cleanup = (fn: () => void) => { try { fn(); } catch (error) { errors.push(error); } };
+    cleanup(() => this.cancelAppRequest());
     this.mountEpoch++;
     this.mounted = false;
     this.booting = false;
@@ -1314,10 +1472,9 @@ export class YveeClient {
     const stopPage = this.stopPage; this.stopPage = undefined;
     const activeLoad = this.activeLoad; this.activeLoad = undefined;
     const mountController = this.mountController; this.mountController = undefined;
+    const layoutResources = this.layoutResources; this.layoutResources = undefined;
     this.activePage = undefined;
     this.regionEpoch++;
-    const errors: unknown[] = [];
-    const cleanup = (fn: () => void) => { try { fn(); } catch (error) { errors.push(error); } };
     cleanup(() => activeLoad?.abort());
     cleanup(() => mountController?.abort());
     cleanup(() => this.abortRegionGuards());
@@ -1326,7 +1483,6 @@ export class YveeClient {
     cleanup(() => this.view.invalidate());
     cleanup(() => this.view.releaseActive());
     cleanup(() => this.view.discardPending());
-    cleanup(() => this.discardPendingPages());
     cleanup(() => this.navigation.stop());
     cleanup(() => this.bodyOwner?.retire());
     this.bodyOwner = undefined;
@@ -1334,7 +1490,9 @@ export class YveeClient {
     cleanup(() => { if (this.element?.id) Wizard.resetScope(this.element.id); });
     cleanup(() => this.releaseManagedRoot?.());
     this.releaseManagedRoot = undefined;
+    cleanup(() => this.discardPendingPages());
     cleanup(() => stopPage?.());
+    cleanup(() => layoutResources?.dispose());
     cleanup(() => this.accessibility.dispose());
     if (this.element?.dataset.app === this.options.id) delete this.element.dataset.app;
     cleanup(() => this.options.onUnmount());
@@ -1358,6 +1516,14 @@ function monotonicNow() {
   return typeof performance !== "undefined" && typeof performance.now === "function"
     ? performance.now()
     : Date.now();
+}
+
+function appendReturnTo(to: string, value: string) {
+  const hashIndex = to.indexOf("#");
+  const head = hashIndex < 0 ? to : to.slice(0, hashIndex);
+  const hash = hashIndex < 0 ? "" : to.slice(hashIndex);
+  const separator = head.includes("?") ? (head.endsWith("?") || head.endsWith("&") ? "" : "&") : "?";
+  return `${head}${separator}returnTo=${encodeURIComponent(value)}${hash}`;
 }
 
 /** Run one frame callback, falling back to a macrotask outside a browser. */

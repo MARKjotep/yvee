@@ -2,6 +2,7 @@ import { snapshotData } from "./request";
 import { validateAttribute, inlineContent } from "@/dom/render/trust.dom";
 import { Idm } from "@/dom/render/idm.dom";
 import { State } from "@/core/core.core";
+import { DisposalScope } from "@/core/disposal.core";
 import type { DOMContext } from "@/dom/render/contracts.dom";
 import { DOM, dom } from "@/dom/render/node.dom";
 import { renderDomWithBudget } from "@/dom/render/render.dom";
@@ -115,11 +116,13 @@ export function createServerRenderer<TData extends Record<string, unknown>>(
         }
       }
       if (loaded.dispose) cleanups.push(loaded.dispose);
+      const layoutResources = new DisposalScope();
+      cleanups.push(() => layoutResources.dispose());
       const head = {
         ...combineHead(context.defaults, loaded.head),
         lang: loaded.page?.lang ?? context.defaults.lang,
       };
-      const body = await renderBody(loaded.body, context.layout, options.class, id, nonce, budget, signal);
+      const body = await renderBody(loaded.body, context.layout, layoutResources, options.class, id, nonce, budget, signal);
       const status = loaded.status;
       const html = await renderDocument(
         body,
@@ -187,6 +190,7 @@ async function resolvePage<TData extends Record<string, unknown>>(
 async function renderBody(
   body: unknown[],
   layout: Layout | undefined,
+  resources: DisposalScope,
   className: string | string[] | undefined,
   id: string,
   nonce?: string,
@@ -194,7 +198,8 @@ async function renderBody(
   signal?: AbortSignal,
 ) {
   const root = State<unknown[]>(body);
-  const content: maybePromise<DOMContext> = layout ? await layout(root) : root;
+  const content: maybePromise<DOMContext> = layout ? await layout(root, { resources }) : root;
+  signal?.throwIfAborted();
   const tree = content instanceof DOM
     ? content
     : <main class={className}>{content}</main>;

@@ -52,6 +52,26 @@ export class RouteHistory {
     history[method]({ ...state, path: urlKey(url), scroll, yveeScrollEntry: this.newEntryKey() }, "", historyAddress(url));
   }
 
+  /** Prepare a single history write whose return confirms the entry and URL. */
+  prepareAcceptance(url: YveeURL, state?: Record<string, unknown>, replace = false, savedScroll?: ScrollPosition) {
+    if (!this.options.enabled || location.protocol === "file:") throw new Error("History acceptance requires browser history.");
+    const address = historyAddress(url);
+    const expectedURL = new URL(address, location.href).href;
+    const marker = this.newEntryKey();
+    const scroll = savedScroll ?? (replace ? getCurrentScroll() : { x: 0, y: 0 });
+    const entry = { ...state, path: urlKey(url), scroll, yveeScrollEntry: marker };
+    let used = false;
+    return () => {
+      if (used) throw new Error("History acceptance is single use.");
+      used = true;
+      history[replace ? "replaceState" : "pushState"](entry, "", address);
+      if (this.entryKey(history.state) !== marker || location.href !== expectedURL) {
+        throw new Error("History write was not accepted.");
+      }
+      this.displayedEntry = marker;
+    };
+  }
+
   private newEntryKey() {
     return `yv:${this.options.id}:${Date.now()}:${++this.nextEntryId}`;
   }
@@ -85,6 +105,15 @@ export class RouteHistory {
     const scroll = this.captureDisplayedScroll();
     if (!scroll || !this.options.enabled || location.protocol === "file:") return;
     history.replaceState({ ...history.state, path: urlKey(this.options.currentURL()!), scroll }, "");
+  }
+
+  /** Cache outgoing scroll without changing the current browser entry. */
+  rememberCurrentScroll() {
+    const url = this.options.currentURL();
+    if (!url || !this.displayedEntry) return;
+    const scroll = getCurrentScroll();
+    this.rememberScroll(this.displayedEntry, scroll);
+    this.rememberScroll(urlKey(url), scroll);
   }
 
   private rememberScroll(key: string, position: ScrollPosition) {

@@ -16,7 +16,7 @@ import type {
 } from "./rendering/server";
 import { SocketHub } from "./platform/websocket";
 
-export type { Layout } from "./app/types";
+export type { Layout, LayoutContext } from "./app/types";
 export type { YveeOptions, MountOptions } from "./app/types";
 export type { SiteAnalyticsEvent, SiteAnalyticsCallback } from "./analytics";
 

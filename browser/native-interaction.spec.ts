@@ -81,6 +81,12 @@ test("Yvee-rendered SVG keeps SVG and foreignObject namespace parsing", async ({
     nestedStrokeWidth: "3",
   });
   await expect(page.locator("#yvee-interaction-foreign-input")).toHaveValue("native");
+  const tspan = page.locator("#yvee-interaction-tspan");
+  await expect(tspan).toHaveAttribute("font-size", "12px");
+  await expect(tspan).toHaveCSS("font-size", "12px");
+  await page.evaluate(async () => await (window as Window & { yveeInteraction?: { updateSvgFontSize?: () => Promise<void> } }).yveeInteraction?.updateSvgFontSize?.());
+  await expect(tspan).toHaveAttribute("font-size", "24px");
+  await expect(tspan).toHaveCSS("font-size", "24px");
 });
 
 test("native form submission serializes successful controls and validation blocks invalid submit", async ({ page }) => {

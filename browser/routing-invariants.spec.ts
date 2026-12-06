@@ -197,7 +197,7 @@ test('a rejected stale route guard cannot replace or report over the newest rout
   }
 });
 
-test('a guard redirect to the displayed route restores URL and the correct history entry', async ({ page }) => {
+test('a guard redirect to the displayed route leaves history and the renderer intact', async ({ page }) => {
   await ready(page);
   await page.evaluate(() => (window as unknown as FixtureWindow).fixture.app.history.navigate('/c?tab=two#fixture-anchor'));
   await settled(page, 'c');
@@ -232,20 +232,11 @@ test('a guard redirect to the displayed route restores URL and the correct histo
   await expect(page.locator('h1')).toHaveText('c');
   expect(await page.evaluate(() => (window as unknown as FixtureWindow).fixture.analyticsEvents.length)).toBe(views);
 
-  // The rejected push was replaced by C, so both the previous C and A remain
-  // reachable and the rejected URL is absent from the forward history.
-  const priorDisplayedEntry = await moveHistory(page, 'back');
-  expect(priorDisplayedEntry.address).toBe('/c?tab=two#fixture-anchor');
-  expect(priorDisplayedEntry.path).toBe('/c?tab=two#fixture-anchor');
-  await expect(page).toHaveURL(/\/c\?tab=two#fixture-anchor$/);
-  await expect(page.locator('h1')).toHaveText('c');
+  // The rejected attempt never acquired an entry. Back goes straight to A.
   const priorRouteEntry = await moveHistory(page, 'back');
   expect(priorRouteEntry.address).toBe('/a');
   await expect(page).toHaveURL(/\/a$/);
   await expect(page.locator('h1')).toHaveText('a');
-  expect((await moveHistory(page, 'forward')).address).toBe('/c?tab=two#fixture-anchor');
-  await expect(page).toHaveURL(/\/c\?tab=two#fixture-anchor$/);
-  await expect(page.locator('h1')).toHaveText('c');
   expect((await moveHistory(page, 'forward')).address).toBe('/c?tab=two#fixture-anchor');
   await expect(page).toHaveURL(/\/c\?tab=two#fixture-anchor$/);
   await expect(page.locator('h1')).toHaveText('c');
@@ -339,12 +330,14 @@ test('a guard redirect during back navigation replaces the rejected history slot
   await expect(page.locator('h1').first()).toHaveText('c');
 });
 
-test('Back cancels a pending guard when it returns to the displayed route', async ({ page }) => {
+test('Back cancels a pending guard and restores the previous committed route', async ({ page }) => {
   await ready(page);
   const initial = await page.evaluate(() => ({
-    entry: (history.state as { yveeScrollEntry?: string } | null)?.yveeScrollEntry,
-    views: (window as unknown as FixtureWindow).fixture.analyticsEvents.length,
+    path: (history.state as { path?: string } | null)?.path ?? null,
+    entry: (history.state as { yveeScrollEntry?: string } | null)?.yveeScrollEntry ?? null,
   }));
+  await page.evaluate(() => (window as unknown as FixtureWindow).fixture.app.history.navigate('/c'));
+  await settled(page, 'c');
   await page.evaluate(() => {
     const fixtureWindow = window as unknown as FixtureWindow;
     let release!: () => void;
@@ -362,11 +355,12 @@ test('Back cancels a pending guard when it returns to the displayed route', asyn
   const guardStarted = waitForFixtureEvent(page, 'pending-guard-started');
   await page.evaluate(() => (window as unknown as FixtureWindow).fixture.app.history.navigate('/b?pending=guard'));
   await guardStarted;
+  await expect(page).toHaveURL(/\/c$/);
   expect(await page.evaluate(() => (window as unknown as FixtureWindow).__pendingGuardAborted?.())).toBe(false);
 
   const backAddress = await moveHistory(page, 'back');
   expect(backAddress.address).toBe('/a');
-  expect(backAddress.path).toBe('/a');
+  expect(backAddress.path).toBe(initial.path);
   expect(backAddress.entry).toBe(initial.entry);
   await expect.poll(() => page.evaluate(() => {
     const fixtureWindow = window as unknown as FixtureWindow;
@@ -374,6 +368,8 @@ test('Back cancels a pending guard when it returns to the displayed route', asyn
     return `${url.path}${url.search}${url.hash}:${fixtureWindow.fixture.app.loading.value}`;
   })).toBe('/a:false');
   expect(await page.evaluate(() => (window as unknown as FixtureWindow).__pendingGuardAborted?.())).toBe(true);
+  await settled(page, 'a');
+  const viewsAfterBack = await page.evaluate(() => (window as unknown as FixtureWindow).fixture.analyticsEvents.length);
 
   const guardCompleted = waitForFixtureEvent(page, 'pending-guard-completed');
   await page.evaluate(() => (window as unknown as FixtureWindow).__releasePendingGuard?.());
@@ -383,7 +379,7 @@ test('Back cancels a pending guard when it returns to the displayed route', asyn
   await expect(page.locator('h1').first()).toHaveText('a');
   await expect(page).toHaveTitle('Route a');
   await expect.poll(() => page.evaluate(() => (window as unknown as FixtureWindow).fixture.app.loading.value)).toBe(false);
-  expect(await page.evaluate(() => (window as unknown as FixtureWindow).fixture.analyticsEvents.length)).toBe(initial.views);
+  expect(await page.evaluate(() => (window as unknown as FixtureWindow).fixture.analyticsEvents.length)).toBe(viewsAfterBack);
 });
 
 test('Forward to the displayed entry cancels a history route waiting for its stylesheet', async ({ page }) => {
@@ -458,11 +454,12 @@ test('Forward to the displayed entry cancels a history route waiting for its sty
   expect(await page.evaluate(() => (window as unknown as FixtureWindow).fixture.analyticsEvents.length)).toBe(pageViews);
 });
 
-test('an explicit push redirect scrubs the rejected URL before adding its history entry', async ({ page }) => {
+test('an explicit push redirect adds only the accepted destination to history', async ({ page }) => {
   await ready(page);
   const initial = await page.evaluate(() => ({
     length: history.length,
-    entry: (history.state as { yveeScrollEntry?: string } | null)?.yveeScrollEntry,
+    path: (history.state as { path?: string } | null)?.path ?? null,
+    entry: (history.state as { yveeScrollEntry?: string } | null)?.yveeScrollEntry ?? null,
   }));
   const redirectCompleted = waitForFixtureEvent(page, 'push-redirect-completed');
   await page.evaluate(() => {
@@ -470,23 +467,21 @@ test('an explicit push redirect scrubs the rejected URL before adding its histor
     app.use(({ url }) => {
       if (url.path !== '/push-redirect') return;
       window.setTimeout(() => window.dispatchEvent(new Event('push-redirect-completed')), 0);
-      return { kind: 'redirect', to: '/a', replace: false };
+      return { kind: 'redirect', to: '/c', replace: false };
     });
     app.history.navigate('/push-redirect');
   });
   await redirectCompleted;
-  await expect(page).toHaveURL(/\/a$/);
-  expect(await page.evaluate(() => history.length)).toBe(initial.length + 2);
-  expect(await page.evaluate(() => (history.state as { path?: string } | null)?.path)).toBe('/a');
+  await settled(page, 'c');
+  await expect(page).toHaveURL(/\/c$/);
+  expect(await page.evaluate(() => history.length)).toBe(initial.length + 1);
+  expect(await page.evaluate(() => (history.state as { path?: string } | null)?.path)).toBe('/c');
 
-  const pushedEntry = await moveHistory(page, 'back');
-  expect(pushedEntry.address).toBe('/a');
-  expect(pushedEntry.path).toBe('/a');
-  expect(pushedEntry.entry).not.toBe(initial.entry);
-  const scrubbedAttempt = await moveHistory(page, 'back');
-  expect(scrubbedAttempt.address).toBe('/a');
-  expect(scrubbedAttempt.path).toBe('/a');
-  expect(scrubbedAttempt.entry).toBe(initial.entry);
+  const previousEntry = await moveHistory(page, 'back');
+  expect(previousEntry.address).toBe('/a');
+  expect(previousEntry.path).toBe(initial.path);
+  expect(previousEntry.entry).toBe(initial.entry);
+  expect((await moveHistory(page, 'forward')).address).toBe('/c');
 });
 
 test('redirects to the displayed route do not consume the budget for a later redirect chain', async ({ page }) => {

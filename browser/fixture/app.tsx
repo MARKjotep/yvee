@@ -1,4 +1,4 @@
-import { Yvee, Page, State, Ref } from '../../src';
+import { Yvee, Page, State, Ref, regionTree, regionLevel } from '../../src';
 import { DOM, dom, frag } from '../../src/dom/render/node.dom';
 import { JsxProbe, KeyedList } from './jsx-runtime';
 
@@ -10,6 +10,7 @@ export const refBranch = State<unknown>(<button id="ref-target" ref={refTarget}>
 export const hostile = '<img src=x onerror="globalThis.injected=true"></script>';
 export const reactiveText = State('initial');
 export const stateErrors: string[] = [];
+export const leaveControl: { decision: 'allow' | 'stop' | 'throw' | 'redirect' | 'loop' | 'reentrant' | 'pending'; calls: string[]; release?: (value: 'allow' | 'stop') => void; signals: AbortSignal[]; onAbortNavigate?: string } = { decision: 'allow', calls: [], signals: [] };
 export { keyedControl, keyedItems, keyedMetrics, keyedView, keyedSweep, tableItems, repairItems, leftItems, rightItems, leftNestedItems, rightNestedItems, setKeyedItems, setKeyedMode } from './keyed';
 import { keyedView, keyedSweep, keyedTableTree, keyedParserRepairTree, keyedNestedAndSiblingsTree, setKeyedMode } from './keyed';
 declare global {
@@ -49,6 +50,22 @@ function makeLargeItems(count: number, changedIndex = -1) {
 export function createApp(id: string | undefined = undefined, history = true, client = '/client.js', base = '/') {
   const inBase = (path: string) => base === '/' ? path : `${base}${path}`;
   class FixturePage extends Page {
+    override async pageWillLeave(context: import('../../src').PageLeaveContext) {
+      if (this.params.name !== 'leave-a') return;
+      leaveControl.calls.push(context.to.path);
+      leaveControl.signals.push(context.signal);
+      context.signal.addEventListener('abort', () => { if (leaveControl.onAbortNavigate) { const path = leaveControl.onAbortNavigate; delete leaveControl.onAbortNavigate; leaveControl.decision = 'allow'; app.history.navigate(path); } }, { once: true });
+      if (leaveControl.decision === 'throw') throw new Error('leave rejected');
+      if (leaveControl.decision === 'loop') return { kind: 'redirect' as const, to: '/leave-b' };
+      if (leaveControl.decision === 'reentrant') { leaveControl.decision = 'allow'; app.history.navigate('/leave-c'); return { kind: 'stop' as const }; }
+      if (leaveControl.decision === 'redirect' && context.to.path !== '/leave-c') return { kind: 'redirect' as const, to: '/leave-c' };
+      if (leaveControl.decision === 'redirect') return;
+      if (leaveControl.decision === 'pending') {
+        const decision = await new Promise<'allow' | 'stop'>(resolve => { leaveControl.release = resolve; });
+        return { kind: decision };
+      }
+      return { kind: leaveControl.decision };
+    }
     override async fetch() {
       if (typeof window !== 'undefined') {
         metrics.pages++;
@@ -100,6 +117,7 @@ export function createApp(id: string | undefined = undefined, history = true, cl
     }
     override body(): unknown {
       const name = this.params.name ?? this.params.slug ?? 'a';
+      if (name === 'leave-a') return <section><h1>leave-a</h1><input id="draft" value="" /><a href="/leave-b">Leave</a></section>;
       if (name === 'chunk-recovery' && typeof window !== 'undefined') {
         const routeEntryURL = new URL('/generated/route-a.js', window.location.href).href;
         return import(routeEntryURL).then(async routeModule => {
@@ -255,9 +273,33 @@ export function createApp(id: string | undefined = undefined, history = true, cl
       };
     }
   }
+  class CanonicalFixturePage extends Page {
+    override regionParam = 'tab';
+    override regions = regionTree({
+      analytics: regionLevel({
+        chrome: async () => ({ default: ({ outlet }) => outlet, head: { link: [
+          { rel: 'stylesheet', href: '/style/chrome.css' },
+          { rel: 'canonical', href: '/chrome' },
+          { rel: 'alternate', href: '/alternate' },
+        ] } }),
+        views: {
+          overview: async () => ({ default: () => <p>canonical-overview</p>, head: { link: [{ rel: 'canonical', href: '/overview' }] } }),
+          details: async () => ({ default: () => <p>canonical-details</p>, head: { link: [{ rel: 'canonical', href: '/details' }] } }),
+          inherited: async () => ({ default: () => <p>canonical-inherited</p> }),
+          broken: async () => ({ default: () => <p>canonical-broken</p>, head: { link: [{ rel: 'canonical', href: '/broken' }], meta: [{ onload: 'bad' }] } }),
+        },
+      }),
+    });
+    override body() { return <section><h1>canonical-region</h1>{this.regionContent}</section>; }
+  }
   const app = new Yvee(id === undefined ? { history, client, base } : { id, history, client, base });
+  app.use(({ url }) => {
+    if (url.path === '/leave-stop') return { kind: 'stop' };
+    if (url.path === '/leave-throw') throw new Error('destination guard failed');
+  });
   app.head({ lang: "en" });
   app.route('/lang-es')(SpanishFixturePage);
+  app.route('/canonical-region')(CanonicalFixturePage);
   app.route('/articles/:slug')(FixturePage);
   app.route('/:name')(FixturePage);
   app.route('/')(FixturePage);

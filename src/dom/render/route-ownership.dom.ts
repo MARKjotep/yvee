@@ -1,5 +1,5 @@
 import type { Elements } from "@/core/util/element.core";
-import type { RendererStateBinding } from "@/core/state/renderer-binding.core";
+import type { RendererDeliveryGate, RendererStateBinding } from "@/core/state/renderer-binding.core";
 import type { OZ } from "./oz.dom";
 
 /** Identifies the plan entry that writes a target's children. `nodeKey` locates it at bind time. */
@@ -30,6 +30,7 @@ export interface RendererBindingGeneration {
 
 /** Private mount hook for dynamic exact-node branches such as keyed rows. */
 export interface ManagedRendererOwnerContext {
+  readonly gate?: RendererDeliveryGate;
   registerBranch(target: Element, generation: RendererBindingGeneration): void;
   retireGeneration(target: Element, generation: RendererBindingGeneration): void;
   retireBranch(target: Element): void;
@@ -41,6 +42,8 @@ export interface RouteBodyInstallation {
   readonly preinstalled: readonly RendererStateBinding[];
   restore(): void;
   retireCandidate(): void;
+  /** Prepare reversible ownership transfer; the returned operation seals it. */
+  prepareFinalize(): () => void;
   finalize(): void;
   retirePrevious(): void;
 }
@@ -58,7 +61,7 @@ export interface ManagedRouteBodyOwner {
   /** Acquire the existing mount tree, including adopted SSR nodes, with delivery paused. */
   bindInitial(plan: OZ, signal: AbortSignal): RendererBindingGeneration;
   /** Prepare the affected branches within this mount and capture their current ownership. */
-  prepare(state: object, value: unknown, signal: AbortSignal): Promise<RouteBodyPreparation>;
+  prepare(state: object, value: unknown, signal: AbortSignal, gate?: RendererDeliveryGate): Promise<RouteBodyPreparation>;
   /** Revoke and drain the exact live bindings for this mount, once. */
   retire(): void;
 }

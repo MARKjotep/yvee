@@ -11,6 +11,23 @@ import type { DOMEvents } from "./events.dom";
 export interface DOMComponentAttr<T = DVal> {
   [key: `data-${string}`]: T;
   [key: `aria-${string}`]: T;
+  anchor?: T | undefined;
+  autocorrect?: T | undefined;
+  autofocus?: T | undefined;
+  enterkeyhint?: T | undefined;
+  exportparts?: T | undefined;
+  inert?: T | undefined;
+  inputmode?: T | undefined;
+  is?: T | undefined;
+  itemid?: T | undefined;
+  itemref?: T | undefined;
+  itemscope?: T | undefined;
+  itemtype?: T | undefined;
+  nonce?: T | undefined;
+  part?: T | undefined;
+  popover?: T | undefined;
+  virtualkeyboardpolicy?: T | undefined;
+  writingsuggestions?: T | undefined;
   accesskey?: T | undefined;
   autocapitalize?: T | undefined;
   class?: T | T[] | undefined;
@@ -45,5 +62,7 @@ export interface IntrinsicAttr<T = DVal> extends DOMComponentAttr<T> {}
 
 /** Open attributes for generic renderer APIs and custom elements. */
 export interface EAttr<T = DVal> extends DOMComponentAttr<T> {
+  [key: `data-${string}`]: any;
+  [key: `aria-${string}`]: any;
   [key: string]: any;
 }

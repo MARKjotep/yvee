@@ -76,6 +76,19 @@ declare function unregisterScopedElement(key: string): void;
 declare const getElementById: (key: string) => Elements | undefined;
 declare function IDNotConnected(): string[];
 
+/** Delivery boundary shared by the registrations of one route attempt. */
+declare class RendererDeliveryGate {
+    private status;
+    private readonly pending;
+    get isOpen(): boolean;
+    get isDiscarded(): boolean;
+    defer(schedule: () => void): void;
+    /** Publication must be a flag write only. */
+    open(): void;
+    discard(): void;
+    /** Called after publication, outside the protected transaction. */
+    drain(): void;
+}
 /** A subscription instance identified by the handle itself. */
 interface RendererStateBinding {
     pause(): void;
@@ -88,6 +101,7 @@ interface RendererStateBindingOptions<T> {
     readonly callback: (this: Elements, value: T, update: StateUpdate) => unknown;
     readonly phase: "update" | "loaded";
     readonly paused?: boolean;
+    readonly gate?: RendererDeliveryGate;
 }
 
 interface StateOptions<T> extends AddEventListenerOptions {
@@ -162,6 +176,8 @@ declare function registerRendererState<T>(state: Stateful<T>, options: RendererS
  * @internal
  */
 declare function assignStateForRouteCommit<T>(state: Stateful<T>, value: T, preinstalled?: readonly RendererStateBinding[]): () => void;
+/** Evaluate equality before publication; the returned operation performs the assignment once. @internal */
+declare function prepareStateForRouteCommit<T>(state: Stateful<T>, value: T, preinstalled?: readonly RendererStateBinding[]): () => () => void;
 declare class SetStateful<T extends unknown> extends Stateful<Set<T>> {
     constructor(vals: T[], options?: AddEventListenerOptions);
     add(val: T): void;
@@ -298,6 +314,23 @@ type DOMEvents<T extends Elements = HTMLElement> = {
 interface DOMComponentAttr<T = DVal> {
     [key: `data-${string}`]: T;
     [key: `aria-${string}`]: T;
+    anchor?: T | undefined;
+    autocorrect?: T | undefined;
+    autofocus?: T | undefined;
+    enterkeyhint?: T | undefined;
+    exportparts?: T | undefined;
+    inert?: T | undefined;
+    inputmode?: T | undefined;
+    is?: T | undefined;
+    itemid?: T | undefined;
+    itemref?: T | undefined;
+    itemscope?: T | undefined;
+    itemtype?: T | undefined;
+    nonce?: T | undefined;
+    part?: T | undefined;
+    popover?: T | undefined;
+    virtualkeyboardpolicy?: T | undefined;
+    writingsuggestions?: T | undefined;
     accesskey?: T | undefined;
     autocapitalize?: T | undefined;
     class?: T | T[] | undefined;
@@ -331,6 +364,8 @@ interface IntrinsicAttr<T = DVal> extends DOMComponentAttr<T> {
 }
 /** Open attributes for generic renderer APIs and custom elements. */
 interface EAttr<T = DVal> extends DOMComponentAttr<T> {
+    [key: `data-${string}`]: any;
+    [key: `aria-${string}`]: any;
     [key: string]: any;
 }
 
@@ -406,6 +441,8 @@ type DOMComponent<T extends object = {}> = (attributes: DOMComponentProps<T>, ..
 type DOMNode = DOM;
 
 interface aAttr<T = DVal> extends IntrinsicAttr<T> {
+    attributionsrc?: T | undefined;
+    type?: T | undefined;
     download?: T | undefined;
     href?: T | undefined;
     hreflang?: T | undefined;
@@ -429,6 +466,8 @@ interface areaAttr<T = DVal> extends IntrinsicAttr<T> {
     target?: T | undefined;
 }
 interface audioAttr<T = DVal> extends IntrinsicAttr<T> {
+    controlslist?: T | undefined;
+    disableremoteplayback?: T | undefined;
     autoplay?: T | undefined;
     controls?: T | undefined;
     crossorigin?: T | undefined;
@@ -445,6 +484,10 @@ interface blockquoteAttr<T = DVal> extends IntrinsicAttr<T> {
     cite?: T | undefined;
 }
 interface buttonAttr<T = DVal> extends IntrinsicAttr<T> {
+    command?: T | undefined;
+    commandfor?: T | undefined;
+    popovertarget?: T | undefined;
+    popovertargetaction?: T | undefined;
     disabled?: T | undefined;
     form?: T | undefined;
     formaction?: T | undefined;
@@ -474,6 +517,7 @@ interface delAttr<T = DVal> extends IntrinsicAttr<T> {
     datetime?: T | undefined;
 }
 interface detailsAttr<T = DVal> extends IntrinsicAttr<T> {
+    name?: T | undefined;
     open?: T | undefined;
 }
 interface dialogAttr<T = DVal> extends IntrinsicAttr<T> {
@@ -491,6 +535,7 @@ interface fieldsetAttr<T = DVal> extends IntrinsicAttr<T> {
     name?: T | undefined;
 }
 interface formAttr<T = DVal> extends IntrinsicAttr<T> {
+    rel?: T | undefined;
     accept?: T | undefined;
     "accept-charset"?: T | undefined;
     action?: T | undefined;
@@ -502,6 +547,10 @@ interface formAttr<T = DVal> extends IntrinsicAttr<T> {
     target?: T | undefined;
 }
 interface iframeAttr<T = DVal> extends IntrinsicAttr<T> {
+    allowfullscreen?: T | undefined;
+    allowpaymentrequest?: T | undefined;
+    browsingtopics?: T | undefined;
+    credentialless?: T | undefined;
     allow?: T | undefined;
     csp?: T | undefined;
     loading?: T | undefined;
@@ -514,6 +563,9 @@ interface iframeAttr<T = DVal> extends IntrinsicAttr<T> {
     width?: T | undefined;
 }
 interface imgAttr<T = DVal> extends IntrinsicAttr<T> {
+    attributionsrc?: T | undefined;
+    elementtiming?: T | undefined;
+    fetchpriority?: T | undefined;
     alt?: T | undefined;
     crossorigin?: T | undefined;
     decoding?: T | undefined;
@@ -528,6 +580,8 @@ interface imgAttr<T = DVal> extends IntrinsicAttr<T> {
     width?: T | undefined;
 }
 interface inputAttr<T = DVal> extends IntrinsicAttr<T> {
+    popovertarget?: T | undefined;
+    popovertargetaction?: T | undefined;
     accept?: T | undefined;
     alt?: T | undefined;
     autocomplete?: T | undefined;
@@ -573,6 +627,10 @@ interface liAttr<T = DVal> extends IntrinsicAttr<T> {
     value?: T | undefined;
 }
 interface linkAttr<T = DVal> extends IntrinsicAttr<T> {
+    blocking?: T | undefined;
+    fetchpriority?: T | undefined;
+    imagesizes?: T | undefined;
+    imagesrcset?: T | undefined;
     as?: T | undefined;
     crossorigin?: T | undefined;
     href?: T | undefined;
@@ -591,6 +649,7 @@ interface menuAttr<T = DVal> extends IntrinsicAttr<T> {
     type?: T | undefined;
 }
 interface metaAttr<T = DVal> extends IntrinsicAttr<T> {
+    media?: T | undefined;
     charset?: T | undefined;
     content?: T | undefined;
     "http-equiv"?: T | undefined;
@@ -648,6 +707,9 @@ interface qAttr<T = DVal> extends IntrinsicAttr<T> {
     cite?: T | undefined;
 }
 interface scriptAttr<T = DVal> extends IntrinsicAttr<T> {
+    blocking?: T | undefined;
+    fetchpriority?: T | undefined;
+    nomodule?: T | undefined;
     async?: T | undefined;
     crossorigin?: T | undefined;
     defer?: T | undefined;
@@ -666,6 +728,8 @@ interface selectAttr<T = DVal> extends IntrinsicAttr<T> {
     size?: T | undefined;
 }
 interface sourceAttr<T = DVal> extends IntrinsicAttr<T> {
+    height?: T | undefined;
+    width?: T | undefined;
     media?: T | undefined;
     sizes?: T | undefined;
     src?: T | undefined;
@@ -699,6 +763,7 @@ interface textareaAttr<T = DVal> extends IntrinsicAttr<T> {
     wrap?: T | undefined;
 }
 interface thAttr<T = DVal> extends IntrinsicAttr<T> {
+    abbr?: T | undefined;
     colspan?: T | undefined;
     headers?: T | undefined;
     rowspan?: T | undefined;
@@ -715,6 +780,8 @@ interface trackAttr<T = DVal> extends IntrinsicAttr<T> {
     srclang?: T | undefined;
 }
 interface videoAttr<T = DVal> extends IntrinsicAttr<T> {
+    controlslist?: T | undefined;
+    disableremoteplayback?: T | undefined;
     autoplay?: T | undefined;
     controls?: T | undefined;
     crossorigin?: T | undefined;
@@ -842,9 +909,7 @@ interface ElementAttributes {
 }
 
 interface SVGAttributes {
-    svg: svgAttr & {
-        viewBox?: DVal | undefined;
-    };
+    svg: svgAttr;
     path: svgIntrinsicAttr;
     circle: svgIntrinsicAttr;
     animate: svgIntrinsicAttr;
@@ -905,25 +970,140 @@ interface SVGAttributes {
     view: svgIntrinsicAttr;
 }
 interface svgAttr<T = DVal> extends IntrinsicAttr<T> {
+    baseProfile?: T | undefined;
+    contentScriptType?: T | undefined;
+    focusable?: T | undefined;
+    version?: T | undefined;
+    viewBox?: T | undefined;
+    xmlns?: T | undefined;
+    "xmlns:xlink"?: T | undefined;
+    zoomAndPan?: T | undefined;
     height?: T | undefined;
     width?: T | undefined;
     preserveAspectRatio?: T | undefined;
     fill?: T | undefined;
     stroke?: T | undefined;
     strokeWidth?: T | undefined;
+    "stroke-width"?: T | undefined;
     opacity?: T | undefined;
     display?: T | undefined;
     overflow?: T | undefined;
 }
 interface svgIntrinsicAttr<T = DVal> extends svgAttr<T> {
+    in?: T | undefined;
+    accumulate?: T | undefined;
+    additive?: T | undefined;
+    "alignment-baseline"?: T | undefined;
+    attributeName?: T | undefined;
+    "baseline-shift"?: T | undefined;
+    begin?: T | undefined;
+    by?: T | undefined;
+    calcMode?: T | undefined;
+    clip?: T | undefined;
+    "clip-path"?: T | undefined;
+    clipPathUnits?: T | undefined;
+    "clip-rule"?: T | undefined;
+    color?: T | undefined;
+    "color-interpolation"?: T | undefined;
+    "color-interpolation-filters"?: T | undefined;
+    "color-profile"?: T | undefined;
+    "color-rendering"?: T | undefined;
+    cursor?: T | undefined;
+    direction?: T | undefined;
+    "dominant-baseline"?: T | undefined;
+    dur?: T | undefined;
+    "enable-background"?: T | undefined;
+    filter?: T | undefined;
+    filterUnits?: T | undefined;
+    "flood-color"?: T | undefined;
+    "flood-opacity"?: T | undefined;
+    "font-family"?: T | undefined;
+    "font-size"?: T | undefined;
+    "font-size-adjust"?: T | undefined;
+    "font-stretch"?: T | undefined;
+    "font-style"?: T | undefined;
+    "font-variant"?: T | undefined;
+    "font-weight"?: T | undefined;
+    fr?: T | undefined;
+    from?: T | undefined;
+    fx?: T | undefined;
+    fy?: T | undefined;
+    gradientTransform?: T | undefined;
+    gradientUnits?: T | undefined;
+    href?: T | undefined;
+    "image-rendering"?: T | undefined;
+    in2?: T | undefined;
+    kerning?: T | undefined;
+    keySplines?: T | undefined;
+    keyTimes?: T | undefined;
+    "letter-spacing"?: T | undefined;
+    "lighting-color"?: T | undefined;
+    "marker-end"?: T | undefined;
+    markerHeight?: T | undefined;
+    "marker-mid"?: T | undefined;
+    "marker-start"?: T | undefined;
+    markerUnits?: T | undefined;
+    markerWidth?: T | undefined;
+    mask?: T | undefined;
+    maskContentUnits?: T | undefined;
+    maskUnits?: T | undefined;
+    mode?: T | undefined;
+    offset?: T | undefined;
+    orient?: T | undefined;
+    "paint-order"?: T | undefined;
+    pathLength?: T | undefined;
+    patternContentUnits?: T | undefined;
+    patternTransform?: T | undefined;
+    patternUnits?: T | undefined;
+    "pointer-events"?: T | undefined;
+    primitiveUnits?: T | undefined;
+    refX?: T | undefined;
+    refY?: T | undefined;
+    repeatCount?: T | undefined;
+    requiredFeatures?: T | undefined;
+    result?: T | undefined;
+    "shape-rendering"?: T | undefined;
+    spreadMethod?: T | undefined;
+    stdDeviation?: T | undefined;
+    "stop-color"?: T | undefined;
+    "stop-opacity"?: T | undefined;
+    target?: T | undefined;
+    "text-anchor"?: T | undefined;
+    "text-decoration"?: T | undefined;
+    "text-rendering"?: T | undefined;
+    to?: T | undefined;
+    type?: T | undefined;
+    "unicode-bidi"?: T | undefined;
+    values?: T | undefined;
+    "vector-effect"?: T | undefined;
+    "word-spacing"?: T | undefined;
+    "writing-mode"?: T | undefined;
+    "xlink:href"?: T | undefined;
+    dx?: T | undefined;
+    dy?: T | undefined;
+    lengthAdjust?: T | undefined;
+    method?: T | undefined;
+    rotate?: T | undefined;
+    side?: T | undefined;
+    spacing?: T | undefined;
+    startOffset?: T | undefined;
+    textLength?: T | undefined;
     transform?: T | undefined;
     role?: T | undefined;
     tabindex?: T | undefined;
     visibility?: T | undefined;
+    "fill-opacity"?: T | undefined;
+    "fill-rule"?: T | undefined;
     fillOpacity?: T | undefined;
     fillRule?: T | undefined;
     stroke?: T | undefined;
     strokeWidth?: T | undefined;
+    "stroke-opacity"?: T | undefined;
+    "stroke-linecap"?: T | undefined;
+    "stroke-linejoin"?: T | undefined;
+    "stroke-miterlimit"?: T | undefined;
+    "stroke-dasharray"?: T | undefined;
+    "stroke-dashoffset"?: T | undefined;
     strokeOpacity?: T | undefined;
     strokeLinecap?: T | undefined;
     strokeLinejoin?: T | undefined;
@@ -1039,6 +1219,7 @@ type SeoProps = {
     type?: string;
     locale?: string;
     twitterSite?: string;
+    twitterCreator?: string;
     themeColor?: string | {
         default?: string;
         light?: string;
@@ -1115,6 +1296,14 @@ interface RegionEnterContext {
     /** Region that is now displayed. */
     region: string;
 }
+/** Context for a full-route navigation initiated by the mounted app. */
+interface PageLeaveContext<TData extends Record<string, unknown> = Record<string, unknown>> {
+    from: YveeURL;
+    to: YveeURL;
+    params: Readonly<Record<string, string>>;
+    data: TData;
+    signal: AbortSignal;
+}
 /** Imports one region view module; the runtime caches the promise per page and region. */
 type RegionLoader = () => Promise<RegionModule>;
 declare class Page<TData extends Record<string, unknown> = Record<string, unknown>> {
@@ -1131,6 +1320,8 @@ declare class Page<TData extends Record<string, unknown> = Record<string, unknow
     fetch?(context: PageFetchContext<TData>): Partial<TData> | Promise<Partial<TData>>;
     head?(): HeadResult | Promise<HeadResult>;
     body?(): unknown | Promise<unknown>;
+    /** Decide whether an in-app full-route request may leave this page. */
+    pageWillLeave?(context: PageLeaveContext<TData>): GuardResult | Promise<GuardResult>;
     /**
      * Query parameter that selects the active region, for example `"tab"`.
      * Set it together with `regions`; without either value regions stay inactive.
@@ -1404,7 +1595,10 @@ declare function whenGuard<C = GuardContext>(predicate: GuardPredicate<C>, guard
 /** Validates route parameters before page fetch/render. */
 declare function paramsGuard<C extends GuardContext<any, any, any> = GuardContext>(validators: Record<string, (value: string, context: C) => boolean | Promise<boolean>>, fallback?: GuardFallback<C>): ContextGuard<C>;
 
-type Layout = (content: IStateful<unknown[]>) => maybePromise<DOMContext>;
+interface LayoutContext {
+    readonly resources: DisposalScope;
+}
+type Layout = (content: IStateful<unknown[]>, context: LayoutContext) => maybePromise<DOMContext>;
 interface YveeOptions {
     base?: string;
     history?: boolean;
@@ -1584,5 +1778,5 @@ declare class YveeAppCore<TData extends Record<string, unknown> = Record<string,
     protected load(url: YveeURL, signal: AbortSignal, error?: number): Promise<PageLoad>;
 }
 
-export { DisposalScope as D, FailurePage as F, Page as P, Ref as R, RouteBook as W, YveeAppCore as Y, Seo as Z, SetStateful as a$, State as a1, StateHook as a2, allGuards as a4, buildReturnTo as a5, createGuard as a6, defaultViewFor as a7, dom as a8, error as a9, HeadDefaults as aO, IDNotConnected as aP, QState as aT, RecState as aU, RecStateful as aV, RefState as aW, SetState as a_, frag as aa, interpolate as ab, keyed as ac, normalizePath as ad, page as ae, paramsGuard as af, readReturnTo as ag, regionLevel as ah, regionLevelIds as ai, regionTree as aj, requireGuard as ak, route as al, toURL as am, use as an, whenGuard as ao, Mapper as aq, Stateful as ar, StateEffect as b0, StateFeedbackError as b1, StateLoaded as b3, assignStateForRouteCommit as b8, loaded as bD, registerRendererState as bQ, registerScopedElement as bR, reserveScopedElement as bS, resolveElementInRoot as bT, shallowEqual as bW, socketRoute as bX, clearScopedElement as bf, defineRoute as bk, encodeKeyedListKey as bp, getElementById as bs, getKeyedListDescriptor as bt, hook as bu, isKeyedList as bz, DOM as c, unregisterScopedElement as c7, useRef as c8, validateKeyedListKeys as c9, Derived as g, MissingPage as v };
-export type { SiteAnalyticsCallback as $, RegionChromeModule as A, BrowserYveeOptions as B, Constructor as C, RegionEnterContext as E, Guard as G, HeadConfig as H, IStateful as I, RegionGuard as J, KeyedList as K, Layout as L, MountOptions as M, RegionGuardContext as N, RegionLeaveContext as O, RegionLevel as Q, RegionLevelMetadata as S, RegionLevelOptions as T, RegionLoader as U, RegionModule as V, RouteEntry as X, SeoProps as _, YveeURL as a, SiteAnalyticsEvent as a0, Transport as a3, Cleanup as aA, DOMRenderable as aB, CSSStyle as aC, DOMComponentAttr as aD, DOMComponentProps as aE, DOMEvents as aF, DOMNode as aG, DOMValue as aH, DVal as aI, DefinedRoute as aJ, DerivedOptions as aK, DerivedValue as aL, Disposable as aM, Equality as aN, IRecStateful as aQ, ISetStateful as aR, IntrinsicAttr as aS, RootedElementLookupOptions as aX, RouteParamNames as aY, RouteParams as aZ, RendererStateBinding as ap, Elements as as, StateUpdate as at, EAttr as au, maybePromise as av, YveeOptions as aw, ElementAttributes as ax, SVGAttributes as ay, IntrinsicRefAttributes as az, ContextGuard as b, svgAttr as b$, StateHookOptions as b2, StateOptions as b4, TagNames as b5, aAttr as b6, areaAttr as b7, audioAttr as b9, labelAttr as bA, liAttr as bB, linkAttr as bC, mapAttr as bE, menuAttr as bF, metaAttr as bG, meterAttr as bH, objectAttr as bI, olAttr as bJ, optgroupAttr as bK, optionAttr as bL, outputAttr as bM, paramAttr as bN, progressAttr as bO, qAttr as bP, scriptAttr as bU, selectAttr as bV, sourceAttr as bY, statefulValue as bZ, styleAttr as b_, baseAttr as ba, blockquoteAttr as bb, buttonAttr as bc, c_events as bd, canvasAttr as be, colAttr as bg, colgroupAttr as bh, contenteditableAttr as bi, dataAttr as bj, delAttr as bl, detailsAttr as bm, dialogAttr as bn, embedAttr as bo, fieldsetAttr as bq, formAttr as br, iframeAttr as bv, imgAttr as bw, inputAttr as bx, insAttr as by, svgETextAttr as c0, svgIntrinsicAttr as c1, tdAttr as c2, textareaAttr as c3, thAttr as c4, timeAttr as c5, trackAttr as c6, videoAttr as ca, ServerYveeOptions as cb, DOMAttr as d, DOMComponent as e, DOMContext as f, GuardApp as h, GuardContext as i, GuardContextInput as j, GuardFactory as k, GuardFallback as l, GuardPredicate as m, GuardRedirect as n, GuardRejection as o, GuardResult as p, HeadResult as q, KeyedListKey as r, KeyedListOptions as s, KeyedListSource as t, KeyedRow as u, PageFetchContext as w, RegionCache as x, RegionChromeContext as y, RegionChromeLoader as z };
+export { Seo as $, DisposalScope as D, FailurePage as F, Page as P, Ref as R, YveeAppCore as Y, RouteBook as Z, State as a3, StateHook as a4, allGuards as a6, buildReturnTo as a7, createGuard as a8, defaultViewFor as a9, HeadDefaults as aR, IDNotConnected as aS, QState as aW, RecState as aX, RecStateful as aY, RefState as aZ, dom as aa, error as ab, frag as ac, interpolate as ad, keyed as ae, normalizePath as af, page as ag, paramsGuard as ah, readReturnTo as ai, regionLevel as aj, regionLevelIds as ak, regionTree as al, requireGuard as am, route as an, toURL as ao, use as ap, whenGuard as aq, RendererDeliveryGate as ar, Mapper as at, Stateful as au, socketRoute as b$, SetState as b1, SetStateful as b2, StateEffect as b3, StateFeedbackError as b4, StateLoaded as b6, isKeyedList as bC, loaded as bG, prepareStateForRouteCommit as bR, registerRendererState as bU, registerScopedElement as bV, reserveScopedElement as bW, resolveElementInRoot as bX, shallowEqual as b_, assignStateForRouteCommit as bb, clearScopedElement as bi, defineRoute as bn, encodeKeyedListKey as bs, getElementById as bv, getKeyedListDescriptor as bw, hook as bx, DOM as c, unregisterScopedElement as cb, useRef as cc, validateKeyedListKeys as cd, Derived as g, MissingPage as w };
+export type { RegionChromeContext as A, BrowserYveeOptions as B, Constructor as C, RegionChromeLoader as E, Guard as G, HeadConfig as H, IStateful as I, RegionChromeModule as J, KeyedList as K, Layout as L, MountOptions as M, RegionEnterContext as N, RegionGuard as O, RegionGuardContext as Q, RegionLeaveContext as S, RegionLevel as T, RegionLevelMetadata as U, RegionLevelOptions as V, RegionLoader as W, RegionModule as X, RouteEntry as _, YveeURL as a, RouteParamNames as a$, SeoProps as a0, SiteAnalyticsCallback as a1, SiteAnalyticsEvent as a2, Transport as a5, ElementAttributes as aA, SVGAttributes as aB, IntrinsicRefAttributes as aC, Cleanup as aD, DOMRenderable as aE, CSSStyle as aF, DOMComponentAttr as aG, DOMComponentProps as aH, DOMEvents as aI, DOMNode as aJ, DOMValue as aK, DVal as aL, DefinedRoute as aM, DerivedOptions as aN, DerivedValue as aO, Disposable as aP, Equality as aQ, IRecStateful as aT, ISetStateful as aU, IntrinsicAttr as aV, RootedElementLookupOptions as a_, RendererStateBinding as as, Elements as av, StateUpdate as aw, EAttr as ax, maybePromise as ay, YveeOptions as az, ContextGuard as b, RouteParams as b0, StateHookOptions as b5, StateOptions as b7, TagNames as b8, aAttr as b9, inputAttr as bA, insAttr as bB, labelAttr as bD, liAttr as bE, linkAttr as bF, mapAttr as bH, menuAttr as bI, metaAttr as bJ, meterAttr as bK, objectAttr as bL, olAttr as bM, optgroupAttr as bN, optionAttr as bO, outputAttr as bP, paramAttr as bQ, progressAttr as bS, qAttr as bT, scriptAttr as bY, selectAttr as bZ, areaAttr as ba, audioAttr as bc, baseAttr as bd, blockquoteAttr as be, buttonAttr as bf, c_events as bg, canvasAttr as bh, colAttr as bj, colgroupAttr as bk, contenteditableAttr as bl, dataAttr as bm, delAttr as bo, detailsAttr as bp, dialogAttr as bq, embedAttr as br, fieldsetAttr as bt, formAttr as bu, iframeAttr as by, imgAttr as bz, sourceAttr as c0, statefulValue as c1, styleAttr as c2, svgAttr as c3, svgETextAttr as c4, svgIntrinsicAttr as c5, tdAttr as c6, textareaAttr as c7, thAttr as c8, timeAttr as c9, trackAttr as ca, videoAttr as ce, ServerYveeOptions as cf, DOMAttr as d, DOMComponent as e, DOMContext as f, GuardApp as h, GuardContext as i, GuardContextInput as j, GuardFactory as k, GuardFallback as l, GuardPredicate as m, GuardRedirect as n, GuardRejection as o, GuardResult as p, HeadResult as q, KeyedListKey as r, KeyedListOptions as s, KeyedListSource as t, KeyedRow as u, LayoutContext as v, PageFetchContext as x, PageLeaveContext as y, RegionCache as z };

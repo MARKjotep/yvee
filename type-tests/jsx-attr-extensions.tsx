@@ -1,5 +1,5 @@
 import { State } from "yvee";
-import type { EAttr } from "@/dom/attr/base.attr.dom";
+import type { EAttr, IntrinsicAttr } from "@/dom/attr/base.attr.dom";
 
 /* --------------------------------------------------------------------------
  * SVG attributes use the Yvee SVG attribute map and accept reactive values.
@@ -57,9 +57,9 @@ const dataAndAriaProps: EAttr = {
   "aria-expanded": false,
 };
 // @ts-expect-error data-* prop objects use Yvee's primitive/reactive value type.
-const invalidDataProps: EAttr = { "data-count": { value: 3 } };
+const invalidDataProps: IntrinsicAttr = { "data-count": { value: 3 } };
 // @ts-expect-error aria-* prop objects use Yvee's primitive/reactive value type.
-const invalidAriaProps: EAttr = { "aria-label": { value: "label" } };
+const invalidAriaProps: IntrinsicAttr = { "aria-label": { value: "label" } };
 const uncheckedDataJsx = <div data-count={{ value: 3 }} />;
 const uncheckedAriaJsx = <button aria-label={{ value: "label" }} />;
 

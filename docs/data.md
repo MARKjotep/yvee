@@ -90,7 +90,28 @@ because access is denied, quota is exhausted, or a value cannot be serialized.
 These failures do not trigger an automatic alternate backend or cleanup.
 Catch propagated failures when the application needs to tell the user whether
 data was saved or offer another action; a successful in-memory update does not
-establish persistence. Private browsing, third-party iframe, and WebView
+establish persistence. For example, keep an optional preference write separate
+from a successful login, and report the actual error to application code:
+
+    import { local } from "yvee";
+
+    async function loginAndRememberTheme(
+      login: () => Promise<void>,
+      reportPersistenceFailure: (error: unknown) => void,
+    ) {
+      await login(); // A failed login still rejects.
+      try {
+        local.set("theme", "dark");
+      } catch (error) {
+        reportPersistenceFailure(error); // Show that the preference was not saved.
+      }
+    }
+
+The same boundary applies to `session`, staged `.save()`, and either form of
+`.remove()`. Handle serialization errors too, or rethrow errors your app cannot
+recover from. When persistence is required, let failures propagate rather than
+treating the operation as saved. Without `window`, writes are no-ops and cannot
+confirm persistence. Private browsing, third-party iframe, and WebView
 policies vary by browser and configuration. The focused storage tests use
 deterministic simulated `Storage` objects to exercise quota/access errors,
 malformed JSON and validation behavior; they do not reproduce actual browser
@@ -566,8 +587,12 @@ Aborting a load's signal cancels the connection and pending retry timer.
 
 Sockets do not retry by default. Opt in with
 `retry: { attempts: 3, delay: 250, maxDelay: 30000 }`. `attempts` is the maximum
-number of reconnects for that load, across successful opens as well as failures;
-backoff doubles and is capped. Invalid policies throw before connecting. Initial
+number of consecutive reconnects; a successful open resets the budget and
+backoff. Backoff doubles and is capped. An optional synchronous
+`shouldRetry(event, retryNumber)` predicate receives the native close event and
+the upcoming 1-based retry number; returning false ends the load. For example,
+`shouldRetry: (event) => event.code !== 1008` stops on policy violations.
+A predicate that throws is reported and ends the load. Invalid policies throw before connecting. Initial
 constructor errors propagate; reconnect-constructor failures are reported and
 end the load. Disposing a hub removes listeners before closing sockets, so late
 native close events do not call disposed application hooks.
@@ -651,3 +676,7 @@ if (saved !== undefined) preferences.value = saved;
 - [API reference: browser storage, IndexedDB and network](api-reference.md#browser-storage-indexeddb-and-network)
 - [State: resource ownership](state.md#resource-ownership)
 - [IndexedDB guide](../src/core/indexeddb/README.md)
+
+### Cross-tab session hints
+
+For an application-owned session, see the executable [session reconciliation recipe](../examples/session-reconciliation/index.ts). After a successful local session change, publish an app-chosen non-secret, changing token with `publishSessionChange`. Other tabs treat the storage event only as a hint to perform their own read-only server check; it is not authentication or a guaranteed delivery mechanism. The app owns the storage key, identity, revision, endpoint, error classification, synchronous local clear, and any navigation. Increment the revision for every local replacement, including a re-login as the same user. Mount the recipe only in the browser and dispose it with the app. If storage access is blocked, focus and visible-page events still provide a best-effort refresh. Transient check failures leave local state intact; server authorization remains authoritative.

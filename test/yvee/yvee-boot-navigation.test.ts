@@ -256,8 +256,13 @@ describe("boot-window navigation", () => {
 
       expect(h.transitions.map(url => url.path)).toEqual(["/about"]);
       expect(h.loads.map(url => url.path)).toEqual(["/page", "/about"]);
-      expect(h.pushedPaths).toEqual(["/about"]);
-      expect(h.url.value.path).toBe("/about");
+      // T864 (2026-12-06): the queued request is replayed through the normal
+      // navigation path, but the URL-state value and history entry are owned by
+      // the managed route commit. This harness replaces `transition`, so only
+      // the replay is observable here; acceptance publication is covered by
+      // route-history-acceptance.test.ts and the browser history suite.
+      expect(h.pushedPaths).toEqual([]);
+      expect(h.url.value.path).toBe("/page");
     } finally { h.restore(); }
   });
 

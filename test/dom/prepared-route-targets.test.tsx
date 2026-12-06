@@ -6,6 +6,8 @@ import { renderDom } from "@/dom/render/render.dom";
 import { Idm } from "@/dom/render/idm.dom";
 import { Ref } from "@/core/ref.core";
 import { keyed } from "@/dom/render/keyed.dom";
+import { OZ } from "@/dom/render/oz.dom";
+import { RendererDeliveryGate } from "@/core/state/renderer-binding.core";
 
 class TestFragment {
   readonly nodeType = 11;
@@ -114,6 +116,48 @@ async function routePlan(state: ReturnType<typeof State>, seed: string) {
   const acquire = (binding.setup as typeof binding.setup & { acquireDescriptor?: () => () => void }).acquireDescriptor!;
   return { binding, oz, release: acquire() };
 }
+
+it.each(["adoption", "resume"])("restores the real journal after %s fails on a later candidate", async failure => {
+  const state = State("old");
+  const { oz } = await renderDom(await dom("div", {}, state, await dom("aside", {}, state)), Idm.fromId("managed-adoption-failure"));
+  const bindings = oz.bindings.filter(plan => plan.source === state);
+  const releases = bindings.map(binding => (binding.setup as typeof binding.setup & { acquireDescriptor?: () => () => void }).acquireDescriptor!());
+  const targets = bindings.map(binding => new TestElement(binding.nodeKey));
+  const original = targets.map(target => { const node = new TestNode(); target.append(node); return node; });
+  const owner = createManagedRouteBodyOwner(new TestMultiRoot(targets) as never);
+  const initial = owner.bindInitial(oz, new AbortController().signal);
+  await initial.ready;
+  initial.resume();
+  const originalBind = OZ.prototype.bindRendererGeneration;
+  let adoptions = 0;
+  let resumes = 0;
+  let retirements = 0;
+  OZ.prototype.bindRendererGeneration = function (...args) {
+    const generation = originalBind.apply(this, args);
+    const adopt = generation.adopt;
+    const resume = generation.resume;
+    const retire = generation.retire;
+    generation.adopt = () => { if (++adoptions === 2 && failure === "adoption") throw new Error("injected failure"); adopt(); };
+    generation.resume = () => { if (++resumes === 2 && failure === "resume") throw new Error("injected failure"); resume(); };
+    generation.retire = () => { retirements++; retire(); };
+    return generation;
+  };
+  try {
+    const prepared = await owner.prepare(state, "new", new AbortController().signal);
+    const installed = prepared.install(new AbortController().signal);
+    await installed.ready;
+    expect(() => installed.finalize()).toThrow("injected failure");
+    installed.restore();
+    installed.retireCandidate();
+    expect(targets.map(target => target.firstChild)).toEqual(original);
+    expect(retirements).toBe(2);
+    expect(state.value).toBe("old");
+  } finally {
+    OZ.prototype.bindRendererGeneration = originalBind;
+    owner.retire();
+    releases.forEach(release => release());
+  }
+});
 
 it("assigns a committed route value before handing its notification to observers", async () => {
   const state = State("outgoing");
@@ -347,6 +391,53 @@ it("activates candidate ordinary state updates only after finalization", async (
     expect(innerTarget.attributes.get("title")).toBe("inner-next");
     expect(innerTarget.innerHTML).toBe("inner-next");
   } finally { release(); }
+});
+
+it("keeps locally resumed managed candidate state closed until publication", async () => {
+  const route = State("old");
+  const inner = State("initial");
+  const { binding, oz, release } = await routePlan(route, "gated-candidate");
+  const events: string[] = [];
+  const candidate = await dom("span", { title: inner, on: { click() { events.push("node"); }, docclick() { events.push("document"); }, winclick() { events.push("window"); } } }, inner);
+  const priorDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
+  const priorWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+  const documentTarget = new EventTarget();
+  const windowTarget = new EventTarget();
+  Object.defineProperty(globalThis, "document", { configurable: true, value: documentTarget });
+  Object.defineProperty(globalThis, "window", { configurable: true, value: windowTarget });
+  const markup = await renderDom(candidate, Idm.fromId(`${binding.nodeKey}-0`));
+  const target = new TestElement(binding.nodeKey);
+  const candidateNode = new TestElement(markup.oz.bindings.find(plan => plan.source === inner)!.nodeKey);
+  target.htmlDescendants.set(markup.ctx, [candidateNode]);
+  const root = new TestRoot(target);
+  const owner = createManagedRouteBodyOwner(root as never);
+  const initial = owner.bindInitial(oz, new AbortController().signal);
+  await initial.ready; initial.resume();
+  const gate = new RendererDeliveryGate();
+  try {
+    const prepared = await owner.prepare(route, candidate, new AbortController().signal, gate);
+    const installation = prepared.install(new AbortController().signal);
+    await installation.ready;
+    const seal = installation.prepareFinalize!();
+    expect(() => installation.prepareFinalize()).toThrow("single use");
+    candidateNode.dispatchEvent(new Event("click")); documentTarget.dispatchEvent(new Event("click")); windowTarget.dispatchEvent(new Event("click"));
+    expect(events).toEqual([]);
+    inner.value = "one"; await inner.flush();
+    inner.value = "latest"; await inner.flush();
+    expect(candidateNode.attributes.get("title")).toBeUndefined();
+    seal(); gate.open(); gate.drain();
+    expect(seal).toThrow("no longer available");
+    await Promise.resolve(); await inner.flush();
+    expect(candidateNode.attributes.get("title")).toBe("latest");
+    expect(candidateNode.innerHTML).toBe("latest");
+    candidateNode.dispatchEvent(new Event("click")); documentTarget.dispatchEvent(new Event("click")); windowTarget.dispatchEvent(new Event("click"));
+    expect(events).toEqual(["node", "document", "window"]);
+    installation.retirePrevious();
+  } finally {
+    owner.retire(); release();
+    if (priorDocument) Object.defineProperty(globalThis, "document", priorDocument); else Reflect.deleteProperty(globalThis, "document");
+    if (priorWindow) Object.defineProperty(globalThis, "window", priorWindow); else Reflect.deleteProperty(globalThis, "window");
+  }
 });
 
 it("replaces equal markup with a new binding generation", async () => {

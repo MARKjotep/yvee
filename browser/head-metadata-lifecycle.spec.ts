@@ -101,3 +101,27 @@ test('unconfigured browser mounts preserve host language and owner-safe cleanup'
   expect(await page.evaluate(() => window.fixture.testLanguageOwnerSplice()))
     .toEqual({ externalLanguage: 'it', restoredLanguage: 'de' });
 });
+
+
+test('composite region canonical follows the view and survives a failed head update', async ({ page }) => {
+  await page.goto('/canonical-region?tab=analytics/overview');
+  await expect(page.getByText('canonical-overview')).toBeVisible();
+  const canonical = page.locator('head > link[rel="canonical"]');
+  const check = async (href: string) => {
+    await expect(canonical).toHaveCount(1);
+    await expect(canonical).toHaveAttribute('href', href);
+    await expect(page.locator('head > link[rel="stylesheet"][href="/style/chrome.css"]')).toHaveCount(1);
+    await expect(page.locator('head > link[rel="alternate"][href="/alternate"]')).toHaveCount(1);
+  };
+  await check('/overview');
+  await page.evaluate(() => window.fixture.app.history.navigate('/canonical-region?tab=analytics/details'));
+  await expect(page.getByText('canonical-details')).toBeVisible();
+  await check('/details');
+  await page.evaluate(() => window.fixture.app.history.navigate('/canonical-region?tab=analytics/inherited'));
+  await expect(page.getByText('canonical-inherited')).toBeVisible();
+  await check('/chrome');
+  await page.evaluate(() => window.fixture.app.history.navigate('/canonical-region?tab=analytics/broken'));
+  await expect.poll(() => page.evaluate(() => window.fixture.app.loading.value)).toBe(false);
+  await expect(page.getByText('canonical-inherited')).toBeVisible();
+  await check('/chrome');
+});

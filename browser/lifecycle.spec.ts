@@ -31,6 +31,18 @@ async function ready(page: Page, path = '/a') {
   await page.goto(path);
   await expect(page.locator('html')).toHaveAttribute('data-ready', 'yes');
 }
+async function delayClient(page: Page) {
+  let release!: () => void;
+  let started!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const requested = new Promise<void>(resolve => { started = resolve; });
+  await page.route('**/client.js', async route => {
+    started();
+    await gate;
+    return route.continue();
+  });
+  return { release, started: () => requested };
+}
 async function settled(page: Page, name: string) {
   await expect(page.locator('h1').first()).toHaveText(name, { timeout: 12_000 });
   await expect(page).toHaveTitle(`Route ${name}`);
@@ -156,6 +168,66 @@ test('a newer app base takes precedence and disposal restores the previous owner
   await page.evaluate(() => (window as unknown as { stopBaseApp(): void }).stopBaseApp());
   await expect(page.locator('base')).toHaveCount(1);
   await expect(page.locator('base').first()).toHaveAttribute('href', '/primary-base/');
+});
+
+// WebKit runs CSP `base-uri` for repeated <base> insertions; Chromium does not
+// re-check an unchanged managed base. Keep the invariants engine-independent:
+// hydration must adopt the server node (same identity, no childList mutation),
+// and WebKit must stay free of new base-uri violations after boot.
+test('hydration keeps the server base node and never re-inserts it', async ({ page }) => {
+  const { release, started } = await delayClient(page);
+  const clientStarted = started();
+  await page.goto('/base', { waitUntil: 'commit' });
+  await clientStarted;
+  const before = await page.evaluate(() => {
+    const base = document.querySelector('base')!;
+    (base as unknown as Record<PropertyKey, unknown>)[Symbol.for('yvee.ssrBase')] = 441;
+    const counter = { mutations: 0 };
+    (window as unknown as { __baseProbe?: typeof counter }).__baseProbe = counter;
+    new MutationObserver(records => {
+      for (const record of records) {
+        for (const node of [...record.addedNodes, ...record.removedNodes]) {
+          if ((node as Element).tagName === 'BASE') counter.mutations++;
+        }
+      }
+    }).observe(document.head, { childList: true });
+    return { count: document.querySelectorAll('base').length, href: base.getAttribute('href') };
+  });
+  expect(before).toEqual({ count: 1, href: '/primary-base/' });
+  release();
+  await expect(page.locator('html')).toHaveAttribute('data-ready', 'yes');
+  const after = await page.evaluate(() => {
+    const base = document.querySelector('base');
+    return {
+      tag: base ? (base as unknown as Record<PropertyKey, unknown>)[Symbol.for('yvee.ssrBase')] : undefined,
+      count: document.querySelectorAll('base').length,
+      href: base?.getAttribute('href'),
+      mutations: (window as unknown as { __baseProbe?: { mutations: number } }).__baseProbe?.mutations,
+    };
+  });
+  expect(after).toEqual({ tag: 441, count: 1, href: '/primary-base/', mutations: 0 });
+});
+
+test('WebKit logs no new base-uri violation when hydrating an unchanged base', async ({ page, browserName }) => {
+  test.skip(browserName !== 'webkit', 'WebKit enforces CSP base-uri on dynamic <base> insertion.');
+  const { release, started } = await delayClient(page);
+  const clientStarted = started();
+  const messages: string[] = [];
+  page.on('console', message => messages.push(message.text()));
+  await page.route('**/base?*', async route => {
+    const response = await route.fetch();
+    const headers = { ...response.headers() };
+    headers['content-security-policy'] = `${headers['content-security-policy']}; base-uri 'none'`;
+    await route.fulfill({ response, headers });
+  });
+  await page.goto('/base?csp=1', { waitUntil: 'commit' });
+  await clientStarted;
+  // The parser-inserted base is refused by `base-uri 'none'` and reported once;
+  // only a re-insertion during hydration would add another violation.
+  messages.length = 0;
+  release();
+  await expect(page.locator('html')).toHaveAttribute('data-ready', 'yes');
+  expect(messages.filter(message => /base-uri/i.test(message))).toEqual([]);
 });
 
 test('nested apps own their links and secondary apps leave history to the primary', async ({ page }) => {

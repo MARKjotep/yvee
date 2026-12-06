@@ -1,8 +1,8 @@
 /// <reference path="./assets.d.ts" />
-import { H as HeadConfig, ap as RendererStateBinding, aq as Mapper, ar as Stateful, as as Elements, at as StateUpdate, au as EAttr, av as maybePromise, c as DOM, W as RouteBook, I as IStateful, Y as YveeAppCore, a as YveeURL, D as DisposalScope, aw as YveeOptions, L as Layout, G as Guard, P as Page, q as HeadResult, C as Constructor, a3 as Transport, X as RouteEntry, M as MountOptions, d as DOMAttr, f as DOMContext, ax as ElementAttributes, ay as SVGAttributes, az as IntrinsicRefAttributes, a8 as dom, aA as Cleanup, aB as DOMRenderable } from './chunks/core.d-DCthk9B4.js';
-export { aC as CSSStyle, b as ContextGuard, e as DOMComponent, aD as DOMComponentAttr, aE as DOMComponentProps, aF as DOMEvents, aG as DOMNode, aH as DOMValue, aI as DVal, aJ as DefinedRoute, g as Derived, aK as DerivedOptions, aL as DerivedValue, aM as Disposable, aN as Equality, F as FailurePage, h as GuardApp, i as GuardContext, j as GuardContextInput, k as GuardFactory, l as GuardFallback, m as GuardPredicate, n as GuardRedirect, o as GuardRejection, p as GuardResult, aO as HeadDefaults, aP as IDNotConnected, aQ as IRecStateful, aR as ISetStateful, aS as IntrinsicAttr, K as KeyedList, r as KeyedListKey, s as KeyedListOptions, t as KeyedListSource, u as KeyedRow, v as MissingPage, w as PageFetchContext, aT as QState, aU as RecState, aV as RecStateful, R as Ref, aW as RefState, x as RegionCache, y as RegionChromeContext, z as RegionChromeLoader, A as RegionChromeModule, E as RegionEnterContext, J as RegionGuard, N as RegionGuardContext, O as RegionLeaveContext, Q as RegionLevel, S as RegionLevelMetadata, T as RegionLevelOptions, U as RegionLoader, V as RegionModule, aX as RootedElementLookupOptions, aY as RouteParamNames, aZ as RouteParams, Z as Seo, _ as SeoProps, a_ as SetState, a$ as SetStateful, $ as SiteAnalyticsCallback, a0 as SiteAnalyticsEvent, a1 as State, b0 as StateEffect, b1 as StateFeedbackError, a2 as StateHook, b2 as StateHookOptions, b3 as StateLoaded, b4 as StateOptions, b5 as TagNames, b6 as aAttr, a4 as allGuards, b7 as areaAttr, b8 as assignStateForRouteCommit, b9 as audioAttr, ba as baseAttr, bb as blockquoteAttr, a5 as buildReturnTo, bc as buttonAttr, bd as c_events, be as canvasAttr, bf as clearScopedElement, bg as colAttr, bh as colgroupAttr, bi as contenteditableAttr, a6 as createGuard, bj as dataAttr, a7 as defaultViewFor, bk as defineRoute, bl as delAttr, bm as detailsAttr, bn as dialogAttr, bo as embedAttr, bp as encodeKeyedListKey, a9 as error, bq as fieldsetAttr, br as formAttr, aa as frag, bs as getElementById, bt as getKeyedListDescriptor, bu as hook, bv as iframeAttr, bw as imgAttr, bx as inputAttr, by as insAttr, ab as interpolate, bz as isKeyedList, ac as keyed, bA as labelAttr, bB as liAttr, bC as linkAttr, bD as loaded, bE as mapAttr, bF as menuAttr, bG as metaAttr, bH as meterAttr, ad as normalizePath, bI as objectAttr, bJ as olAttr, bK as optgroupAttr, bL as optionAttr, bM as outputAttr, ae as page, bN as paramAttr, af as paramsGuard, bO as progressAttr, bP as qAttr, ag as readReturnTo, ah as regionLevel, ai as regionLevelIds, aj as regionTree, bQ as registerRendererState, bR as registerScopedElement, ak as requireGuard, bS as reserveScopedElement, bT as resolveElementInRoot, al as route, bU as scriptAttr, bV as selectAttr, bW as shallowEqual, bX as socketRoute, bY as sourceAttr, bZ as statefulValue, b_ as styleAttr, b$ as svgAttr, c0 as svgETextAttr, c1 as svgIntrinsicAttr, c2 as tdAttr, c3 as textareaAttr, c4 as thAttr, c5 as timeAttr, am as toURL, c6 as trackAttr, c7 as unregisterScopedElement, an as use, c8 as useRef, c9 as validateKeyedListKeys, ca as videoAttr, ao as whenGuard } from './chunks/core.d-DCthk9B4.js';
-import { O as OutputBudget, S as ServerRenderer, a as ServerRequest, b as ServerOptions } from './chunks/server.d-D2Rt5BlG.js';
-export { c as ServerDataContext, d as ServerOutputLimitError, e as ServerStatusResult } from './chunks/server.d-D2Rt5BlG.js';
+import { H as HeadConfig, ar as RendererDeliveryGate, as as RendererStateBinding, at as Mapper, au as Stateful, av as Elements, aw as StateUpdate, ax as EAttr, ay as maybePromise, c as DOM, Z as RouteBook, I as IStateful, Y as YveeAppCore, a as YveeURL, D as DisposalScope, az as YveeOptions, L as Layout, G as Guard, P as Page, q as HeadResult, C as Constructor, a5 as Transport, _ as RouteEntry, M as MountOptions, d as DOMAttr, f as DOMContext, aA as ElementAttributes, aB as SVGAttributes, aC as IntrinsicRefAttributes, aa as dom, aD as Cleanup, aE as DOMRenderable } from './chunks/core.d-BDqcbwXg.js';
+export { aF as CSSStyle, b as ContextGuard, e as DOMComponent, aG as DOMComponentAttr, aH as DOMComponentProps, aI as DOMEvents, aJ as DOMNode, aK as DOMValue, aL as DVal, aM as DefinedRoute, g as Derived, aN as DerivedOptions, aO as DerivedValue, aP as Disposable, aQ as Equality, F as FailurePage, h as GuardApp, i as GuardContext, j as GuardContextInput, k as GuardFactory, l as GuardFallback, m as GuardPredicate, n as GuardRedirect, o as GuardRejection, p as GuardResult, aR as HeadDefaults, aS as IDNotConnected, aT as IRecStateful, aU as ISetStateful, aV as IntrinsicAttr, K as KeyedList, r as KeyedListKey, s as KeyedListOptions, t as KeyedListSource, u as KeyedRow, v as LayoutContext, w as MissingPage, x as PageFetchContext, y as PageLeaveContext, aW as QState, aX as RecState, aY as RecStateful, R as Ref, aZ as RefState, z as RegionCache, A as RegionChromeContext, E as RegionChromeLoader, J as RegionChromeModule, N as RegionEnterContext, O as RegionGuard, Q as RegionGuardContext, S as RegionLeaveContext, T as RegionLevel, U as RegionLevelMetadata, V as RegionLevelOptions, W as RegionLoader, X as RegionModule, a_ as RootedElementLookupOptions, a$ as RouteParamNames, b0 as RouteParams, $ as Seo, a0 as SeoProps, b1 as SetState, b2 as SetStateful, a1 as SiteAnalyticsCallback, a2 as SiteAnalyticsEvent, a3 as State, b3 as StateEffect, b4 as StateFeedbackError, a4 as StateHook, b5 as StateHookOptions, b6 as StateLoaded, b7 as StateOptions, b8 as TagNames, b9 as aAttr, a6 as allGuards, ba as areaAttr, bb as assignStateForRouteCommit, bc as audioAttr, bd as baseAttr, be as blockquoteAttr, a7 as buildReturnTo, bf as buttonAttr, bg as c_events, bh as canvasAttr, bi as clearScopedElement, bj as colAttr, bk as colgroupAttr, bl as contenteditableAttr, a8 as createGuard, bm as dataAttr, a9 as defaultViewFor, bn as defineRoute, bo as delAttr, bp as detailsAttr, bq as dialogAttr, br as embedAttr, bs as encodeKeyedListKey, ab as error, bt as fieldsetAttr, bu as formAttr, ac as frag, bv as getElementById, bw as getKeyedListDescriptor, bx as hook, by as iframeAttr, bz as imgAttr, bA as inputAttr, bB as insAttr, ad as interpolate, bC as isKeyedList, ae as keyed, bD as labelAttr, bE as liAttr, bF as linkAttr, bG as loaded, bH as mapAttr, bI as menuAttr, bJ as metaAttr, bK as meterAttr, af as normalizePath, bL as objectAttr, bM as olAttr, bN as optgroupAttr, bO as optionAttr, bP as outputAttr, ag as page, bQ as paramAttr, ah as paramsGuard, bR as prepareStateForRouteCommit, bS as progressAttr, bT as qAttr, ai as readReturnTo, aj as regionLevel, ak as regionLevelIds, al as regionTree, bU as registerRendererState, bV as registerScopedElement, am as requireGuard, bW as reserveScopedElement, bX as resolveElementInRoot, an as route, bY as scriptAttr, bZ as selectAttr, b_ as shallowEqual, b$ as socketRoute, c0 as sourceAttr, c1 as statefulValue, c2 as styleAttr, c3 as svgAttr, c4 as svgETextAttr, c5 as svgIntrinsicAttr, c6 as tdAttr, c7 as textareaAttr, c8 as thAttr, c9 as timeAttr, ao as toURL, ca as trackAttr, cb as unregisterScopedElement, ap as use, cc as useRef, cd as validateKeyedListKeys, ce as videoAttr, aq as whenGuard } from './chunks/core.d-BDqcbwXg.js';
+import { O as OutputBudget, S as ServerRenderer, a as ServerRequest, b as ServerOptions } from './chunks/server.d-Cc4DgCTT.js';
+export { c as ServerDataContext, d as ServerOutputLimitError, e as ServerStatusResult } from './chunks/server.d-Cc4DgCTT.js';
 
 /** Synchronous, nestable batching. Values change immediately; subscribers see the final values. */
 declare function batch<T>(callback: () => T): T;
@@ -191,6 +191,8 @@ declare function applyHead(config: HeadConfig, owner: string, options?: {
     idSeed?: string;
     nonce?: string;
     documentLanguage?: string | undefined;
+    /** App id used to distinguish same-app base ownership from nested apps. */
+    baseScope?: string;
 }): HeadCleanup;
 
 /** Generates a sequence of hierarchical DOM IDs for rendered nodes. */
@@ -238,6 +240,7 @@ interface RendererBindingGeneration {
 }
 /** Private mount hook for dynamic exact-node branches such as keyed rows. */
 interface ManagedRendererOwnerContext {
+    readonly gate?: RendererDeliveryGate;
     registerBranch(target: Element, generation: RendererBindingGeneration): void;
     retireGeneration(target: Element, generation: RendererBindingGeneration): void;
     retireBranch(target: Element): void;
@@ -311,7 +314,7 @@ declare class OZ {
     /** Acquires the captured plan against one exact root. Legacy RPS remains available. */
     bindRendererGeneration(root: ParentNode & {
         readonly nodeType: number;
-    }, signal?: AbortSignal, autoResume?: boolean, ownerContext?: ManagedRendererOwnerContext): {
+    }, signal?: AbortSignal, autoResume?: boolean, ownerContext?: ManagedRendererOwnerContext, deliveryGate?: RendererDeliveryGate): {
         root: {
             nodes: Node[];
         };
@@ -379,11 +382,12 @@ interface JsonMessageOptions<T> {
 }
 interface SocketLoadOptions {
     signal?: AbortSignal;
-    /** No retries by default. Attempts are a total budget per load, including after successful opens. */
+    /** No retries by default. The retry budget resets when a connection opens. */
     retry?: {
         attempts: number;
         delay?: number;
         maxDelay?: number;
+        shouldRetry?: (event: CloseEvent, retryNumber: number) => boolean;
     };
 }
 declare class SocketController {

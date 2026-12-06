@@ -168,9 +168,10 @@ export function createManagedRouteBodyOwner(root: Element): ManagedRouteBodyOwne
       };
       return initial;
     },
-    async prepare(state, value, signal) {
+    async prepare(state, value, signal, gate) {
       assertLive();
-      const prepared = await prepareManagedRouteBody(state, value, root, ownership);
+      const attemptOwnership = gate ? { ...ownership, ownerContext: { ...ownerContext, gate } } : ownership;
+      const prepared = await prepareManagedRouteBody(state, value, root, attemptOwnership);
       const targets = prepared.targets;
       if (retired || signal.aborted) throw new Error("Managed route body preparation was cancelled.");
       const inner = prepared.install;
@@ -191,13 +192,15 @@ export function createManagedRouteBodyOwner(root: Element): ManagedRouteBodyOwne
               try { installation.retireCandidate(); }
               finally { for (const generation of transferred) live.delete(generation); }
             },
-            finalize() {
-              installation.finalize();
+            prepareFinalize() {
+              const seal = installation.prepareFinalize();
               transferred = targets.flatMap(target => [...branches]
                 .filter(([node]) => node === target || (target as Element).contains(node))
                 .map(([, generation]) => generation));
               for (const generation of transferred) { generation.adopt?.(); live.add(generation); }
+              return seal;
             },
+            finalize() { this.prepareFinalize()(); },
             retirePrevious() {
               try { installation.retirePrevious(); }
               finally { for (const generation of previous) live.delete(generation); }
@@ -489,6 +492,7 @@ export async function prepareManagedRouteBody(
       }
 
       let phase: "installed" | "restored" | "finalized" = "installed";
+      let finalizePrepared = false;
       let previousRetired = false;
       let candidateRetired = false;
       const ready = Promise.all(journals.flatMap(journal => journal.candidate.map(candidate => candidate.generation.ready))).then(() => undefined);
@@ -552,11 +556,11 @@ export async function prepareManagedRouteBody(
           if (errors.length) throw new RouteBodyPoisonError(errors);
         },
         retireCandidate,
-        finalize() {
-          if (phase === "finalized") return;
+        prepareFinalize() {
+          if (finalizePrepared) throw new Error("Managed route finalization is single use.");
           if (phase !== "installed") throw new Error("Only an installed managed route body can be finalized.");
           if (signal.aborted) throw new Error("Cannot finalize a cancelled managed route body.");
-          phase = "finalized";
+          finalizePrepared = true;
           for (const journal of journals) {
             for (const [node] of branches ?? []) {
               if (journal.target.element === node || journal.target.element.contains(node)) writeBranch(node);
@@ -568,6 +572,13 @@ export async function prepareManagedRouteBody(
               candidate.generation.resume();
             }
           }
+          return () => {
+            if (phase !== "installed") throw new Error("Managed route finalization is no longer available.");
+            phase = "finalized";
+          };
+        },
+        finalize() {
+          installation.prepareFinalize()();
         },
         retirePrevious,
       };

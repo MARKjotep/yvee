@@ -840,6 +840,38 @@ describe("composite region SSR and strict mode", () => {
     expect(plain).not.toContain("chrome(");
   });
 
+  it("renders the view canonical once and inherits the chrome canonical when absent", async () => {
+    class CanonicalPage extends Page {
+      override regionParam = "tab";
+      override regions = regionTree({
+        analytics: regionLevel({
+          chrome: async () => ({ default: ({ outlet }) => String(outlet), head: { link: [
+            { rel: "stylesheet", href: "/chrome.css" }, { rel: "canonical", href: "/chrome" },
+          ] } }),
+          views: {
+            overview: async () => ({ default: () => "Overview", head: { link: [
+              { rel: "alternate", href: "/alternate" }, { rel: "canonical", href: "/view" },
+            ] } }),
+            inherited: async () => ({ default: () => "Inherited" }),
+          },
+        }),
+      });
+      override body() { return this.regionContent; }
+    }
+    const app = new Yvee({ history: false, id: "nested-canonical" });
+    app.register(route("/canonical")(CanonicalPage));
+    const renderer = app.server();
+    const view = await renderer({ url: "/canonical?tab=analytics/overview" });
+    expect(view.match(/rel="canonical"/g)).toHaveLength(1);
+    expect(view).toContain('href="/view"');
+    expect(view).not.toContain('href="/chrome"');
+    expect(view).toContain('href="/chrome.css"');
+    expect(view).toContain('href="/alternate"');
+    const inherited = await renderer({ url: "/canonical?tab=analytics/inherited" });
+    expect(inherited.match(/rel="canonical"/g)).toHaveLength(1);
+    expect(inherited).toContain('href="/chrome"');
+  });
+
   it("rejects unknown composite ids on load, soft navigation and pops in strict mode", async () => {
     const app = new Yvee({ history: false, id: "nested-region-strict" });
     app.register(route("/page")(StrictNestedPage));
