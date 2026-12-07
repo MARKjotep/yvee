@@ -1,6 +1,6 @@
 {
   "name": "yvee",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "TypeScript UI framework with reactive state, a TSX renderer, client-side routing with guards, server-side rendering, and browser storage and network helpers.",
   "keywords": [
     "typescript",
@@ -26,6 +26,14 @@
     "./browser": {
       "types": "./dist/browser.d.ts",
       "default": "./dist/browser.js"
+    },
+    "./worker": {
+      "types": "./dist/worker.d.ts",
+      "default": "./dist/worker.js"
+    },
+    "./service-worker": {
+      "types": "./dist/service-worker.d.ts",
+      "default": "./dist/service-worker.js"
     },
     "./server": {
       "types": "./dist/server.d.ts",

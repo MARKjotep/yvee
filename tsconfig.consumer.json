@@ -6,6 +6,8 @@
       "yvee": ["./src/index.ts"],
       "yvee/browser": ["./src/browser.ts"],
       "yvee/server": ["./src/server.ts"],
+      "yvee/worker": ["./src/worker.ts"],
+      "yvee/service-worker": ["./src/service-worker.ts"],
       "yvee/jsx-runtime": ["./src/yvee/jsx-runtime.ts"],
       "yvee/jsx-dev-runtime": ["./src/yvee/jsx-runtime.ts"]
     }

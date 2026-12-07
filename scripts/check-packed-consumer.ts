@@ -149,6 +149,8 @@ async function checkPackedExports(
     ".": "src/index.ts",
     "./browser": "src/browser.ts",
     "./server": "src/server.ts",
+    "./service-worker": "src/service-worker.ts",
+    "./worker": "src/worker.ts",
     "./jsx-runtime": "src/yvee/jsx-runtime.ts",
     "./jsx-dev-runtime": "src/yvee/jsx-runtime.ts",
   };
@@ -330,7 +332,7 @@ try {
     throw new Error(`Unexpected package contents. Expected ${expectedPaths.join(", ")}, got ${paths.join(", ")}`);
   }
   const manifest = JSON.parse(await readFile(join(build, "package.json"), "utf8")) as { exports: Record<string, { default: string; types: string }> };
-  if (![".", "./browser", "./server", "./jsx-runtime", "./jsx-dev-runtime"].every(path => manifest.exports[path])) {
+  if (![".", "./browser", "./server", "./service-worker", "./worker", "./jsx-runtime", "./jsx-dev-runtime"].every(path => manifest.exports[path])) {
     throw new Error(`Missing expected package export: ${Object.keys(manifest.exports).join(", ")}`);
   }
   const exports = Object.entries(manifest.exports);
@@ -450,6 +452,9 @@ const unknown = <classic-unknown value={10} />;
 void [item, group, custom, invalid, invalidCustom, unknown, dom, frag, DOM];
 `;
   for (const consumer of [npmConsumer, bunConsumer]) {
+    await cp(join(root, "type-tests", "worker-browser.ts"), join(consumer, "worker-browser.mts"));
+    await cp(join(root, "type-tests", "worker-host.ts"), join(consumer, "worker-host.mts"));
+    await cp(join(root, "type-tests", "service-worker.ts"), join(consumer, "service-worker.mts"));
     await writeFile(join(consumer, "consumer.auto.tsx"), fixture);
     await writeFile(join(consumer, "consumer.classic.tsx"), classicFixture);
     await cp(join(root, "type-tests", "platform-entries", "platform.node.ts.fixture"), join(consumer, "platform.node.mts"));
@@ -459,6 +464,16 @@ void [item, group, custom, invalid, invalidCustom, unknown, dom, frag, DOM];
     });
     await json(join(consumer, "tsconfig.auto.json"), tsConfig);
     await json(join(consumer, "tsconfig.classic.json"), classicConfig);
+    for (const [name, lib] of [["worker-browser", "DOM"], ["worker-host", "WebWorker"]] as const) {
+      await json(join(consumer, `tsconfig.${name}.json`), {
+        compilerOptions: { target: "ES2022", module: "NodeNext", moduleResolution: "NodeNext", strict: true, noEmit: true, skipLibCheck: false, types: [], lib: ["ES2022", lib] },
+        files: [`./${name}.mts`],
+      });
+    }
+    await json(join(consumer, "tsconfig.service-worker.json"), {
+      compilerOptions: { target: "ES2022", module: "NodeNext", moduleResolution: "NodeNext", strict: true, noEmit: true, skipLibCheck: true, lib: ["ES2022", "DOM"] },
+      files: ["./service-worker.mts"],
+    });
     await json(join(consumer, "tsconfig.platform-node.json"), {
       compilerOptions: { target: "ES2022", module: "NodeNext", moduleResolution: "NodeNext", strict: true, exactOptionalPropertyTypes: true, noUncheckedIndexedAccess: true, noEmit: true, skipLibCheck: true, lib: ["ES2022", "DOM"] },
       files: ["./platform.node.mts"],
@@ -478,6 +493,8 @@ void [item, group, custom, invalid, invalidCustom, unknown, dom, frag, DOM];
   for (const consumer of [npmConsumer, bunConsumer]) {
     run("bun", ["run", tsc, "--noEmit", "-p", "tsconfig.auto.json"], consumer);
     run("bun", ["run", tsc, "--noEmit", "-p", "tsconfig.classic.json"], consumer);
+    run("bun", ["run", tsc, "--noEmit", "-p", "tsconfig.service-worker.json"], consumer);
+    for (const name of ["worker-browser", "worker-host"]) run("bun", ["run", tsc, "--noEmit", "-p", `tsconfig.${name}.json`], consumer);
     run("bun", ["run", tsc, "--noEmit", "-p", "tsconfig.platform-node.json"], consumer);
     run("bun", ["run", tsc, "--noEmit", "-p", "tsconfig.platform-bundler.json"], consumer);
   }
@@ -509,6 +526,14 @@ import * as runtime from "yvee/jsx-runtime";
 import * as devRuntime from "yvee/jsx-dev-runtime";
 import { BrowserYvee } from "yvee/browser";
 import { ServerYvee } from "yvee/server";
+import { registerServiceWorker, serveOffline } from "yvee/service-worker";
+import { workerClient, serveWorker } from "yvee/worker";
+assert.equal(typeof workerClient, "function");
+assert.equal(typeof serveWorker, "function");
+await assert.rejects(workerClient(() => { throw new Error("factory called"); }).call("missing", null), /browser window/);
+assert.equal(typeof registerServiceWorker, "function");
+assert.equal(typeof serveOffline, "function");
+assert.equal(await registerServiceWorker("/sw.js", { scope: "/" }), undefined);
 const [fromRoot, fromRuntime] = await Promise.all([
   root.dom("div", { id: "root" }), runtime.jsx("div", { id: "runtime" }),
 ]);

@@ -41,6 +41,8 @@ For an at-a-glance capability map, see [Yvee features](features.md).
 - [Server rendering and hydration](rendering.md#server-rendering): request
   data, status results, matching-node adoption, mismatch replacement, trust
   boundaries and CSP nonces.
+- [Service workers and public offline pages](workers.md): opt-in registration,
+  public precaching and scoped deployment.
 - [Assets and nested deployments](assets.md): client entries, CSS head links,
   emitted JavaScript/CSS/chunks, path prefixes and failure behavior.
 - [Build and migration notes](build-and-migration.md): Yvee's own package build,

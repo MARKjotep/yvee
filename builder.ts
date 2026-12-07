@@ -26,7 +26,7 @@ const jsx = {
  * and JSX modules resolve to one shared copy of runtime classes.
  */
 const Ov = new Oven({
-  files: ["./index.ts", "./browser.ts", "./server.ts", "./jsx-runtime.ts"],
+  files: ["./index.ts", "./browser.ts", "./server.ts", "./service-worker.ts", "./worker.ts", "./jsx-runtime.ts"],
   external: [],
   jsx,
   minify: buildMode === "production"
@@ -39,6 +39,8 @@ const RP = new Roll({
     index: "./index.d.ts",
     browser: "./browser.d.ts",
     server: "./server.d.ts",
+    "service-worker": "./service-worker.d.ts",
+    worker: "./worker.d.ts",
   },
 }).paths({
   "@": "",
@@ -46,7 +48,7 @@ const RP = new Roll({
 
 // Bun may emit an empty shared module for a type-only barrel. Remove it only
 // after walking emitted JS imports from every public runtime entry.
-const runtimeEntries = ["index.js", "browser.js", "server.js", "jsx-runtime.js"];
+const runtimeEntries = ["index.js", "browser.js", "server.js", "service-worker.js", "worker.js", "jsx-runtime.js"];
 const distRoot = resolve("./dist");
 const validateRuntimeGraph = async (): Promise<void> => {
   const reachable = new Set<string>();
@@ -74,7 +76,7 @@ const validateRuntimeGraph = async (): Promise<void> => {
     }
   };
   for (const entry of runtimeEntries) await visit(entry);
-  const declarationEntries = ["index.d.ts", "browser.d.ts", "server.d.ts", "assets.d.ts"];
+  const declarationEntries = ["index.d.ts", "browser.d.ts", "server.d.ts", "service-worker.d.ts", "worker.d.ts", "assets.d.ts"];
   for (const entry of [...runtimeEntries, ...declarationEntries]) {
     await readFile(resolve(distRoot, entry));
   }

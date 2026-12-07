@@ -69,6 +69,21 @@ route("/")(Home);
       if (!result.success || !result.metafile) throw new Error(`${consumer.name}/${name} bundle failed: ${result.logs.map(log => log.message).join("\n")}`);
       results.set(name, { graph: result.metafile as Metafile, outdir });
     }
+    // Service worker consumers must not pull the UI or server facades into their graph.
+    const serviceEntry = join(consumer.path, "service-worker.ts");
+    await writeFile(serviceEntry, `import { serveOffline, registerServiceWorker } from "yvee/service-worker"; globalThis.yveeServiceWorker = [serveOffline, registerServiceWorker];`);
+    const serviceResult = await Bun.build({ entrypoints: [serviceEntry], outdir: join(outputRoot, "service-worker"), target: "browser", format: "esm", minify: true, metafile: true });
+    if (!serviceResult.success || !serviceResult.metafile) throw new Error(`${consumer.name}/service-worker bundle failed`);
+    const serviceInputs = Object.values((serviceResult.metafile as Metafile).outputs).flatMap(output => Object.keys(output.inputs)).map(path => path.replaceAll("\\", "/"));
+    if (!serviceInputs.some(path => /node_modules\/yvee\/dist\/service-worker\.js$/.test(path))) throw new Error(`${consumer.name}/service-worker: missing installed entry`);
+    if (serviceInputs.some(path => /node_modules\/yvee\/dist\/(?:index|browser|server)(?:-[^/]*)?\.js$/.test(path))) throw new Error(`${consumer.name}/service-worker: UI or server code entered bundle`);
+    const workerEntry = join(consumer.path, "worker.ts");
+    await writeFile(workerEntry, `import { workerClient, serveWorker } from "yvee/worker"; globalThis.yveeWorker = [workerClient, serveWorker];`);
+    const workerResult = await Bun.build({ entrypoints: [workerEntry], outdir: join(outputRoot, "worker"), target: "browser", format: "esm", minify: true, metafile: true });
+    if (!workerResult.success || !workerResult.metafile) throw new Error(`${consumer.name}/worker bundle failed`);
+    const workerInputs = Object.values((workerResult.metafile as Metafile).outputs).flatMap(output => Object.keys(output.inputs)).map(path => path.replaceAll("\\", "/"));
+    if (!workerInputs.some(path => /node_modules\/yvee\/dist\/worker\.js$/.test(path))) throw new Error(`${consumer.name}/worker: missing installed entry`);
+    if (workerInputs.some(path => /node_modules\/yvee\/dist\/(?:index|browser|server)(?:-[^/]*)?\.js$/.test(path))) throw new Error(`${consumer.name}/worker: UI or server code entered bundle`);
     function closure(name: BuildName) {
       const { graph } = results.get(name)!;
       const all = Object.entries(graph.outputs);
@@ -94,6 +109,7 @@ route("/")(Home);
     const closures = Object.fromEntries((Object.keys(fixtures) as BuildName[]).map(name => [name, closure(name)])) as Record<BuildName, ReturnType<typeof closure>>;
     const has = (name: BuildName, pattern: RegExp) => [...closures[name].inputs.keys()].some(path => pattern.test(path.replaceAll("\\", "/")));
     for (const name of Object.keys(fixtures) as BuildName[]) {
+      if (has(name, /node_modules\/yvee\/dist\/(?:worker|service-worker)\.js$/)) throw new Error(`${consumer.name}/${name}: worker entry entered platform bundle`);
       if (has(name, /(?:^|\/)node_modules\/yvee\/src\//)) throw new Error(`${consumer.name}/${name}: bundle resolved package source instead of installed dist`);
       if (!has(name, /node_modules\/yvee\/dist\/index\.js$/)) throw new Error(`${consumer.name}/${name}: package root entry was not positively attributed to emitted dist JS`);
       if (name === "browser" && has(name, /node_modules\/yvee\/dist\/server\.js$/)) throw new Error(`${consumer.name}: browser facade attributed server entry`);

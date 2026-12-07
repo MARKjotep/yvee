@@ -155,10 +155,11 @@ range is implied beyond the tested targets above.
 
 No observer API (`IntersectionObserver`, `ResizeObserver`, or
 `MutationObserver`) use is established by the audited source paths, so none is
-listed as a framework requirement. The source paths also do not establish an
-offline detection or service-worker policy; IndexedDB support alone does not
-promise offline operation. Optional APIs and environment-specific paths should
-be feature-detected or injected by consumers as appropriate.
+listed as a framework requirement. The experimental [service-worker helper](workers.md)
+covers explicitly public offline resources; its packed-package and browser
+acceptance remain pending. IndexedDB support alone does not promise offline
+operation. Optional APIs and environment-specific paths should be feature-detected
+or injected by consumers as appropriate.
 
 ## 0.2.0 package and API compatibility
 

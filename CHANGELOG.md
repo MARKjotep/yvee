@@ -8,6 +8,14 @@ See the [0.2.2 release notes](docs/release-notes-0.2.2.md) and the
 [release record](docs/release-process-0.2.0.md#020-release-record) remain
 available.
 
+## 0.2.3 — prepared 2026-12-07
+
+- Add experimental `yvee/worker` for typed dedicated worker calls, cancellation, transfers and scoped disposal.
+- Add experimental `yvee/service-worker` for explicit registration and a public offline fallback with scoped precaching.
+- Document worker deployment, SSR behavior and offline stylesheet credentials.
+
+The currently published npm version is 0.2.2.
+
 ## 0.2.2 — prepared 2026-12-06
 
 Work after the published `yvee@0.2.1`, addressing issues reported against that

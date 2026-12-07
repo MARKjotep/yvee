@@ -125,8 +125,20 @@ state; blocked storage and malformed data follow documented error behavior.
 Analytics tests pin exact events for mount, hydration, navigation, history,
 redirects, denial, cancellation, and address-only changes, and callback failures
 do not interrupt navigation. Yvee does not provide a general request cache,
-pagination, mutation layer, or offline/PWA system. See [data](data.md) and
+pagination, or mutation layer. See [data](data.md) and
 [state](state.md).
+
+## Public offline pages
+
+**What Yvee provides — Experimental.** The opt-in `yvee/service-worker`
+entry registers an application-provided worker and supports a scoped public
+offline fallback and explicit public assets. Applications own their worker,
+files, and deployment. This is not a general offline application or PWA system.
+
+**Acceptance guideline.** The deployed worker installs only explicitly public
+resources, preserves an active version when an update fails, and leaves private
+data outside its cache. Browser and packed-package acceptance for this addition
+remains pending. See [service workers](workers.md).
 
 ## Security, privacy, forms, and accessibility
 
@@ -185,7 +197,7 @@ the runnable [examples](../examples/README.md).
 Yvee does not provide a generic plugin registry, HMR workflow, DevTools
 inspector, scaffolder, compiler optimization, framework-owned transitions,
 automatic intent/viewport prefetch, generic query or mutation cache, or a
-service-worker offline system. Rossa client/schema/full-stack integration,
+general offline/PWA system. Rossa client/schema/full-stack integration,
 Xessa, Ahrra/WebView, and Herrah deployment are not supported integration
 claims for this release scope. A recipe or example that uses an application
 adapter does not add that behavior to Yvee's core contract.
