@@ -29,6 +29,7 @@ const Ov = new Oven({
   files: ["./index.ts", "./browser.ts", "./server.ts", "./service-worker.ts", "./worker.ts", "./jsx-runtime.ts"],
   external: [],
   jsx,
+  build: { emitDCEAnnotations: true },
   minify: buildMode === "production"
     ? { identifiers: true, whitespace: true, syntax: true }
     : { identifiers: false, whitespace: false, syntax: false },

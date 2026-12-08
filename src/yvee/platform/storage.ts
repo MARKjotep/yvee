@@ -175,5 +175,5 @@ export class BrowserStore {
   }
 }
 
-export const local = new BrowserStore("localStorage");
-export const session = new BrowserStore("sessionStorage");
+export const local = /* @__PURE__ */ new BrowserStore("localStorage");
+export const session = /* @__PURE__ */ new BrowserStore("sessionStorage");

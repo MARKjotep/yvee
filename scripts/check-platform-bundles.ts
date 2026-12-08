@@ -1,7 +1,7 @@
 import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { gzipSync } from "node:zlib";
+import { brotliCompressSync, gzipSync } from "node:zlib";
 
 const root = resolve(import.meta.dir, "..");
 const scratch = await mkdtemp(join(tmpdir(), "yvee-packed-platform-"));
@@ -35,22 +35,21 @@ try {
     else run("bun", ["install", "--offline", `--cache-dir=${bunCache}`], consumer.path);
   }
 
-  const shared = `import { Page, route } from "yvee";
-class Home extends Page { override body() { return <main><h1>Platform graph</h1><p>same fixture</p></main>; } }
+  const route = `class Home extends Page { override body() { return <main><h1>Platform graph</h1><p>same fixture</p></main>; } }
 route("/")(Home);
 `;
+  const rootShared = `import { Page, route } from "yvee";\n${route}`;
+  const browserShared = `import { Page, route } from "yvee/browser";\n${route}`;
   const fixtures = {
-    "root-browser": `${shared}import { Yvee } from "yvee"; const app = new Yvee({ id: "graph" }); app.register(Home); void app.mount();
-`,
-    "browser": `${shared}import { BrowserYvee } from "yvee/browser"; const app = new BrowserYvee({ id: "graph" }); app.register(Home); void app.mount();
-`,
-    "root-server": `${shared}import { Yvee } from "yvee"; const app = new Yvee({ id: "graph" }); app.register(Home); void app.renderHTML("/");
-`,
-    "server": `${shared}import { ServerYvee } from "yvee/server"; const app = new ServerYvee({ id: "graph" }); app.register(Home); void app.renderHTML("/");
-`,
+    "root-browser": `${rootShared}import { Yvee } from "yvee"; const app = new Yvee({ id: "graph" }); app.register(Home); void app.render();`,
+    "root-browser-storage": `${rootShared}import { Yvee, local } from "yvee"; const app = new Yvee({ id: "graph" }); app.register(Home); void app.render(); Reflect.set(globalThis, "graphStorage", local.versioned("graph", { version: 1, validate: (value: unknown): value is string => typeof value === "string", fallback: () => "" }));`,
+    "root-browser-socket": `${rootShared}import { Yvee, SocketHub } from "yvee"; const app = new Yvee({ id: "graph" }); app.register(Home); void app.render(); globalThis.graphSocket = SocketHub;`,
+    "browser": `${browserShared}import { BrowserYvee } from "yvee/browser"; const app = new BrowserYvee({ id: "graph" }); app.register(Home); void app.mount();`,
+    "root-server": `${rootShared}import { Yvee } from "yvee"; const app = new Yvee({ id: "graph" }); app.register(Home); void app.renderHTML("/");`,
+    "server": `import { Page, route, ServerYvee } from "yvee/server";\n${route}const app = new ServerYvee({ id: "graph" }); app.register(Home); void app.renderHTML("/");`,
   };
   type BuildName = keyof typeof fixtures;
-  type Metafile = { outputs: Record<string, { entryPoint?: string; imports: Array<{ path: string; external?: boolean }>; bytes: number; inputs: Record<string, { bytesInOutput: number }> }> };
+  type Metafile = { outputs: Record<string, { entryPoint?: string; imports: Array<{ path: string; external?: boolean; kind?: string }>; bytes: number; inputs: Record<string, { bytesInOutput: number }> }> };
   for (const consumer of consumers) {
     const outputRoot = join(scratch, `out-${consumer.name}`);
     await mkdir(outputRoot);
@@ -84,7 +83,7 @@ route("/")(Home);
     const workerInputs = Object.values((workerResult.metafile as Metafile).outputs).flatMap(output => Object.keys(output.inputs)).map(path => path.replaceAll("\\", "/"));
     if (!workerInputs.some(path => /node_modules\/yvee\/dist\/worker\.js$/.test(path))) throw new Error(`${consumer.name}/worker: missing installed entry`);
     if (workerInputs.some(path => /node_modules\/yvee\/dist\/(?:index|browser|server)(?:-[^/]*)?\.js$/.test(path))) throw new Error(`${consumer.name}/worker: UI or server code entered bundle`);
-    function closure(name: BuildName) {
+    function closure(name: BuildName, includeDynamic = true) {
       const { graph } = results.get(name)!;
       const all = Object.entries(graph.outputs);
       const entry = all.find(([, meta]) => meta.entryPoint?.endsWith(`${name}.tsx`));
@@ -101,7 +100,7 @@ route("/")(Home);
         const [path, meta] = found;
         reachable.add(key);
         for (const [input, contribution] of Object.entries(meta.inputs)) inputs.set(input, (inputs.get(input) ?? 0) + contribution.bytesInOutput);
-        for (const edge of meta.imports) if (!edge.external) visit(resolve(dirname(key), edge.path));
+        for (const edge of meta.imports) if (!edge.external && (includeDynamic || edge.kind !== "dynamic-import")) visit(resolve(dirname(key), edge.path));
       };
       visit(resolve(results.get(name)!.outdir, entry[0]));
       return { graph, reachable, inputs, entry: entry[0] };
@@ -111,29 +110,49 @@ route("/")(Home);
     for (const name of Object.keys(fixtures) as BuildName[]) {
       if (has(name, /node_modules\/yvee\/dist\/(?:worker|service-worker)\.js$/)) throw new Error(`${consumer.name}/${name}: worker entry entered platform bundle`);
       if (has(name, /(?:^|\/)node_modules\/yvee\/src\//)) throw new Error(`${consumer.name}/${name}: bundle resolved package source instead of installed dist`);
-      if (!has(name, /node_modules\/yvee\/dist\/index\.js$/)) throw new Error(`${consumer.name}/${name}: package root entry was not positively attributed to emitted dist JS`);
+      const expectedEntry = name === "browser" ? "browser" : name === "server" ? "server" : "index";
+      // Re-export-only entries can have zero emitted bytes but still identify the resolved entry.
+      if (!has(name, new RegExp(`node_modules/yvee/dist/${expectedEntry}\\.js$`))) throw new Error(`${consumer.name}/${name}: missing resolved ${expectedEntry} entry`);
       if (name === "browser" && has(name, /node_modules\/yvee\/dist\/server\.js$/)) throw new Error(`${consumer.name}: browser facade attributed server entry`);
       if (name === "server" && has(name, /node_modules\/yvee\/dist\/browser\.js$/)) throw new Error(`${consumer.name}: server facade attributed browser entry`);
     }
+    const emittedText = async (name: BuildName) => (await Promise.all([...closures[name].reachable].map(path => readFile(path, "utf8")))).join("\n");
+    const texts = Object.fromEntries(await Promise.all((Object.keys(fixtures) as BuildName[]).map(async name => [name, await emittedText(name)]))) as Record<BuildName, string>;
+    const diagnostics = {
+      storage: "Storage versions must be positive integers.",
+      storageInstance: "localStorage",
+      websocket: "WebSocket is not available in this environment.",
+      ssr: "SSR data must be plain data; use dataFactory for request-owned services.",
+    };
+    for (const [control, diagnostic] of [["root-browser-storage", diagnostics.storage], ["root-browser-storage", diagnostics.storageInstance], ["root-browser-socket", diagnostics.websocket], ["server", diagnostics.ssr]] as const) {
+      if (!texts[control].includes(diagnostic)) throw new Error(`${consumer.name}/${control}: positive control missing diagnostic ${diagnostic}`);
+    }
+    for (const [name, diagnostic] of [["root-browser", diagnostics.storage], ["root-browser", diagnostics.storageInstance], ["browser", diagnostics.storage], ["browser", diagnostics.websocket], ["browser", diagnostics.ssr]] as const) {
+      if (texts[name].includes(diagnostic)) throw new Error(`${consumer.name}/${name}: unexpected implementation diagnostic ${diagnostic}`);
+    }
     const measure = async (name: BuildName) => {
-      const c = closures[name];
+      const c = closure(name, false);
       const ordered = [...c.reachable].sort();
       const buffers = await Promise.all(ordered.map(path => readFile(path)));
       const packageInputs = [...c.inputs.entries()].filter(([path, bytes]) => path.includes("node_modules/yvee/dist/") && bytes > 0).map(([path, bytes]) => ({ path: path.replaceAll("\\", "/"), bytes }));
       if (!packageInputs.length || packageInputs.some(({ path }) => !path.endsWith(".js"))) throw new Error(`${consumer.name}/${name}: source attribution did not map to emitted package JavaScript`);
       const attributionToEmittedOutputs = packageInputs.map(input => {
         const outputs = Object.entries(c.graph.outputs).flatMap(([output, metadata]) => {
+          if (!c.reachable.has(resolve(results.get(name)!.outdir, output))) return [];
           const contribution = Object.entries(metadata.inputs).find(([path, value]) => path.replaceAll("\\", "/") === input.path && value.bytesInOutput > 0)?.[1];
           return contribution ? [{ path: resolve(results.get(name)!.outdir, output).replaceAll("\\", "/"), bytes: metadata.bytes, packageBytesInOutput: contribution.bytesInOutput }] : [];
         });
-        if (!outputs.length || outputs.some(output => !c.reachable.has(resolve(output.path)))) throw new Error(`${consumer.name}/${name}: attributed module ${input.path} has no reachable emitted output`);
+        if (!outputs.length) throw new Error(`${consumer.name}/${name}: attributed module ${input.path} has no reachable emitted output`);
         return { ...input, emittedOutputs: outputs };
       });
-      return { raw: Buffer.concat(buffers).byteLength, gzip: gzipSync(Buffer.concat(buffers), { level: 9 }).byteLength, attributionToEmittedOutputs };
+      const raw = buffers.reduce((bytes, buffer) => bytes + buffer.byteLength, 0);
+      const gzip = buffers.reduce((bytes, buffer) => bytes + gzipSync(buffer, { level: 9 }).byteLength, 0);
+      const brotli = buffers.reduce((bytes, buffer) => bytes + brotliCompressSync(buffer).byteLength, 0);
+      return { raw, gzip, brotli, attributionToEmittedOutputs };
     };
-    for (const [left, right] of [["root-browser", "browser"], ["root-server", "server"]] as const) {
+    for (const [left, right] of [["root-browser", "browser"], ["root-browser", "root-browser-storage"], ["root-server", "server"]] as const) {
       const [a, b] = await Promise.all([measure(left), measure(right)]);
-      console.log(`${consumer.name} installed tarball: ${left} vs ${right} (same JSX route behavior; Bun bundler ${Bun.version}; minified ESM)`);
+      console.log(`${consumer.name} installed tarball: ${left} vs ${right} (same JSX route behavior; Bun bundler ${Bun.version}; minified ESM, initial static closure)`);
       console.log(JSON.stringify({ [left]: a, [right]: b }, null, 2));
     }
   }

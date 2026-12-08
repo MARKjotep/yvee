@@ -2,19 +2,24 @@
 
 All notable changes to `yvee` are recorded here.
 
-See the [0.2.2 release notes](docs/release-notes-0.2.2.md) and the
+See the [0.2.4 release notes](docs/release-notes-0.2.4.md), the
+[0.2.3 release notes](docs/release-notes-0.2.3.md), the
+[0.2.2 release notes](docs/release-notes-0.2.2.md), and the
 [0.2.1 release notes](docs/release-notes-0.2.1.md). The
 [0.2.0 release notes](docs/release-notes-0.2.0.md) and
 [release record](docs/release-process-0.2.0.md#020-release-record) remain
 available.
+
+## 0.2.4 — prepared 2026-12-08
+
+- Preserve tree-shaking hints in the published JavaScript so consumer bundlers can drop unused browser storage.
+- Extend the packed bundle checks to verify unused storage is dropped, used storage is retained, and the browser entry excludes server rendering and WebSocket support.
 
 ## 0.2.3 — prepared 2026-12-07
 
 - Add experimental `yvee/worker` for typed dedicated worker calls, cancellation, transfers and scoped disposal.
 - Add experimental `yvee/service-worker` for explicit registration and a public offline fallback with scoped precaching.
 - Document worker deployment, SSR behavior and offline stylesheet credentials.
-
-The currently published npm version is 0.2.2.
 
 ## 0.2.2 — prepared 2026-12-06
 

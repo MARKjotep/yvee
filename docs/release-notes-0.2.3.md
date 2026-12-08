@@ -1,6 +1,6 @@
 # Yvee 0.2.3 release notes
 
-Status: prepared. The currently published npm version is 0.2.2.
+Published to npm as `yvee@0.2.3`.
 
 This patch adds two experimental, opt-in entries. `yvee/worker` provides typed calls to dedicated workers with cancellation and disposal. `yvee/service-worker` provides explicit registration and a public offline fallback with scoped precaching.
 
