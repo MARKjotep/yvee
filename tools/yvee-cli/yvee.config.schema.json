@@ -1,0 +1,170 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Yvee CLI configuration",
+  "description": "Configuration for the Bun-based Yvee application CLI.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "browserEntry"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "Editor-only reference to this JSON Schema.",
+      "minLength": 1
+    },
+    "outputMode": {
+      "type": "string",
+      "description": "Use split browser/server output, or one source-relative browser/SSR tree for your own HTTP host.",
+      "enum": [
+        "split",
+        "mirrored-universal"
+      ],
+      "default": "split"
+    },
+    "browserEntry": {
+      "type": "string",
+      "description": "Project-relative browser entry. Mirrored mode requires an index.ts, index.tsx, index.js, or index.jsx at the source root.",
+      "minLength": 1
+    },
+    "serverEntry": {
+      "type": "string",
+      "description": "Project-relative Bun server entry. Required for split output; omit in mirrored mode.",
+      "minLength": 1
+    },
+    "basePath": {
+      "type": "string",
+      "description": "URL mount prefix, such as / or /portal. Can be overridden by --base.",
+      "default": "/",
+      "pattern": "^/(?:[A-Za-z0-9_~-][A-Za-z0-9._~-]*(?:/[A-Za-z0-9_~-][A-Za-z0-9._~-]*)*/?)?$"
+    },
+    "css": {
+      "type": "string",
+      "description": "file emits standalone CSS URLs for HTML links; bundle uses the Bun CSS bundler. Mirrored mode requires file.",
+      "enum": [
+        "file",
+        "bundle"
+      ],
+      "default": "file"
+    },
+    "sourceRoot": {
+      "type": "string",
+      "description": "Mirrored mode only: project-relative client source directory.",
+      "default": "src",
+      "pattern": "^[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*$",
+      "not": {
+        "pattern": "(^|/)(server|node_modules)(/|$)"
+      }
+    },
+    "publicOut": {
+      "type": "string",
+      "description": "Mirrored mode only: project-relative public client directory.",
+      "default": "client",
+      "pattern": "^[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*$",
+      "not": {
+        "pattern": "(^|/)(server|node_modules)(/|$)"
+      }
+    },
+    "external": {
+      "type": "object",
+      "description": "Bun external package specifiers by target.",
+      "additionalProperties": false,
+      "properties": {
+        "browser": {
+          "type": "array",
+          "description": "Browser externals must resolve in the browser, for example through an import map.",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[^\\s\\x00-\\x1f\\x7f](?:[^\\x00-\\x1f\\x7f]*[^\\s\\x00-\\x1f\\x7f])?$"
+          }
+        },
+        "server": {
+          "type": "array",
+          "description": "Server externals must be available to Bun. Leave empty or omit in mirrored mode.",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[^\\s\\x00-\\x1f\\x7f](?:[^\\x00-\\x1f\\x7f]*[^\\s\\x00-\\x1f\\x7f])?$"
+          }
+        }
+      }
+    },
+    "prerender": {
+      "type": "object",
+      "description": "Static HTML export in split mode. Runs only with --prerender.",
+      "additionalProperties": false,
+      "required": [
+        "renderer",
+        "origin",
+        "routes"
+      ],
+      "properties": {
+        "renderer": {
+          "type": "string",
+          "description": "Project-relative module that returns HTML and status.",
+          "minLength": 1
+        },
+        "origin": {
+          "type": "string",
+          "description": "HTTP(S) origin, without credentials, path, query or fragment.",
+          "pattern": "^https?://[^/?#@\\s]+/?$",
+          "examples": [
+            "https://example.com"
+          ]
+        },
+        "routes": {
+          "type": "array",
+          "description": "Explicit public paths without the mount prefix, parameters, query, or fragment.",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^(?!/assets(?:/|$))(?:/|(?:/[A-Za-z0-9_-][A-Za-z0-9._~-]*)+)$"
+          },
+          "examples": [
+            [
+              "/",
+              "/about"
+            ]
+          ]
+        }
+      }
+    }
+  },
+  "if": {
+    "required": [
+      "outputMode"
+    ],
+    "properties": {
+      "outputMode": {
+        "const": "mirrored-universal"
+      }
+    }
+  },
+  "then": {
+    "properties": {
+      "css": {
+        "const": "file"
+      },
+      "serverEntry": false,
+      "prerender": false,
+      "external": {
+        "properties": {
+          "server": {
+            "maxItems": 0
+          }
+        }
+      }
+    }
+  },
+  "else": {
+    "required": [
+      "serverEntry"
+    ],
+    "properties": {
+      "sourceRoot": false,
+      "publicOut": false
+    }
+  }
+}

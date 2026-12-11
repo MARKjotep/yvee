@@ -17,6 +17,7 @@ available.
 - Add opt-in mirrored CLI output for existing HTTP hosts. The browser and SSR host use the same compiled entry, and CSS and lazy chunks keep source-relative paths.
 - Check the compiled renderer before atomically activating a new client tree. A failed build keeps the last working output.
 - Keep the existing split build and its CLI options as the default.
+- Ship a JSON Schema for config autocomplete and validation, linked from new starters.
 
 ## 0.2.5 — prepared 2026-12-11
 

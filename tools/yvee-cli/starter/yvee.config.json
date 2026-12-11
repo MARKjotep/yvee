@@ -1,4 +1,5 @@
 {
+  "$schema": "./node_modules/yvee/tools/yvee-cli/yvee.config.schema.json",
   "browserEntry": "browser.ts",
   "serverEntry": "server.ts",
   "basePath": "/"

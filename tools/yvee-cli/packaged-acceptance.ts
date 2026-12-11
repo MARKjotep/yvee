@@ -260,7 +260,14 @@ try{
     const browserEntry=join(app,"browser.ts");
     await writeFile(browserEntry,'import "./extra.css";\n'+await readFile(browserEntry,"utf8"));
     const configPath=join(app,"yvee.config.json"),configText=await readFile(configPath,"utf8");
-    await writeFile(configPath,JSON.stringify({...JSON.parse(configText),css:"bundle"}));
+    const config=JSON.parse(configText);
+    assert.equal(config.$schema,"./node_modules/yvee/tools/yvee-cli/yvee.config.schema.json");
+    const schema=JSON.parse(await readFile(resolve(app,config.$schema),"utf8"));
+    assert.deepEqual(schema.properties.outputMode.enum,["split","mirrored-universal"]);
+    assert.deepEqual(schema.properties.css.enum,["file","bundle"]);
+    assert.equal(schema.then.properties.css.const,"file");
+    assert.equal(schema.then.properties.serverEntry,false);
+    await writeFile(configPath,JSON.stringify({...config,css:"bundle"}));
     for (const [flags,mode] of [[[],"bundle"],[["--css","file"],"file"]] as [string[],string][]) {
       const generation=exec(cli,["build","--root",app,...flags],sandbox);
       assert.equal(JSON.parse(await readFile(join(generation,"manifest.json"),"utf8")).cssMode,mode);

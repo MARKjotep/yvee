@@ -18,6 +18,10 @@ hashed assets separately. See the
 [CLI host guide](../tools/yvee-cli/README.md#mirrored-output-for-an-existing-http-host)
 for serving and caching rules.
 
+The package also ships an editor schema for `yvee.config.json`. A new
+starter links it automatically; existing apps can add the
+[`$schema` reference](../tools/yvee-cli/README.md#editor-autocomplete).
+
 ## Release
 
 Use Bun 1.4.5 and the frozen lockfile. The manual candidate workflow takes the

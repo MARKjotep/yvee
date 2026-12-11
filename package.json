@@ -61,6 +61,7 @@
     "tools/yvee-cli/commands.ts",
     "tools/yvee-cli/dev.ts",
     "tools/yvee-cli/prerender.ts",
+    "tools/yvee-cli/yvee.config.schema.json",
     "tools/yvee-cli/starter"
   ],
   "scripts": {

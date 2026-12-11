@@ -32,6 +32,23 @@ The application needs a local Yvee install, a `tsconfig.json` configuring automa
 
 The optional CLI base overrides the config. Both graphs receive the compile-time string constant `__YVEE_BASE__`. The browser graph is a split ESM build; the server graph is a separate Bun build. The returned path identifies one complete generation, not a global current pointer. Resolve `manifest.json` relative to the emitted server module rather than the working directory. Serve only exact `assets` entries. The hash in the public URL covers every artifact name and its SHA-256, so an immutable URL cannot be reused for different bytes. A failed build does not replace or invalidate older generations.
 
+## Editor autocomplete
+
+New apps generated with `yvee new` point their config to the schema in their
+installed Yvee package. After `bun install` or `npm install`, open
+`yvee.config.json` in a JSON Schema-aware editor such as VS Code for key
+and value suggestions. For an existing app, add this field to the config:
+
+~~~json
+{
+  "$schema": "./node_modules/yvee/tools/yvee-cli/yvee.config.schema.json"
+}
+~~~
+
+Keep your existing fields. If your dependencies are hoisted, adjust the
+relative path to your installed copy. The CLI does not fetch or use the
+schema at runtime.
+
 ## CSS and external packages
 
 `file` is the default. The CLI copies the original `.css` bytes to immutable

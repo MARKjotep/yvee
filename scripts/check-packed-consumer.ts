@@ -329,7 +329,7 @@ try {
   const sourceMapFailure = sourceMapGateFailure(mapFiles, sourceMapReferenceCount);
   if (sourceMapFailure) throw new Error(sourceMapFailure);
   const cliPaths = [
-    "browser-build.ts", "build.ts", "cli.ts", "commands.ts", "dev.ts", "mirrored.ts", "prerender.ts",
+    "browser-build.ts", "build.ts", "cli.ts", "commands.ts", "dev.ts", "mirrored.ts", "prerender.ts", "yvee.config.schema.json",
     "starter/README.md", "starter/browser.ts", "starter/lazy-view.tsx", "starter/routes.tsx",
     "starter/server.ts", "starter/style.css", "starter/tsconfig.json", "starter/yvee.config.json",
   ].map(path => `tools/yvee-cli/${path}`);

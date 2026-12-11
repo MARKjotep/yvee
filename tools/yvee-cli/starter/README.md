@@ -14,7 +14,8 @@ For a production-mode build, run `bun run build`; it prints the completed genera
 CSS defaults to standalone files. The starter adds stylesheet URLs from
 `manifest.json` as HTML links, so it works in either mode. Use
 `yvee build --css bundle` to let Bun combine CSS, or set `"css": "bundle"`
-in `yvee.config.json`. In file mode, a default CSS import can supply a
+in `yvee.config.json`. Its `$schema` field enables editor suggestions after
+you install dependencies. In file mode, a default CSS import can supply a
 `<link href>` URL directly. Relative CSS references are not rewritten in
 that mode. Per-target externals go in `external.browser` and
 `external.server` in the same config.
