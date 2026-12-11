@@ -1,6 +1,10 @@
+import { expectTracingNotRetainingStyles } from "./fixture/lifecycle-tracing";
 import { expect, test, type CDPSession, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { inspectSnapshot } from "../scripts/lifecycle-retainer-identity";
+
+// Retained-on-failure traces still collect DOM snapshots during a passing run.
+test.use({ trace: "off" });
 
 const enabled = process.env.YVEE_LIFECYCLE_IDENTITIES === "1";
 const configuredBase = process.env.YVEE_BUN_BASE_PATH && process.env.YVEE_BUN_BASE_PATH !== "/"
@@ -36,6 +40,7 @@ test("production navigation exact heap identity diagnostic", async ({ context, b
     const response = await page.goto(appPath("/"));
     expect(response?.status()).toBe(200);
     await expect(page.locator("body")).toHaveAttribute("data-yvee-ready", "true");
+    await expectTracingNotRetainingStyles(page);
     await expect(page.getByRole("heading", { name: "Home route" })).toBeVisible();
   }
   const cdps = await Promise.all(pages.map(page => context.newCDPSession(page)));

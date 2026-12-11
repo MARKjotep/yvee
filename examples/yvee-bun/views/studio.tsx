@@ -1,7 +1,8 @@
+import { underBase } from "../client-config";
 export const head = () => (
   <>
     <meta property="og:title" content="Field Studio — grow ideas in the open" />
-    <meta property="og:image" content="/assets/greenhouse-hero.png" />
+    <meta property="og:image" content={underBase("/assets/greenhouse-hero.png")} />
   </>
 );
 
@@ -68,7 +69,7 @@ export default function StudioView() {
 
       <footer class="studio-footer">
         <span>Good work takes root.</span>
-        <a href="/metadata">Inspect the SSR data route <span aria-hidden="true">↗</span></a>
+        <a href={underBase("/metadata")}>Inspect the SSR data route <span aria-hidden="true">↗</span></a>
       </footer>
     </article>
   );

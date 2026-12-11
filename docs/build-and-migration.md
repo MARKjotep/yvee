@@ -10,21 +10,23 @@ and [API reference](api-reference.md) for the exported names.
 ## Consumer build choices
 
 A consumer needs a TypeScript/TSX transform configured for Yvee's JSX runtime
-and a build that includes Yvee's browser code in the client bundle. Yvee does
-not ship a framework-specific CLI, bundler plugin, or compatibility adapter.
+and a build that includes Yvee's browser code in the client bundle. The Yvee
+CLI provides a Bun application preset; other bundlers and adapters remain
+application-owned.
 The repository's checks do not establish compatibility with application
 bundlers or framework integrations generally. Treat a consumer-selected build
 system as unverified until the application's own package-entry and deployment
 checks pass; do not infer support for a tool from the package build below.
 
-`builder.ts` is this repository's package build script. It uses `@xyrah/oven`
-to wrap `Bun.Builder`, bundles the root and JSX facade, then rolls up
-TypeScript declarations and copies the wildcard asset declarations. This is a
-maintainer build workflow, not a mandatory consumer dependency or required
-consumer builder. CI pins Bun 1.4.5 for this and the repository checks; see the
-[support policy](support-policy.md) for the tested toolchain boundary. The
-`@xyrah/oven` package is a development dependency. Project scripts are
-defined in `package.json`:
+`builder.ts` is the package build. It uses one direct `Bun.build` call for
+all split runtime entries, followed by `tsc` declaration emission and Rollup
+declaration bundling. Shared classes keep the same runtime identity across
+entrypoints. The package build does not require Oven. CI pins Bun 1.4.5;
+see the [support policy](support-policy.md). The application CLI is a separate
+binary. The package build holds an exclusive workspace lock and leaves the previous
+output in place until a new build has passed its checks. This is local build
+coordination, not a zero-downtime deployment or concurrent reader guarantee.
+Project scripts in `package.json` include:
 
 - `bun run build` runs `bun builder.ts`.
 - `bun run test` runs the Bun test suite.
@@ -117,20 +119,13 @@ own chunk names and output structure, so inspect its output and configure
 runtime URLs accordingly. See [assets and deployment](assets.md) for the
 verified Bun 1.4.5 fixture and its limits.
 
-### Optional Oven application asset recipe
+### Application asset recipe
 
-Applications that already use `@xyrah/oven` can copy the separately named
-`Yvee application asset recipe` from [assets and deployment](assets.md#optional-oven-application-asset-recipe).
-It is opt-in application build configuration: provide the app's entrypoints,
-source directory, output directory and deployment `publicPath`, then enable
-`hashAsset`. Keep the output tree together and make the host mount agree with
-`publicPath`. This recipe does not alter `bun run build`, `builder.ts`, the
-Yvee package contents or the library-build contract.
-
-Oven emits URLs and assets; it does not serve them or set response headers.
-The host application can use long-lived immutable caching for hashed asset
-URLs and revalidation for mutable HTML, as shown in the recipe. This is a
-deployment convention, not a Yvee or Oven guarantee. No hosting provider,
+Applications that manage their own output can use the
+[Bun application asset recipe](assets.md#bun-application-asset-recipe).
+Keep the emitted tree together and set `publicPath` to the deployment mount.
+Use exact emitted asset URLs for immutable caching and revalidate mutable
+HTML, as shown in the recipe. These are host-side responsibilities. No hosting provider,
 CDN, or cache invalidation behavior is implied.
 
 ## Compatibility and migration

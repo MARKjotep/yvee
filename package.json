@@ -1,6 +1,6 @@
 {
   "name": "yvee",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "description": "TypeScript UI framework with reactive state, a TSX renderer, client-side routing with guards, server-side rendering, and browser storage and network helpers.",
   "keywords": [
     "typescript",
@@ -49,8 +49,18 @@
     }
   },
   "sideEffects": false,
+  "bin": {
+    "yvee": "tools/yvee-cli/cli.ts"
+  },
   "files": [
-    "dist"
+    "dist",
+    "tools/yvee-cli/cli.ts",
+    "tools/yvee-cli/build.ts",
+    "tools/yvee-cli/browser-build.ts",
+    "tools/yvee-cli/commands.ts",
+    "tools/yvee-cli/dev.ts",
+    "tools/yvee-cli/prerender.ts",
+    "tools/yvee-cli/starter"
   ],
   "scripts": {
     "init": "bun update && mkdir -p ./src ./dist  ./types && {  [ ! -f ./src/index.ts ] && touch ./src/index.ts; }",
@@ -77,13 +87,14 @@
     "@fontsource/roboto": "^5.3.0",
     "@playwright/test": "^1.65.2",
     "@types/bun": "^1.4.5",
-    "@xyrah/oven": "^0.0.6",
     "@xyrah/u": "^0.0.2",
     "dompurify": "3.5.0",
     "fake-indexeddb": "^6.2.8",
     "typescript": "5.9.3",
     "vite": "^8.4.1",
-    "rossa": "^0.2.1"
+    "rossa": "^0.2.1",
+    "rollup": "4.70.0",
+    "rollup-plugin-dts": "6.5.1"
   },
   "peerDependencies": {},
   "directories": {

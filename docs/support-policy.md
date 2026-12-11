@@ -28,7 +28,7 @@ dirty worktree.
 | CI build/test runtime | Node.js `24.22.1` on `ubuntu-latest` | CI build and test runtime; the package declares no Node.js engine range. |
 | CI build/test runtime | Bun `1.4.5` | CI build and test runtime; not a declared consumer-runtime requirement. |
 | TypeScript check | TypeScript `5.9.3` | Pinned compiler used for strict consumer and packed-package checks; no public TypeScript compatibility range is declared. |
-| Optional first-party build integration | `@xyrah/oven` `0.0.5` with Bun `1.4.5` | Repository package build and isolated TSX/split-route/CSS/source-map fixtures pass. It is a development dependency, not a runtime requirement. T573 | Other Oven versions, arbitrary consumer build setups, or the optional app recipe's unsupported CSS file-URL rewriting. |
+| Optional legacy compatibility fixture | Oven `0.0.6` with Bun `1.4.5` | Isolated legacy asset checks only; install separately in `test/compat/oven`. | Other Oven versions or automatic rewriting of file-loaded CSS URLs. |
 
 These versions record current evidence, not an ongoing promise to support every
 release of the browsers or tools. See
@@ -43,7 +43,7 @@ consumer bundler, works with Yvee.
 
 | Area | Evidence-backed path | What the evidence establishes | Not established |
 | --- | --- | --- | --- |
-| Repository build | Bun `1.4.5` with `@xyrah/oven@0.0.5` (`bun run build`) | Current package build and its emitted package entries use this toolchain. T573 | Compatibility with other framework build tools or arbitrary bundler configurations. |
+| Repository build | Direct Bun `1.4.5` and Rollup declarations (`bun run build`) | Current package entries use split Bun output and bundled TypeScript declarations | Compatibility with other framework build tools or arbitrary bundler configurations. |
 | Package installation and types | Published `yvee@0.1.7` migration baseline plus current dirty `yvee@0.2.0` packed npm/Bun consumers; TypeScript `5.9.3` | T606 compares the published prior tarball; T652 installs and checks the current local pack, export parity, and reproducible package build. T606 · T652 | A clean published 0.2.0 artifact, multi-version npm/Bun/TypeScript matrix, or another package version. |
 | Consumer bundling | Bun browser build and packed npm/Bun consumer checks | The current package exports, types, runtime install and production app fixtures pass their scoped checks. T650 · T652 | npm's bundler, Vite, Webpack, esbuild as a consumer tool, or arbitrary consumer builds. |
 | Platform build graphs | Bun source and packed npm/Bun graph checks | Browser graphs included browser mount and excluded server rendering; server graphs included SSR and excluded browser mount/navigation. T374 | Arbitrary bundlers, user CSS pipelines, or a general tree-shaking guarantee. |
@@ -51,12 +51,10 @@ consumer bundler, works with Yvee.
 
 ## Optional ecosystem integrations
 
-Yvee works as an independent package: `package.json` has no runtime
-dependencies, and the current dirty `0.2.0` pack passes npm and Bun consumer
-checks. `@xyrah/oven@0.0.5` is the only first-party integration with a tested
-version in this release scope; it is used for the repository build and does not
-become a Yvee runtime dependency. Other app builders remain consumer-owned and
-are not declared supported by a compatibility matrix.
+Yvee has no runtime dependencies. Install the legacy Oven compatibility
+fixture only when running its checks; routine package builds, examples and
+packed consumer checks use direct Bun builds. App-selected bundlers remain
+consumer-owned except for the specifically exercised workflows.
 
 Rossa integration is deferred for `0.2.0` because no schema/package contract
 was approved. No Rossa client, typed route, real-time, or SSR integration is

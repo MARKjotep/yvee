@@ -7,6 +7,10 @@ on:
         description: Exact 40-character source commit to build (must equal the selected workflow ref)
         required: true
         type: string
+      package_version:
+        description: Exact stable package version expected in package.json
+        required: true
+        type: string
 
 permissions: {}
 
@@ -15,6 +19,9 @@ jobs:
     name: Test and pack exact candidate
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    outputs:
+      tarball: ${{ steps.candidate.outputs.tarball }}
+      tarball_sha256: ${{ steps.pack.outputs.tarball_sha256 }}
     permissions:
       contents: read
     steps:
@@ -43,6 +50,18 @@ jobs:
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: 24.22.1
+
+      - name: Validate the release version
+        id: candidate
+        env:
+          EXPECTED_VERSION: ${{ inputs.package_version }}
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || { echo "package_version must be a stable release version" >&2; exit 1; }
+          test "$(node -p "require('./package.json').name")" = "yvee"
+          version="$(node -p "require('./package.json').version")"
+          [[ "$version" == "$EXPECTED_VERSION" ]] || { echo "package_version must match package.json" >&2; exit 1; }
+          printf 'version=%s\ntarball=yvee-%s.tgz\n' "$version" "$version" >> "$GITHUB_OUTPUT"
 
       - name: Set up Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
@@ -91,21 +110,28 @@ jobs:
         run: bunx playwright test --config=playwright.production.config.ts
 
       - name: Pack release candidate without lifecycle scripts
+        id: pack
+        env:
+          PACKAGE_VERSION: ${{ steps.candidate.outputs.version }}
+          TARBALL: ${{ steps.candidate.outputs.tarball }}
         run: |
           set -euo pipefail
-          test "$(node -p "require('./package.json').version")" = "0.2.2"
           mkdir -p candidate-artifacts
           npm pack --ignore-scripts --pack-destination candidate-artifacts
-          test -f candidate-artifacts/yvee-0.2.2.tgz
-          tar -tzf candidate-artifacts/yvee-0.2.2.tgz | sort > candidate-artifacts/file-list.txt
+          artifact="candidate-artifacts/$TARBALL"
+          test -f "$artifact"
+          tar -tzf "$artifact" | sort > candidate-artifacts/file-list.txt
+          tarball_sha256="$(sha256sum "$artifact" | cut -d' ' -f1)"
+          printf 'tarball_sha256=%s\n' "$tarball_sha256" >> "$GITHUB_OUTPUT"
           {
             printf 'source_sha=%s\n' "$(git rev-parse HEAD)"
-            printf 'package_version=%s\n' "$(node -p "require('./package.json').version")"
+            printf 'package_version=%s\n' "$PACKAGE_VERSION"
+            printf 'tarball=%s\n' "$TARBALL"
             printf 'node_version=%s\n' "$(node --version)"
             printf 'bun_version=%s\n' "$(bun --version)"
             printf 'npm_version=%s\n' "$(npm --version)"
             printf 'bun_lock_sha256=%s\n' "$(sha256sum bun.lock | cut -d' ' -f1)"
-            printf 'tarball_sha256=%s\n' "$(sha256sum candidate-artifacts/yvee-0.2.2.tgz | cut -d' ' -f1)"
+            printf 'tarball_sha256=%s\n' "$tarball_sha256"
           } > candidate-artifacts/candidate-manifest.txt
           cat candidate-artifacts/candidate-manifest.txt
 
@@ -135,7 +161,18 @@ jobs:
           name: yvee-candidate-${{ inputs.source_sha }}
           path: candidate-artifacts
 
+      - name: Verify downloaded tarball
+        env:
+          TARBALL: ${{ needs.build-candidate.outputs.tarball }}
+          EXPECTED_SHA256: ${{ needs.build-candidate.outputs.tarball_sha256 }}
+        run: |
+          set -euo pipefail
+          [[ "$TARBALL" =~ ^yvee-[0-9]+\.[0-9]+\.[0-9]+\.tgz$ ]]
+          [[ "$EXPECTED_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          actual_sha256="$(sha256sum "candidate-artifacts/$TARBALL" | cut -d' ' -f1)"
+          [[ "$actual_sha256" == "$EXPECTED_SHA256" ]] || { echo "Candidate tarball digest mismatch" >&2; exit 1; }
+
       - name: Generate build provenance attestation
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
-          subject-path: candidate-artifacts/yvee-0.2.2.tgz
+          subject-path: candidate-artifacts/${{ needs.build-candidate.outputs.tarball }}

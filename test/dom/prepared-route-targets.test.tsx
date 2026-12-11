@@ -730,15 +730,17 @@ it("keeps same-key branch owners isolated across mount roots", async () => {
 
 it("retains keyed row bindings while their branch is parked and restored", async () => {
   const label = State("row-old");
+  const unrelated = State("sweep-before");
   const rows = State([{ id: 1, label }]);
   let cleanups = 0;
   const route = State(await dom("ul", {}, keyed(rows, {
     key: item => item.id,
     render: ({ item }) => dom("li", { on: { ready() { return () => { cleanups++; }; } } }, item.value.label),
   })));
-  const { oz } = await renderDom(await dom("main", {}, route), Idm.fromId("owner-keyed-root"));
+  const { oz } = await renderDom(await dom("main", {}, route, await dom("aside", {}, unrelated)), Idm.fromId("owner-keyed-root"));
   const routePlan = oz.bindings.find(plan => plan.source === route && plan.contentTarget)!;
   const rowPlan = oz.bindings.find(plan => plan.source === label && plan.contentTarget)!;
+  const unrelatedPlan = oz.bindings.find(plan => plan.source === unrelated && plan.contentTarget)!;
   const markup = await renderDom(route.value, Idm.fromId(`${routePlan.nodeKey}-0`));
   const listId = markup.ctx.match(/data-yv-keyed="([^"]+)"/)![1]!;
   const rowKey = markup.ctx.match(/data-yv-key="([^"]+)"/)![1]!;
@@ -754,7 +756,9 @@ it("retains keyed row bindings while their branch is parked and restored", async
   const target = new TestElement(routePlan.nodeKey);
   target.htmlDescendants.set(markup.ctx, [list]);
   target.innerHTML = markup.ctx;
-  const root = new TestRoot(target);
+  const sibling = new TestElement(unrelatedPlan.nodeKey);
+  sibling.innerHTML = "sweep-before";
+  const root = new TestMultiRoot([target, sibling]);
   const owner = createManagedRouteBodyOwner(root as never);
   const initial = owner.bindInitial(oz, new AbortController().signal);
   await initial.ready;
@@ -781,6 +785,11 @@ it("retains keyed row bindings while their branch is parked and restored", async
     const prepared = await owner.prepare(route, "parked-candidate", new AbortController().signal);
     const installation = prepared.install(new AbortController().signal);
     await installation.ready;
+    // A live sibling update sweeps while the old list is intentionally parked.
+    // It must not retire the paused keyed generation before rollback.
+    unrelated.value = "sweep-during-park";
+    await unrelated.flush();
+    expect(cleanups).toBe(0);
     label.value = "row-parked";
     await label.flush();
     const addedLabel = State("added-old");

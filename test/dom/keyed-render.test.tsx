@@ -3,6 +3,7 @@ import { State } from "@/core/state/stateful.core";
 import { Stateful } from "@/core/state/stateful.core";
 import { dom, renderDom } from "@/dom/dom.dom";
 import { Idm } from "@/dom/render/idm.dom";
+import { renderDomWithBudget } from "@/dom/render/render.dom";
 import { keyed } from "@/dom/render/keyed.dom";
 import { DOM } from "@/dom/render/node.dom";
 
@@ -68,6 +69,55 @@ describe("keyed rendering", () => {
     const rendered = await renderedPromise;
     expect(rendered.ctx).toContain("resolved row");
     expect(settled).toBe(true);
+  });
+
+  it("restarts initial async row rendering from the latest live snapshot", async () => {
+    const items = State(["old"]);
+    let calls = 0;
+    const view = <ul>{keyed(items, {
+      key: item => item,
+      async render({ item }) {
+        calls++;
+        if (calls === 1) { await Promise.resolve(); items.value = ["new"]; }
+        if (calls > 3) throw new Error("Initial snapshot did not converge");
+        return <li>{item.value}</li>;
+      },
+    })}</ul>;
+    const result = await renderDom(view);
+    expect(result.ctx).toContain(">new</li>");
+    expect(result.ctx).not.toContain(">old</li>");
+    expect(calls).toBe(2);
+  });
+
+  it("keeps a proposed transactional snapshot even if the live source changes", async () => {
+    const items = State(["live"]);
+    let calls = 0;
+    const view = <ul>{keyed(items, {
+      key: item => item,
+      async render({ item }) {
+        calls++;
+        await Promise.resolve();
+        items.value = ["later"];
+        return <li>{item.value}</li>;
+      },
+    })}</ul>;
+    const result = await renderDomWithBudget(view, new Idm(), undefined, undefined, new Map([[items, ["proposed"]]]));
+    expect(result.ctx).toContain(">proposed</li>");
+    expect(result.ctx).not.toContain(">later</li>");
+    expect(calls).toBe(1);
+  });
+
+  it("rejects a source changed to a non-array while an initial row awaits", async () => {
+    const items = State<readonly string[]>(["old"]);
+    const view = <ul>{keyed(items, {
+      key: item => item,
+      async render({ item }) {
+        await Promise.resolve();
+        (items as unknown as { value: unknown }).value = null;
+        return <li>{item.value}</li>;
+      },
+    })}</ul>;
+    await expect(renderDom(view)).rejects.toThrow("keyed() source value must be an array.");
   });
 
   it("renders nested keyed owners and valid table rows without wrapper elements", async () => {

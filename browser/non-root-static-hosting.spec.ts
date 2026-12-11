@@ -1,3 +1,4 @@
+import { expectSSRModule } from "./fixture/ssr-module-evidence";
 import { expect, test } from '@playwright/test';
 
 test('static host fallback supports deep links and history under a non-root base', async ({ page }) => {
@@ -15,11 +16,11 @@ test('static host fallback supports deep links and history under a non-root base
   });
 
   const direct = await page.goto('/portal/b?entry=deep#fixture-anchor');
-  expect(direct?.status()).toBe(200);
+  await expectSSRModule(page, direct, '/portal/client.js');
   await expect(page.locator('html')).toHaveAttribute('data-ready', 'yes');
   await expect(page.locator('h1')).toHaveText('b');
   await expect(page).toHaveURL(/\/portal\/b\?entry=deep#fixture-anchor$/);
-  await expect(page.locator('script[src="/portal/client.js"]')).toHaveCount(1);
+  expect(requests.filter(path => path === '/portal/client.js')).toHaveLength(1);
   await expect(page.locator('link[rel="stylesheet"][href="/portal/style/b.css"]')).toHaveCount(1);
 
   await page.reload();

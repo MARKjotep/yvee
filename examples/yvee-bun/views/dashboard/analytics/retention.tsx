@@ -1,3 +1,4 @@
+import { underBase } from "../../../client-config";
 import type { Page, RegionCache } from "yvee";
 
 const metrics = [
@@ -116,7 +117,7 @@ export default function DashboardAnalyticsRetentionView(
         </p>
         <div class="dashboard-links">
           <a href={hrefFor("analytics/overview")}>Open analytics overview</a>
-          <a href="/dashboard?tab=overview">Leave Analytics</a>
+          <a href={underBase("/dashboard?tab=overview")}>Leave Analytics</a>
         </div>
       </section>
     </article>

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
-import { gzipSync } from "node:zlib";
+import { brotliCompressSync, constants, gzipSync } from "node:zlib";
 
 const root = resolve(import.meta.dir, "..");
 const requestedFixtureRoot = Bun.argv[2] ?? "examples/yvee-bun";
@@ -46,7 +46,11 @@ function normalized(path: string) {
 }
 
 function bytes(data: Uint8Array) {
-  return { raw: data.byteLength, gzip: gzipSync(data, { level: 9 }).byteLength };
+  return {
+    raw: data.byteLength,
+    gzip: gzipSync(data, { level: 9 }).byteLength,
+    brotli: brotliCompressSync(data, { params: { [constants.BROTLI_PARAM_QUALITY]: 9 } }).byteLength,
+  };
 }
 
 function packageName(path: string) {
@@ -149,8 +153,7 @@ try {
   for (const [path] of outputEntries) assetBytes.set(path, await readFile(path));
   const sizeOf = (paths: Iterable<string>) => {
     const selected = [...new Set(paths)].map((path) => assetBytes.get(path)).filter((value): value is Uint8Array => value !== undefined);
-    const combined = Buffer.concat(selected);
-    return { raw: combined.byteLength, gzip: gzipSync(combined, { level: 9 }).byteLength };
+    return bytes(Buffer.concat(selected));
   };
   const outputInfo = (path: string) => {
     const metadata = byPath.get(path)!;
@@ -234,6 +237,7 @@ try {
       bootstrap: "Entry plus statically reachable JS and any emitted assets; route JS is associated through dynamic-import output attribution to route/view source inputs.",
       css: "Demo stylesheets are explicitly linked from route head metadata and app-level app.head(); Bun does not see these URL references as CSS imports, so they are measured directly from their served source files.",
       gzip: "Level 9 gzip of concatenated files within each category; individual asset sizes also include per-file gzip.",
+      brotli: "Quality 9 Brotli over the same per-file or concatenated bytes as gzip.",
       limitations: ["Route CSS association follows explicit href declarations in this fixture; it does not render every route to discover runtime-conditional head output.", "No dependency is installed or bundled into this source fixture; dependency attribution comes from emitted metafile inputs."],
     },
     bootstrap: {

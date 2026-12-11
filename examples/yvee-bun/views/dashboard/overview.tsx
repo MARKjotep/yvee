@@ -1,3 +1,4 @@
+import { underBase } from "../../client-config";
 const stats = [
   { label: "Open tasks", value: "18", note: "4 due this week" },
   { label: "Active members", value: "12", note: "2 invitations pending" },
@@ -51,9 +52,9 @@ export default function DashboardOverviewView() {
           the default region and scroll on the hash fast path.
         </p>
         <div class="dashboard-links">
-          <a href="/dashboard?tab=analytics">Open analytics</a>
-          <a href="/dashboard?tab=settings">Open settings</a>
-          <a href="/features">See route-specific CSS</a>
+          <a href={underBase("/dashboard?tab=analytics")}>Open analytics</a>
+          <a href={underBase("/dashboard?tab=settings")}>Open settings</a>
+          <a href={underBase("/features")}>See route-specific CSS</a>
         </div>
       </section>
 

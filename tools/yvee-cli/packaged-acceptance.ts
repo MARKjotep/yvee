@@ -1,0 +1,296 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { chromium, firefox, webkit, type BrowserType } from "@playwright/test";
+import type { Manifest } from "./build";
+
+const input = process.argv[2];
+if(!input)throw Error("Usage: bun tools/yvee-cli/packaged-acceptance.ts <exact-tarball>");
+const tarball=await realpath(resolve(input)), sha256=(b:Uint8Array)=>createHash("sha256").update(b).digest("hex");
+const digest=sha256(await readFile(tarball));if(process.env.YVEE_TARBALL_SHA256)assert.equal(digest,process.env.YVEE_TARBALL_SHA256);
+const scratch=await realpath(await mkdtemp(join(tmpdir(),"yvee-packaged-cli-")));
+const keep=process.env.YVEE_CLI_KEEP_FIXTURE==="1";
+const env={...process.env,npm_config_cache:join(scratch,"npm-cache"),npm_config_update_notifier:"false"};
+const engines={chromium,firefox,webkit};
+const chosen=(process.env.YVEE_CLI_BROWSERS??"chromium,firefox,webkit").split(",").map(n=> {
+  if(!Object.hasOwn(engines,n))throw Error("Unknown browser "+n);return [n,engines[n as keyof typeof engines]] as const;
+});
+const receipts:Array<Record<string,unknown>>=[];
+function exec(exe:string,args:string[],cwd:string,ok=true){
+  const r=Bun.spawnSync([exe,...args],{cwd,env,stdout:"pipe",stderr:"pipe"});
+  if(ok)assert.equal(r.exitCode,0,r.stderr.toString()+" "+r.stdout.toString());
+  else {assert.notEqual(r.exitCode,0);assert.ok(r.stderr.toString().trim());}
+  return r.stdout.toString().trim();
+}
+function add(manager:string,cwd:string){
+  if(manager==="npm")exec("npm",["install","--offline","--ignore-scripts","--no-audit","--no-fund","--no-package-lock","--no-save",tarball],cwd);
+  else exec(process.execPath,["add","--offline","--ignore-scripts",tarball],cwd);
+}
+async function eventually<T>(get:()=>Promise<T|undefined>,label:string,ms=15000):Promise<T>{
+  const end=Date.now()+ms;let last:unknown;while(Date.now()<end){try{const v=await get();if(v!==undefined)return v;}catch(e){last=e;}await Bun.sleep(50);}
+  throw Error(label+" timed out"+(last?": "+String(last):""));
+}
+function spawn(exe:string,args:string[],cwd:string){
+  const p=Bun.spawn([exe,...args],{cwd,env,stdout:"pipe",stderr:"pipe"});
+  const logs={out:"",err:""};
+  async function collect(stream:ReadableStream<Uint8Array>,key:keyof typeof logs){const dec=new TextDecoder();for await(const v of stream)logs[key]+=dec.decode(v,{stream:true});}
+  const drained=Promise.all([collect(p.stdout,"out"),collect(p.stderr,"err")]);
+  return {p,logs, async ready(){return eventually(async()=>{if(p.exitCode!==null)throw Error(logs.err+logs.out);const m=/Listening on (http:\/\/[^\s]+)\s/.exec(logs.out);return m?new URL(m[1]!).origin:undefined;},"startup: "+exe);},
+    async stop(){if(p.exitCode===null)p.kill("SIGTERM");const hard=setTimeout(()=>{if(p.exitCode===null)p.kill("SIGKILL");},5000);try{await p.exited;await drained;}finally{clearTimeout(hard);}}};
+}
+async function browserProof(engine:BrowserType,origin:string,manifest:Manifest,watchLazyRequest=true){
+  const browser=await engine.launch();
+  try{
+    const page=await browser.newPage(),errors:string[]=[];
+    page.on("pageerror",e=>errors.push(e.message));
+    const base=manifest.base==="/"?"":manifest.base;
+    let release!:()=>void;const gate=new Promise<void>(r=>{release=r;});
+    await page.route(origin+manifest.browserEntry,async route=>{await gate;await route.continue();});
+    await page.goto(origin+base+"/deep/item",{waitUntil:"commit"});
+    const button=page.getByRole("button",{name:"Count: 0"});
+    try{await button.waitFor();await button.evaluate(el=>{(window as any).__originalButton=el;});}finally{release();}
+    await page.locator('body[data-yvee-ready="true"]').waitFor();assert.ok(await button.evaluate(el=>(window as any).__originalButton===el));
+    await button.click();await page.getByRole("button",{name:"Count: 1"}).waitFor();
+    assert.equal(await page.locator(".starter").evaluate(el=>getComputedStyle(el).color),"rgb(21, 72, 108)");
+    assert.equal(await page.locator(".starter").evaluate(el=>getComputedStyle(el).getPropertyValue("--extra-cli-css").trim()),"verified");
+    const downloads:string[]=[];page.on("response",r=>{if(r.ok())downloads.push(new URL(r.url()).pathname);});
+    await page.getByRole("link",{name:"Lazy route"}).click();await page.getByRole("heading",{name:"Lazy view ready"}).waitFor();
+    assert.equal(new URL(page.url()).pathname,base+"/lazy");if(watchLazyRequest)assert.ok(downloads.some(u=>u!==manifest.browserEntry&&u.endsWith(".js")&&Object.hasOwn(manifest.assets,u)));
+    assert.deepEqual(errors,[]);return browser.version();
+  }finally{await browser.close();}
+}
+async function development(exe:string,app:string){
+  const free=Bun.serve({hostname:"127.0.0.1",port:0,fetch:()=>new Response()});const port=free.port!;free.stop(true);
+  const s=spawn(exe,["dev","--root",app,"--base","/portal","--css","bundle","--port",String(port)],scratch);
+  const file=join(app,"routes.tsx"),original=await readFile(file,"utf8");const serverFile=join(app,"server.ts"),serverSource=await readFile(serverFile,"utf8");const url="http://127.0.0.1:"+port+"/portal/deep/item";
+  const contains=async(needle:string)=>eventually(async()=>{const r=await fetch(url);return r.ok&&(await r.text()).includes(needle)?true:undefined;},"dev "+needle);
+  try{
+    await s.ready();await contains("Deep link");
+    const devHTML=await (await fetch(url)).text();
+    assert.match(devHTML,/<link[^>]*href="[^"]+\.css"/);
+    assert.ok(!devHTML.includes("/assets/css/"), "dev must pass bundle mode through");
+    await writeFile(file,original.replace("Deep link","T900 valid change"));await contains("T900 valid change");
+    await writeFile(file,'import "./missing-t900-dev-module";\n'+original);
+    await eventually(async()=>s.logs.err.includes("missing-t900-dev-module")?true:undefined,"expected failed rebuild");
+    await contains("T900 valid change");
+    // Repair the compiler failure, then break only server runtime startup. Bundling succeeds.
+    await writeFile(file,original.replace("Deep link","T900 before startup failure"));await contains("T900 before startup failure");
+    await writeFile(serverFile,'throw Error("T900 intentional early server exit");\n'+serverSource);
+    await eventually(async()=>s.logs.out.includes("[yvee dev] restored ")?true:undefined,"runtime rollback");
+    assert.ok(s.logs.err.includes("server exited during startup"));await contains("T900 before startup failure");
+    await writeFile(serverFile,serverSource);
+    await writeFile(file,original.replace("Deep link","T900 recovered"));await contains("T900 recovered");
+    await Bun.sleep(750);const starts=(s.logs.out.match(/\[yvee dev\] started /g)??[]).length;assert.ok(starts>=4&&starts<=5,"unexpected restart count: "+starts);
+    assert.ok(!s.logs.err.includes("server exited:"),"intentional restarts were reported as failures");
+    await s.stop();
+    await writeFile(serverFile,'throw Error("T900 initial runtime failure");\n'+serverSource);
+    const initial=spawn(exe,["dev","--root",app,"--port",String(port)],scratch);
+    try {const code=await eventually(async()=>initial.p.exitCode??undefined,"initial server failure");assert.notEqual(code,0);assert.ok(initial.logs.err.includes("server exited during startup"));}
+    finally {await initial.stop();}
+    return {initial:true,rebuilt:true,failedEditKeptLastGood:true,earlyRuntimeFailureRestoredPriorGeneration:true,initialRuntimeFailureNonzero:true,recovered:true,starts};
+  }finally{await s.stop();await writeFile(file,original);await writeFile(serverFile,serverSource);}
+}
+async function externalProof(bin:string,sandbox:string) {
+  const probe=join(sandbox,"externals");
+  const modules=join(probe,"node_modules");
+  await mkdir(modules,{recursive:true});
+  for (const [name,marker] of [["browser-addon","BROWSER_ADDON_MARKER"],["server-addon","SERVER_ADDON_MARKER"]]) {
+    const pkg=join(modules,name!);
+    await mkdir(pkg);
+    await writeFile(join(pkg,"package.json"),JSON.stringify({name, type:"module", main:"index.js"}));
+    await writeFile(join(pkg,"index.js"),"export default "+JSON.stringify(marker)+";\n");
+  }
+  const contents='import browser from "browser-addon"; import server from "server-addon"; console.log(browser,server);';
+  await writeFile(join(probe,"browser.ts"),contents);
+  await writeFile(join(probe,"server.ts"),contents);
+  await writeFile(join(probe,"tsconfig.json"),"{}");
+  const config={browserEntry:"browser.ts",serverEntry:"server.ts",external:{browser:["browser-addon"],server:["server-addon"]}};
+  const configFile=join(probe,"yvee.config.json");
+  await writeFile(configFile,JSON.stringify(config));
+  const output=exec(bin,["build","--root",probe],sandbox);
+  const m:Manifest=JSON.parse(await readFile(join(output,"manifest.json"),"utf8"));
+  const browser=await readFile(join(output,m.assets[m.browserEntry]!.file),"utf8");
+  const server=await readFile(join(output,m.serverEntry),"utf8");
+  assert.match(browser,/from\s*["']browser-addon["']/);
+  assert.ok(browser.includes("SERVER_ADDON_MARKER")&&!browser.includes("BROWSER_ADDON_MARKER"));
+  assert.match(server,/from\s*["']server-addon["']/);
+  assert.ok(server.includes("BROWSER_ADDON_MARKER")&&!server.includes("SERVER_ADDON_MARKER"));
+  assert.match(exec(process.execPath,[join(output,m.serverEntry)],sandbox),/BROWSER_ADDON_MARKER SERVER_ADDON_MARKER/);
+  await writeFile(configFile,JSON.stringify({...config,external:{browser:"browser-addon"}}));
+  exec(bin,["build","--root",probe],sandbox,false);
+  await writeFile(configFile,JSON.stringify({...config,external:{edge:["browser-addon"]}}));
+  exec(bin,["build","--root",probe],sandbox,false);
+  return {browserExternal:true,serverExternal:true,dependencyResolvesFromGeneration:true,badConfigRejected:true};
+}
+
+async function prerenderProof(bin:string,app:string,sandbox:string){
+  const configPath=join(app,"yvee.config.json"), baseline=await readFile(configPath,"utf8");
+  const config=JSON.parse(baseline);
+  const routeConfig={renderer:"render-static.ts",origin:"https://example.test",routes:["/","/deep/item","/lazy"]};
+  await writeFile(join(app,"render-static.ts"), `
+import { ServerYvee } from "yvee/server";
+import { appId, Home, Deep, Lazy } from "./routes";
+export default async ({ url, manifest }: { url: string, manifest: { base: string, browserEntry: string, stylesheets: string[] } }) => {
+  if (new URL(url).origin !== "https://example.test") throw Error("Prerender must use configured origin");
+  const app = new ServerYvee({ base: manifest.base, id: appId, client: manifest.browserEntry });
+  app.head({ css: manifest.stylesheets });
+  return app.register(Home, Deep, Lazy).server().withStatus({ url });
+};
+`);
+  const configure=async (prerender:typeof routeConfig)=>writeFile(configPath,JSON.stringify({...config,prerender}));
+  const checks=[];
+  try {
+    await configure(routeConfig);
+    const ordinary=exec(bin,["build","--root",app],sandbox);
+    await assert.rejects(stat(join(ordinary,"static")),{code:"ENOENT"});
+    for(const [base,cssMode] of [["/","file"],["/portal","bundle"]]) {
+      const directory=exec(bin,["build","--root",app,"--base",base!,"--css",cssMode!,"--prerender"],sandbox);
+      const m:Manifest=JSON.parse(await readFile(join(directory,"manifest.json"),"utf8"));
+      const prefix=base==="/"?"":base!;
+      const expected={
+        [prefix+"/"]:(prefix ? prefix.slice(1)+"/" : "")+"index.html",
+        [prefix+"/deep/item"]:(prefix ? prefix.slice(1)+"/" : "")+"deep/item/index.html",
+        [prefix+"/lazy"]:(prefix ? prefix.slice(1)+"/" : "")+"lazy/index.html",
+      };
+      assert.deepEqual(m.prerender,{directory:"static",routes:Object.entries(expected).map(([pathname,file])=>({pathname,file}))});
+      await assert.rejects(stat(join(directory,".prerender-runtime")),{code:"ENOENT"});
+      // Mount the actual exported tree as an origin root, with no application SSR server.
+      const files=new Map(Object.entries(expected));
+      for(const key of Object.keys(m.assets)) {
+        const name=key.slice(1).split("/").map(decodeURIComponent).join("/");
+        assert.equal(sha256(await readFile(join(directory,"static",name))),m.assets[key]!.sha256);
+        files.set(key,name);
+      }
+      const host=Bun.serve({hostname:"127.0.0.1",port:0,fetch(request){
+        const pathname=new URL(request.url).pathname;
+        const entry=files.get(pathname);
+        return entry ? new Response(Bun.file(join(directory,"static",entry))) : new Response(null,{status:404});
+      }});
+      try {
+        const origin=host.url.origin;
+        const index=await fetch(origin+prefix+"/");
+        assert.equal(index.status,200);assert.match(await index.text(),/Yvee starter/);
+        assert.equal((await fetch(origin+prefix+"/unlisted")).status,404);
+        const version=await browserProof(chromium,origin,m,false);
+        checks.push({base,cssMode,browser:version,staticHTML:3,hydration:true});
+      }finally {host.stop(true);}
+    }
+    const builds=join(app,".yvee","builds");
+    const good=(await readdir(builds)).sort();
+    for(const route of ["/:id","/../other","/assets/cache","/deep/item?preview","/deep/item#intro"]) {
+      await configure({...routeConfig,routes:[route]});
+      exec(bin,["build","--root",app,"--prerender"],sandbox,false);
+    }
+    await configure({...routeConfig,routes:["/","/"]});
+    exec(bin,["build","--root",app,"--prerender"],sandbox,false);
+    await configure({...routeConfig,routes:["/","/not-found"]});
+    exec(bin,["build","--root",app,"--prerender"],sandbox,false);
+    assert.deepEqual((await readdir(builds)).sort(),good,"invalid prerender builds cannot replace or expose a generation");
+    return {checks,optIn:true,invalidRouteAndNon200Refused:true};
+  }finally{await writeFile(configPath,baseline);}
+}
+
+try{
+  const npm=exec("npm",["--version"],scratch),node=exec("node",["--version"],scratch);
+  for(const manager of ["npm","bun"]){
+    const sandbox=join(scratch,manager);await mkdir(sandbox);const used=join(sandbox,"tools");await mkdir(used);await writeFile(join(used,"package.json"),'{"private":true}');
+    add(manager,used);
+    const bin=join(used,"node_modules",".bin","yvee"), installed=await realpath(join(used,"node_modules/yvee"));
+    assert.equal(await realpath(bin),join(installed,"tools/yvee-cli/cli.ts"));assert.ok((await stat(bin)).mode&0o111);
+    const version=exec(bin,["--version"],sandbox);assert.equal(version,JSON.parse(await readFile(join(installed,"package.json"),"utf8")).version);
+    for(const cmd of ["build","start","new","dev"]){
+      const help=exec(bin,[cmd,"--help"],sandbox);assert.match(help,new RegExp("yvee "+cmd));
+      if(cmd==="build"||cmd==="dev"){assert.match(help,/--css <file\|bundle>/);assert.match(help,/file \(default\)/);assert.match(help,/external\.browser/);}
+      if(cmd==="build")assert.match(help,/--prerender/);
+    }
+    receipts.push({manager,externals:await externalProof(bin,sandbox)});
+    exec(bin,["invalid"],sandbox,false);exec(bin,["start","--port","-1"],sandbox,false);exec(bin,["start","--root",sandbox],sandbox,false);
+    const nonempty=join(sandbox,"occupied");await mkdir(nonempty);await writeFile(join(nonempty,".keep"),"original");exec(bin,["new",nonempty],sandbox,false);
+    assert.deepEqual(await readdir(nonempty),[".keep"]);assert.equal(await readFile(join(nonempty,".keep"),"utf8"),"original");
+    const empty=join(sandbox,"empty");await mkdir(empty);const link=join(sandbox,"empty-link");await symlink(empty,link,"dir");exec(bin,["new",link],sandbox,false);assert.equal((await readdir(empty)).length,0);
+    const defaultApp=join(sandbox,"registry-default");
+    exec(bin,["new",defaultApp],sandbox);
+    assert.equal(JSON.parse(await readFile(join(defaultApp,"package.json"),"utf8")).dependencies.yvee,version);
+    const app=manager==="npm"?empty:join(sandbox,"fresh");assert.equal(exec(bin,["new",app,"--tarball",tarball],sandbox),app);
+    const pkg=JSON.parse(await readFile(join(app,"package.json"),"utf8"));assert.equal(pkg.dependencies.yvee,"file:"+tarball);
+    // No registry access or package.json edits: consume the exact archive selected when scaffolding.
+    if(manager==="npm")exec("npm",["install","--offline","--ignore-scripts","--no-audit","--no-fund","--no-package-lock"],app);
+    else exec(process.execPath,["install","--offline","--ignore-scripts"],app);
+    const cli=join(app,"node_modules",".bin","yvee");assert.ok((await realpath(cli)).startsWith(join(app,"node_modules","yvee")+"/"));
+    const cssSource=join(app,"extra.css");
+    const rawCSS="/* keep in file mode */\n.starter { --extra-cli-css: verified; }\n";
+    await writeFile(cssSource,rawCSS);
+    const browserEntry=join(app,"browser.ts");
+    await writeFile(browserEntry,'import "./extra.css";\n'+await readFile(browserEntry,"utf8"));
+    const configPath=join(app,"yvee.config.json"),configText=await readFile(configPath,"utf8");
+    await writeFile(configPath,JSON.stringify({...JSON.parse(configText),css:"bundle"}));
+    for (const [flags,mode] of [[[],"bundle"],[["--css","file"],"file"]] as [string[],string][]) {
+      const generation=exec(cli,["build","--root",app,...flags],sandbox);
+      assert.equal(JSON.parse(await readFile(join(generation,"manifest.json"),"utf8")).cssMode,mode);
+    }
+    await writeFile(configPath,configText);
+    exec(cli,["build","--root",app,"--css","invalid"],sandbox,false);
+    for(const cssMode of ["file","bundle"]){
+      for(const base of ["/","/portal"]){
+      const args=["build","--root",app,"--base",base,...(cssMode==="bundle"?["--css","bundle"]:[])];
+      const gen=exec(cli,args,sandbox);
+      const m:Manifest=JSON.parse(await readFile(join(gen,"manifest.json"),"utf8"));
+      assert.equal(m.base,base);assert.equal(m.cssMode,cssMode);
+      assert.equal(m.stylesheets.length,cssMode==="file"?2:1);
+      if(cssMode==="file"){
+        const href=m.stylesheets.find(url=>url.endsWith("/extra.css"))!;
+        assert.ok(href);assert.equal(await readFile(join(gen,m.assets[href]!.file),"utf8"),rawCSS);
+      }
+      const old=await readFile(join(gen,m.serverEntry)); const next=exec(cli,args,sandbox);
+      assert.equal(await readFile(join(next,"manifest.json"),"utf8"),await readFile(join(gen,"manifest.json"),"utf8"));assert.equal(sha256(await readFile(join(next,m.serverEntry))),sha256(old));
+      exec(cli,["build","--root",app,"--base","/bad?mount"],sandbox,false);
+      const child=spawn(cli,["start",gen,"--port","0"],scratch);
+      try{
+        const origin=await child.ready(),prefix=base==="/"?"":base;
+        const main=await fetch(origin+prefix+"/");assert.equal(main.status,200);assert.match(await main.text(),/Yvee starter/);
+        const html=await (await fetch(origin+prefix+"/deep/item")).text();assert.ok(html.includes(m.browserEntry));assert.match(html,/Deep link/);
+        assert.equal((await fetch(origin+prefix+"/assets/unknown.js")).status,404);
+        assert.equal((await fetch(origin+prefix+"/manifest.json")).status,404);
+        for(const [url,asset] of Object.entries(m.assets)){
+          const head=await fetch(origin+url,{method:"HEAD"});assert.equal(head.status,200);assert.match(head.headers.get("cache-control")??"",/immutable/);
+          assert.equal(sha256(new Uint8Array(await (await fetch(origin+url)).arrayBuffer())),asset.sha256);
+        }
+        for(const [name,engine] of chosen){const v=await browserProof(engine,origin,m);receipts.push({manager,version,base,cssMode,browser:name,browserVersion:v,ssr:true,adoptedSSRButton:true,interaction:true,appliedCSS:true,lazyChunk:true});}
+      }finally{await child.stop();}
+      if(base==="/portal"&&cssMode==="file"){
+        // Default start locates the most recent completed build. The explicit selection above remains available for rollback.
+        const latest=spawn(cli,["start","--root",app,"--port","0"],scratch);
+        try{const origin=await latest.ready();assert.equal((await fetch(origin+"/portal/deep/item")).status,200);}finally{await latest.stop();}
+        const invalid=join(sandbox,"tampered");await cp(gen,invalid,{recursive:true});
+        const manifestPath=join(invalid,"manifest.json"), raw=await readFile(manifestPath,"utf8");
+        const alias="/portal/workers/alias.js";
+        const stable=structuredClone(m);stable.assets[alias]={...m.assets[m.browserEntry]!,immutable:false};
+        await writeFile(manifestPath,JSON.stringify(stable));
+        const stableServer=spawn(cli,["start","--generation",invalid,"--port","0"],scratch);
+        try {const ori=await stableServer.ready(),res=await fetch(ori+alias);assert.equal(res.status,200);assert.equal(res.headers.get("cache-control"),"no-cache");} finally {await stableServer.stop();}
+        let rejected=0;
+        async function mustReject(modify:(manifest:any)=>void) {
+          const corrupt=JSON.parse(raw);modify(corrupt);await writeFile(manifestPath,JSON.stringify(corrupt));
+          const attempt=spawn(cli,["start",invalid,"--port","0"],scratch);
+          try {const code=await eventually(async()=>attempt.p.exitCode??undefined,"rejecting invalid manifest",2500);assert.notEqual(code,0);assert.ok(attempt.logs.err.trim());assert.ok(!attempt.logs.out.includes("Listening on "));rejected++;}
+          finally {await attempt.stop();}
+        }
+        await mustReject(v=>v.base="/portal/");await mustReject(v=>v.base="portal");await mustReject(v=>v.assets[v.browserEntry].file="");
+        await mustReject(v=>delete v.assets[v.browserEntry].immutable);await mustReject(v=>v.assets[v.browserEntry].immutable="false");
+        for(const key of ["/other/alias.js","/portals/file.js","/portal/asset.js?debug","/portal/asset.js#part","/portal//asset.js","/portal/%zz.js","/portal/../asset.js"]) {
+          await mustReject(v=>v.assets[key]=v.assets[v.browserEntry]);
+        }
+        await writeFile(manifestPath,raw);await writeFile(join(invalid,m.assets[m.browserEntry]!.file),"not the built bytes");
+        exec(cli,["start",invalid,"--port","0"],scratch,false);
+        receipts.push({manager,manifestSchemaNegativeCases:rejected,stableMountedAlias:true,artifactTamperRejected:true});
+      }
+    }
+    }
+    receipts.push({manager,prerender:await prerenderProof(cli,app,sandbox)});
+    if(manager==="bun")receipts.push({manager,dev:await development(cli,app)});
+  }
+  const evidence={bun:Bun.version,node,npm,sha256:digest,receipts};await writeFile(join(scratch,"proof.json"),JSON.stringify(evidence,null,2)+"\n");
+  console.log(JSON.stringify(evidence));if(keep)console.log("Evidence: "+join(scratch,"proof.json"));
+}finally{if(!keep)await rm(scratch,{recursive:true,force:true});else console.log("Fixture: "+scratch);}

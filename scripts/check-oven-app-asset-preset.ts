@@ -1,7 +1,7 @@
 import { copyFile, mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { extname, join, relative, resolve, sep } from "node:path";
-import { Oven } from "@xyrah/oven";
+import { Oven } from "../test/compat/oven/index";
 
 const root = resolve(import.meta.dir, "..");
 const pngPath = join(root, "examples/yvee-bun/public/assets/greenhouse-hero.png");

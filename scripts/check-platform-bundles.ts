@@ -1,3 +1,4 @@
+import { parseNpmPack } from "./npm-pack-json";
 import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -21,12 +22,12 @@ const run = (command: string, args: string[], cwd: string) => {
 
 try {
   for (const path of [build, packDir, npmConsumer, bunConsumer, npmCache, bunCache]) await mkdir(path);
-  for (const path of ["package.json", "builder.ts", "builder-phases.ts", "tsconfig.json", "tsconfig.build.json", "src", "README.md", "LICENSE", ".npmignore"]) {
+  for (const path of ["package.json", "builder.ts", "builder-phases.ts", "tsconfig.json", "tsconfig.build.json", "src", "README.md", "LICENSE", ".npmignore", "tools/yvee-cli"]) {
     await cp(join(root, path), join(build, path), { recursive: true });
   }
   await symlink(join(root, "node_modules"), join(build, "node_modules"), "dir");
   run("bun", ["run", "build"], build);
-  const pack = JSON.parse(run("npm", ["pack", "--ignore-scripts", "--json", "--pack-destination", packDir, "--cache", npmCache], build)) as { filename: string }[];
+  const pack = parseNpmPack(run("npm", ["pack", "--ignore-scripts", "--json", "--pack-destination", packDir, "--cache", npmCache], build)) as { filename: string }[];
   const tarball = join(packDir, pack[0]!.filename);
   const consumers = [{ name: "npm", path: npmConsumer }, { name: "bun", path: bunConsumer }];
   for (const consumer of consumers) {

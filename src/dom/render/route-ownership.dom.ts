@@ -34,6 +34,8 @@ export interface ManagedRendererOwnerContext {
   registerBranch(target: Element, generation: RendererBindingGeneration): void;
   retireGeneration(target: Element, generation: RendererBindingGeneration): void;
   retireBranch(target: Element): void;
+  trackKeyedOwner(target: Element, active: () => boolean): () => void;
+  sweepDisconnectedKeyedOwners(): void;
 }
 
 /** One reversible body installation. The mount owns the corresponding head operation. */

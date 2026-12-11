@@ -1,16 +1,15 @@
 // @docs-example source=docs/assets.md fence=2 part=main
 // @docs-example-body-start
-import { Oven } from "@xyrah/oven";
-
-await new Oven({
-  files: ["src/client.ts"], // Explicit browser application entrypoint(s).
-  dir: process.cwd(),       // App source root.
-  out: "dist/client",      // Isolated application output directory.
+const result = await Bun.build({
+  entrypoints: ["src/client.ts"],
+  outdir: "dist/client",
   target: "browser",
-  hashAsset: true,
-  build: {
-    format: "esm",
-    publicPath: "/app/",   // Must match the host's application mount.
-  },
-}).build();
+  format: "esm",
+  splitting: true,
+  publicPath: "/app/",
+  loader: { ".css": "file" },
+  naming: { asset: "[name]-[hash].[ext]" },
+});
+if (!result.success) throw new AggregateError(result.logs, "Browser build failed");
+export {};
 // @docs-example-body-end

@@ -59,18 +59,18 @@ export function createDemoApp() {
   app.Main((content) => (
     <main class="app-shell">
       <nav class="site-nav" aria-label="Main navigation">
-        <a class="site-brand" href="/">
+        <a class="site-brand" href={underBase("/")}>
           Yvee / Bun
         </a>
         <div class="site-nav__links">
-          <a href="/">Home</a>
-          <a href="/features">Features</a>
-          <a href="/studio">Studio</a>
-          <a href="/dashboard">Dashboard</a>
-          <a href="/tasks">Tasks</a>
-          <a href="/metadata">SSR data</a>
-          <a href="/async-dom">Async DOM</a>
-          <a href="/missing-page">404 demo</a>
+          <a href={underBase("/")}>Home</a>
+          <a href={underBase("/features")}>Features</a>
+          <a href={underBase("/studio")}>Studio</a>
+          <a href={underBase("/dashboard")}>Dashboard</a>
+          <a href={underBase("/tasks")}>Tasks</a>
+          <a href={underBase("/metadata")}>SSR data</a>
+          <a href={underBase("/async-dom")}>Async DOM</a>
+          <a href={underBase("/missing-page")}>404 demo</a>
         </div>
       </nav>
       {chatPopup(app.socket)}

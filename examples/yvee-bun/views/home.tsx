@@ -1,3 +1,4 @@
+import { underBase } from "../client-config";
 export default function HomeView() {
   return (
     <section class="route-card home-card">
@@ -7,7 +8,7 @@ export default function HomeView() {
         This page view lives in its own TSX module. Its route imports this view
         and its stylesheet URL.
       </p>
-      <a class="route-link" href="/features">Open the features route</a>
+      <a class="route-link" href={underBase("/features")}>Open the features route</a>
     </section>
   );
 }

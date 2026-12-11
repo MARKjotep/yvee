@@ -14,8 +14,8 @@ YVEE_PUBLIC_ORIGIN=https://www.example.com bun run examples/seo/server.ts
 ```
 
 Open `http://127.0.0.1:3872/` and select either article. The server builds the
-browser entry with `@xyrah/oven` on startup and serves it with Rossa. The Oven
-configuration selects a browser target, split ESM output, the Yvee automatic
+browser entry with the Yvee CLI's shared Bun browser preset on startup and
+serves it with Rossa. The preset selects a browser target, split ESM output, the Yvee automatic
 JSX runtime, source-entry resolution, and the app's base-path/origin defines.
 Set `YVEE_SEO_PORT` to use a different local port. Set
 `YVEE_SEO_BASE_PATH=/journal` when the app is mounted under a path prefix; Yvee

@@ -88,3 +88,24 @@ test("production route matrix serves SSR, dashboard data, and a split route chun
     status === 200 && new URL(url).pathname.startsWith(appPath("/client/")),
   )).toBe(true);
 });
+
+test("mounted navigation keeps route styles and the SSR data request under the app base", async ({ page }) => {
+  await page.goto(appPath("/"));
+  await expect(page.locator("body")).toHaveAttribute("data-yvee-ready", "true");
+  const nav = page.getByRole("navigation", { name: "Main navigation" });
+  const metadata = page.waitForResponse((response) =>
+    response.request().method() === "POST" &&
+    new URL(response.url()).pathname === appPath("/api/ssr-payload"),
+  );
+  await nav.getByRole("link", { name: "SSR data" }).click();
+  await expect(page.getByRole("heading", { name: "One request, two runtimes." })).toBeVisible();
+  expect(new URL(page.url()).pathname).toBe(appPath("/metadata"));
+  expect((await metadata).status()).toBe(200);
+  const styles = (path: string) => page.locator(`link[rel="stylesheet"][href="${appPath(path)}"]`);
+  await expect(styles("/styles/shared.css")).toHaveCount(1);
+  await expect(styles("/styles/metadata.css")).toHaveCount(1);
+  await nav.getByRole("link", { name: "Home", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Home route" })).toBeVisible();
+  expect(new URL(page.url()).pathname).toBe(appPath("/"));
+  await expect(styles("/styles/metadata.css")).toHaveCount(0);
+});

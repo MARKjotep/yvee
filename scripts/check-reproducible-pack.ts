@@ -1,3 +1,4 @@
+import { parseNpmPack } from "./npm-pack-json";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { cp, mkdir, mkdtemp, readFile, rm, symlink } from "node:fs/promises";
@@ -26,6 +27,7 @@ const sourceInputs = [
   "README.md",
   "LICENSE",
   ".npmignore",
+  "tools/yvee-cli",
 ] as const;
 const scratchDirs: string[] = [];
 
@@ -61,7 +63,7 @@ async function buildAndPack(label: string, sourceSnapshot: string): Promise<Buil
   await symlink(join(root, "node_modules"), join(build, "node_modules"), "dir");
 
   run("bun", ["run", "build"], build);
-  const packed = JSON.parse(run("npm", [
+  const packed = parseNpmPack(run("npm", [
     "pack",
     "--offline",
     "--ignore-scripts",

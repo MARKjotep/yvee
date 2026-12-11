@@ -7,7 +7,7 @@ declare global {
   }
 }
 
-const demo = 'http://127.0.0.1:3852';
+const demo = `http://127.0.0.1:${process.env.YVEE_BUN_PORT ?? 3852}`;
 
 type Issues = {
   console: string[];

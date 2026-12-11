@@ -1,10 +1,10 @@
+import { parseNpmPack } from "./npm-pack-json";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { chromium, firefox, webkit } from "@playwright/test";
-import { Oven } from "@xyrah/oven";
 import { build as viteBuild } from "vite";
 
 const root = resolve(import.meta.dir, "..");
@@ -19,10 +19,10 @@ function run(command: string, args: string[], cwd: string): string {
 }
 try {
   await Promise.all([build, pack, consumer, cache].map(path => mkdir(path)));
-  for (const path of ["package.json", "builder.ts", "builder-phases.ts", "tsconfig.json", "tsconfig.build.json", "src", "README.md", "LICENSE", ".npmignore"]) await cp(join(root, path), join(build, path), { recursive: true });
+  for (const path of ["package.json", "builder.ts", "builder-phases.ts", "tsconfig.json", "tsconfig.build.json", "src", "README.md", "LICENSE", ".npmignore", "tools/yvee-cli"]) await cp(join(root, path), join(build, path), { recursive: true });
   await symlink(join(root, "node_modules"), join(build, "node_modules"), "dir");
   run("bun", ["run", "build"], build);
-  const packed = JSON.parse(run("npm", ["pack", "--offline", "--ignore-scripts", "--json", "--pack-destination", pack, "--cache", cache], build)) as Array<{ filename: string }>;
+  const packed = parseNpmPack(run("npm", ["pack", "--offline", "--ignore-scripts", "--json", "--pack-destination", pack, "--cache", cache], build)) as Array<{ filename: string }>;
   await writeFile(join(consumer, "package.json"), '{"name":"worker-fixture","private":true,"type":"module"}');
   run("npm", ["install", "--offline", "--ignore-scripts", "--no-audit", "--no-fund", "--cache", cache, join(pack, packed[0]!.filename)], consumer);
   await writeFile(join(consumer, "ssr.mjs"), `import assert from 'node:assert/strict'; let made=0; const {workerClient}=await import('yvee/worker'); const client=workerClient(()=>{made++; throw Error('factory');}); assert.equal(made,0); await assert.rejects(client.call('count','x')); assert.equal(made,0); client.dispose();`);
@@ -58,20 +58,30 @@ const mountBase=location.pathname==='/'?'': '${basePath}'; const app=new Browser
 document.querySelector('#next-link').addEventListener('click', e=>{e.preventDefault();app.history.navigate(mountBase+'/NEXT/')});
 window.fixtureLifecycle.ready=true;`;
   await writeFile(join(consumer, "vite-lifecycle.ts"), lifecycle('new Worker(new URL("./worker.ts", import.meta.url), {type:"module"})', '/catalog/vite'));
-  await writeFile(join(consumer, "oven-lifecycle.ts"), lifecycle('new Worker(new URL("./worker.js", import.meta.url), {type:"module"})', '/catalog/oven'));
+  await writeFile(join(consumer, "bun-lifecycle.ts"), lifecycle('new Worker(new URL("./worker.js", import.meta.url), {type:"module"})', '/catalog/bun'));
   const app = (factory: string) => `import {workerClient} from 'yvee/worker';
 let created=0; const client=workerClient(()=>{created++; return ${factory}});
 Object.assign(window,{fixture:{client, created:()=>created}});`;
   await writeFile(join(consumer, "vite-app.ts"), app('new Worker(new URL("./worker.ts", import.meta.url), {type:"module"})'));
-  await writeFile(join(consumer, "oven-app.ts"), app('new Worker(new URL("./worker.js", import.meta.url), {type:"module"})'));
+  await writeFile(join(consumer, "bun-app.ts"), app('new Worker(new URL("./worker.js", import.meta.url), {type:"module"})'));
   await writeFile(join(consumer, "index.html"), html.replace(/<script[^>]*src="[^"]*index\.js"[^>]*><\/script>/g, "").replace("</head>", `<script type="module" src="/vite-app.ts"></script><script type="module" src="/vite-lifecycle.ts"></script></head>`));
   await viteBuild({ root: consumer, base: "/catalog/vite/", configFile: false, build: { outDir: join(consumer, "vite-out"), emptyOutDir: true } });
-  await new Oven({files:["oven-app.ts", "oven-lifecycle.ts", "worker.ts"], dir:consumer, out:join(consumer,"oven-out"), target:"browser", build:{format:"esm", publicPath:"/catalog/oven/"}}).build();
-  await writeFile(join(consumer, "oven-out", "index.html"), html.replace(/<script[^>]*src="[^"]*index\.js"[^>]*><\/script>/g, "").replace("</head>", `<script type="module" src="/catalog/oven/oven-app.js"></script><script type="module" src="/catalog/oven/oven-lifecycle.js"></script></head>`));
+  const bunWorkerBuild = await Bun.build({
+    entrypoints: ["bun-app.ts", "bun-lifecycle.ts", "worker.ts"].map(file => join(consumer, file)),
+    outdir: join(consumer, "bun-out"),
+    target: "browser",
+    format: "esm",
+    splitting: true,
+    minify: true,
+    tsconfig: join(consumer, "tsconfig.json"),
+    publicPath: "/catalog/bun/",
+  });
+  assert.ok(bunWorkerBuild.success, bunWorkerBuild.logs.map(String).join("\n"));
+  await writeFile(join(consumer, "bun-out", "index.html"), html.replace(/<script[^>]*src="[^"]*index\.js"[^>]*><\/script>/g, "").replace("</head>", `<script type="module" src="/catalog/bun/bun-app.js"></script><script type="module" src="/catalog/bun/bun-lifecycle.js"></script></head>`));
   server = Bun.serve({hostname:"127.0.0.1",port:0,async fetch(request) {
     const path = new URL(request.url).pathname;
-    if(path === "/") return new Response(await readFile(join(consumer,new URL(request.url).searchParams.get("bundler") === "oven" ? "oven-out" : "vite-out","index.html")), {headers:{"content-type":"text/html"}});
-    const match = /^\/catalog\/(vite|oven)\/(.*)$/.exec(path);
+    if(path === "/") return new Response(await readFile(join(consumer,new URL(request.url).searchParams.get("bundler") === "bun" ? "bun-out" : "vite-out","index.html")), {headers:{"content-type":"text/html"}});
+    const match = /^\/catalog\/(vite|bun)\/(.*)$/.exec(path);
     if (!match || match[2]!.includes("..")) return new Response("Not found",{status:404});
     try { const file = join(consumer, `${match[1]}-out`, match[2] || "index.html"); return new Response(await readFile(file), {headers:{"content-type":file.endsWith(".html")?"text/html":"text/javascript"}}); } catch { return new Response("Not found",{status:404}); }
   }});
@@ -79,7 +89,7 @@ Object.assign(window,{fixture:{client, created:()=>created}});`;
   for (const [name, engine] of [["chromium", chromium],["firefox", firefox],["webkit", webkit]] as const) {
     const browser = await engine.launch({headless:true});
     try {
-      for (const bundler of ["vite", "oven"]) {
+      for (const bundler of ["vite", "bun"]) {
         const context = await browser.newContext();
         try {
           const page = await context.newPage(); page.setDefaultTimeout(10000); page.on("pageerror", error => console.error("Browser error:", error));

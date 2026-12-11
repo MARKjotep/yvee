@@ -45,6 +45,8 @@ describe("production app graph size reporting", () => {
   it("rejects missing, invalid, or incompatible graph evidence", () => {
     expect(() => validateGraphReport(undefined, "candidate")).toThrow("evidence is missing or invalid");
     expect(() => validateGraphReport({ ...report(), bootstrap: {} }, "candidate")).toThrow("bootstrap JS evidence is missing");
+    expect(() => validateGraphReport(report({ css: { total: { raw: 50, gzip: 30, brotli: 0 } } }), "candidate"))
+      .toThrow("Brotli byte count must be a positive safe integer");
     expect(() => validateGraphReport({ ...report(), dependencies: [{ name: "pkg", bytesInOutput: 2 }] }, "candidate"))
       .toThrow("must bundle no external packages");
     expect(() => assertComparable(report() as never, report({ generatedBy: "Bun 9.0.0" }) as never))
@@ -133,6 +135,11 @@ describe("production app graph size reporting", () => {
       validateGraphReport(reference, "reference");
       validateGraphReport(candidate, "candidate");
       expect(reference.fixtureIdentity).toBe(candidate.fixtureIdentity);
+      expect(reference.methodology.brotli).toContain("Quality 9");
+      expect(reference.bootstrap.size.js.brotli).toBeGreaterThan(0);
+      expect(reference.bootstrap.size.css.brotli).toBeGreaterThan(0);
+      expect(reference.routes.find(({ route }: { route: string }) => route === "/features")?.size.brotli).toBeGreaterThan(0);
+      expect(() => assertRepeatable(reference as never, candidate as never, "Fixture")).not.toThrow();
       expect(() => assertComparable(reference as never, candidate as never)).not.toThrow();
 
       await writeFile(join(candidateRoot, join(fixturePath, "routes/home.tsx")), "export const fixture = 'changed';\n");

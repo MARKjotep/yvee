@@ -1,0 +1,139 @@
+# Yvee CLI (Bun 1.4.5)
+
+The Yvee package includes a Bun executable. It works when the package is installed by Bun or npm, provided Bun is on PATH. This checkout does not publish a release. Use a locally packed tarball when testing unreleased changes.
+
+~~~sh
+yvee new my-app --tarball /absolute/path/to/yvee-0.2.5.tgz
+cd my-app
+bun install
+bun run dev
+~~~
+
+Without `--tarball`, the generated app pins this CLI’s exact Yvee version from the registry. Use the tarball option for an unpublished candidate; keep that local archive available for offline reinstalls.
+
+For an existing application, run:
+
+~~~sh
+yvee build --root /path/to/app --base /portal
+yvee start /absolute/path/to/completed/generation --port 3000
+~~~
+
+The application needs a local Yvee install, a `tsconfig.json` configuring automatic JSX (`jsx: "react-jsx"`, `jsxImportSource: "yvee"`), and a `yvee.config.json`:
+
+~~~json
+{
+  "browserEntry": "src/browser.tsx",
+  "serverEntry": "src/server.ts",
+  "basePath": "/",
+  "css": "file",
+  "external": { "browser": [], "server": [] }
+}
+~~~
+
+The optional CLI base overrides the config. Both graphs receive the compile-time string constant `__YVEE_BASE__`. The browser graph is a split ESM build; the server graph is a separate Bun build. The returned path identifies one complete generation, not a global current pointer. Resolve `manifest.json` relative to the emitted server module rather than the working directory. Serve only exact `assets` entries. The hash in the public URL covers every artifact name and its SHA-256, so an immutable URL cannot be reused for different bytes. A failed build does not replace or invalidate older generations.
+
+## CSS and external packages
+
+`file` is the default. The CLI copies the original `.css` bytes to immutable
+public asset URLs. An imported stylesheet returns the same mount-aware URL
+in the browser and SSR builds. Link just the styles a route needs:
+
+~~~ts
+import pageCss from "./page.css";
+
+app.head({ link: [{ rel: "stylesheet", href: pageCss }] });
+~~~
+
+In a page’s `head()`, return `{ link: [{ rel: "stylesheet", href: pageCss }] }`
+instead to make the style route-owned. In file mode, CSS `@import` and
+relative `url()` references are not bundled or rewritten. If a stylesheet
+references other files, make those URLs resolve on the host or use bundle
+mode. The manifest inventories stylesheet URLs; it does not choose which
+links to add or determine a cascade order for your HTML.
+
+Use `yvee build --css bundle` (or `yvee dev --css bundle`) to use Bun’s CSS
+bundler. Set `"css": "bundle"` in `yvee.config.json` to keep that choice for the
+app. A CLI flag takes precedence. In bundle mode, import CSS for its side
+effects in the browser entry and use the stylesheet URLs in the build
+manifest for your HTML links, rather than treating individual CSS imports as
+URL strings.
+
+Specify external package names or Bun external patterns in
+`external.browser` and `external.server`. Both lists default to empty. An
+external browser import needs an import map or another browser-resolvable
+URL. Install server externals in the server’s runtime environment. The
+CLI does not copy or install external dependencies.
+
+## Optional static HTML export
+
+Add a separate renderer and an explicit list of public paths:
+
+~~~json
+{
+  "browserEntry": "src/browser.tsx",
+  "serverEntry": "src/server.ts",
+  "prerender": {
+    "renderer": "src/prerender.ts",
+    "origin": "https://www.example.com",
+    "routes": ["/", "/about"]
+  }
+}
+~~~
+
+The entry must default-export a function that receives `{ url, manifest }`
+and returns `{ html, status }`. For a Yvee app, use the same public route
+definitions and head configuration as SSR, but don’t import or start the
+module that listens for requests:
+
+~~~ts
+import { ServerYvee } from "yvee/server";
+import { Home, About } from "./routes";
+
+export default function render({ url, manifest }: {
+  url: string;
+  manifest: { base: string; browserEntry: string; stylesheets: string[] };
+}) {
+  const app = new ServerYvee({ base: manifest.base, client: manifest.browserEntry, id: "my-app" });
+  app.head({ css: manifest.stylesheets });
+  return app.register(Home, About).server().withStatus({ url });
+}
+~~~
+
+Use the same app ID as in your browser entry. The example attaches every
+manifest stylesheet; if your app has route-owned CSS, use its ordinary head
+configuration instead.
+
+~~~sh
+yvee build --prerender --base /portal
+~~~
+
+The completed generation contains a `static/` directory with the listed
+pages and the copied public assets. For this example it writes
+`static/portal/index.html` and `static/portal/about/index.html`. Deploy
+`static/` as the origin-root directory on a static host that serves directory
+indexes. Keep the whole exported tree together so generated URLs work. The
+route list never includes the mount prefix.
+
+Without `--prerender`, no HTML export runs, even if you have configured it.
+Explicit concrete paths only: no route patterns, queries, fragments, or
+automatic route discovery. The build fails if a renderer returns anything
+other than status `200` with HTML, leaving prior generations intact. The
+renderer runs in a separate Bun process with no request credentials supplied;
+only list pages you intend to make public. The usual `yvee start` still runs
+your SSR host and does not switch to serving static HTML.
+
+The development command watches the app, rebuilds, validates the new generation, and restarts the child server. A failed build leaves the previous process in place. If a replacement exits within a 400 ms startup window, dev restarts the last good generation; an initial immediate exit fails the command. Restarting on the same port is not zero-downtime, and surviving the window does not prove a custom host is ready. There is no HMR, automatic browser refresh, TLS setup, or public deployment. The starter listens on loopback. When launching an exact generation from elsewhere, use an absolute path; use `--root <app>` only if the host expects that application working directory. Without an explicit generation, start picks the most recently modified completed generation in the app; specify a path for deterministic releases and rollback. Start verifies the canonical mount, exact in-mount URL keys, asset records, file paths and their digests before executing the server. Stable aliases such as `/portal/sw.js` are allowed **inside** their mount with explicit `immutable: false`; a canonical asset key cannot carry a query or a fragment. Give it only trusted generations: the server entry is executable application code.
+
+The original repository entrypoint `bun tools/yvee-cli/cli.ts build …` remains available.
+
+The fixture shows SSR status and signal forwarding, hydrated interaction, an on-demand route chunk and a linked stylesheet. The CSS fixture also exercises explicit stylesheet URLs in SSR and browser navigation. Explicit workers, Xessa prebuilds, and compatibility with other apps are separate concerns.
+
+To test with an exact locally built tarball:
+
+~~~sh
+YVEE_TARBALL_SHA256=<sha256> bun tools/yvee-cli/acceptance.ts /path/to/yvee-0.2.5.tgz
+~~~
+
+This installs the tarball offline in a disposable Bun app and starts each emitted server from outside the app directory. It checks both mounts, server and client behavior, byte reproducibility, asset boundaries, path validation and failed-build isolation. Chromium is the default. With the browsers installed, set `YVEE_CLI_BROWSERS=chromium,firefox,webkit` to run all three. Keep the isolated output with `YVEE_CLI_KEEP_FIXTURE=1`.
+
+To verify the installed binary and generated starter with both npm and Bun, run `bun tools/yvee-cli/packaged-acceptance.ts <tarball>` with Bun, npm and Node on PATH. The default runs all three browser engines.

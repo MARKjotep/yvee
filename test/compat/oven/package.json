@@ -1,0 +1,9 @@
+{
+  "name": "yvee-oven-compatibility",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@xyrah/oven": "0.0.6",
+    "typescript": "5.9.3"
+  }
+}

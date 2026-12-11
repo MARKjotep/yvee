@@ -1,3 +1,4 @@
+import { parseNpmPack } from "./npm-pack-json";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
@@ -17,12 +18,12 @@ function run(command: string, args: string[], cwd: string): string {
 }
 try {
   await Promise.all([build, pack, consumer, cache].map(path => mkdir(path)));
-  for (const path of ["package.json", "builder.ts", "builder-phases.ts", "tsconfig.json", "tsconfig.build.json", "src", "README.md", "LICENSE", ".npmignore"]) {
+  for (const path of ["package.json", "builder.ts", "builder-phases.ts", "tsconfig.json", "tsconfig.build.json", "src", "README.md", "LICENSE", ".npmignore", "tools/yvee-cli"]) {
     await cp(join(root, path), join(build, path), { recursive: true });
   }
   await symlink(join(root, "node_modules"), join(build, "node_modules"), "dir");
   run("bun", ["run", "build"], build);
-  const packed = JSON.parse(run("npm", ["pack", "--offline", "--ignore-scripts", "--json", "--pack-destination", pack, "--cache", cache], build)) as Array<{ filename: string }>;
+  const packed = parseNpmPack(run("npm", ["pack", "--offline", "--ignore-scripts", "--json", "--pack-destination", pack, "--cache", cache], build)) as Array<{ filename: string }>;
   await writeFile(join(consumer, "package.json"), '{"name":"sw-fixture","private":true,"type":"module"}');
   run("npm", ["install", "--offline", "--ignore-scripts", "--no-audit", "--no-fund", "--cache", cache, join(pack, packed[0]!.filename)], consumer);
   await writeFile(join(consumer, "ssr.mjs"), `let reads = 0; Object.defineProperty(globalThis, "window", { get() { reads++; return undefined; } }); await import("yvee/service-worker"); if (reads) throw Error("import accessed window");`);

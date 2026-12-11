@@ -81,16 +81,15 @@ test('a composed app deadline signal is superseded without stale route or styles
   await page.evaluate(() => (window as unknown as FixtureWindow).fixture.app.history.navigate('/app-deadline?deadline=10000'));
   await stylesheetRequest;
 
-  // The router updates the address bar when navigation starts; body and head
-  // ownership stay with A until the incoming stylesheet is ready to commit.
+  // Managed navigation publishes address, body and active head together.
+  // The incoming stylesheet can load early, but cannot affect the outgoing page.
   await expect(page.locator('h1').first()).toHaveText('a');
-  await expect(page).toHaveURL(/\/app-deadline\?deadline=10000$/);
+  await expect(page).toHaveURL(/\/a$/);
   await expect(page).toHaveTitle('Route a');
-  await expect(page.locator('meta[name="description"]')).toHaveCount(2);
-  await expect(page.locator('meta[name="description"]').first()).toHaveAttribute('content', 'a');
-  await expect(page.locator('meta[name="description"]').last()).toHaveAttribute('content', 'app-deadline');
+  await expect(page.locator('meta[name="description"]')).toHaveCount(1);
+  await expect(page.locator('meta[name="description"]')).toHaveAttribute('content', 'a');
   await expect(page.locator('link[rel="stylesheet"][href="/style/a.css"]')).toHaveCount(1);
-  await expect(page.locator('link[rel="stylesheet"][href="/style/app-deadline.css"]')).toHaveCount(1);
+  await expect(page.locator('link[rel="stylesheet"][href="/style/app-deadline.css"]')).toHaveAttribute('media', 'not all');
 
   await page.evaluate(() => {
     const fixtureWindow = window as unknown as FixtureWindow;

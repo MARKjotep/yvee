@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { Oven } from "@xyrah/oven";
 import { spawn } from "node:child_process";
 import { cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -44,35 +43,33 @@ async function checkDefineForwarding(): Promise<void> {
     join(sourceDir, "entry.ts"),
     "declare const __YVEE_BUILD_SENTINEL__: string;\nexport const buildValue = __YVEE_BUILD_SENTINEL__;\n",
   );
-  const oven = new Oven({
-    dir: sourceDir,
-    out: outputDir,
-    files: ["entry.ts"],
-    split: false,
-    minify: { identifiers: false, whitespace: false, syntax: false },
-    define: { __YVEE_BUILD_SENTINEL__: "replaced-by-oven-define" },
+  const built = await Bun.build({
+    entrypoints: [join(sourceDir, "entry.ts")],
+    outdir: outputDir,
+    target: "bun",
+    minify: false,
+    define: { __YVEE_BUILD_SENTINEL__: JSON.stringify("replaced-by-bun-define") },
   });
-  await oven.build();
+  assert.ok(built.success, built.logs.map(String).join("\n"));
   const output = await readFile(join(outputDir, "entry.js"), "utf8");
-  assert(output.includes('"replaced-by-oven-define"'), "Oven define should replace the fixture sentinel");
-  assert(!output.includes("__YVEE_BUILD_SENTINEL__"), "Oven define should remove the fixture sentinel identifier");
+  assert(output.includes('"replaced-by-bun-define"'), "Bun define should replace the fixture sentinel");
+  assert(!output.includes("__YVEE_BUILD_SENTINEL__"), "Bun define should remove the fixture sentinel identifier");
 }
 
-async function checkOvenExternalSourcemap(): Promise<void> {
+async function checkBunExternalSourcemap(): Promise<void> {
   const sourceDir = join(tempRoot, "sourcemap-fixture", "src");
   const outputDir = join(tempRoot, "sourcemap-fixture", "dist");
   await mkdir(sourceDir, { recursive: true });
   const source = "export function mapProbe(value: string) { return value.toUpperCase(); }\n";
   await writeFile(join(sourceDir, "entry.ts"), source);
-  const oven = new Oven({
-    dir: sourceDir,
-    out: outputDir,
-    files: ["entry.ts"],
-    split: false,
-    minify: { identifiers: false, whitespace: false, syntax: false },
+  const built = await Bun.build({
+    entrypoints: [join(sourceDir, "entry.ts")],
+    outdir: outputDir,
+    target: "bun",
+    minify: false,
     sourcemap: "external",
   });
-  await oven.build();
+  assert.ok(built.success, built.logs.map(String).join("\n"));
   const output = await readFile(join(outputDir, "entry.js"), "utf8");
   const map = JSON.parse(await readFile(join(outputDir, "entry.js.map"), "utf8")) as {
     sources?: string[];
@@ -138,7 +135,7 @@ async function build(name: string, mode?: string): Promise<{ workspace: string; 
 
 try {
   await checkDefineForwarding();
-  await checkOvenExternalSourcemap();
+  await checkBunExternalSourcemap();
   const developmentA = await build("development-a", "development");
   const developmentB = await build("development-b", "development");
   const productionA = await build("production-a", "production");
@@ -197,7 +194,23 @@ try {
   assert.notEqual(invalidCode, 0, "invalid build mode should fail");
   assert.match(invalidOutput, /Invalid YVEE_BUILD_MODE.*development.*production/s, "invalid mode should explain accepted values");
 
-  console.log("Build checks passed (development, production, default, invalid mode, deterministic outputs, define forwarding, Oven external source maps).");
+  const lockPath = join(productionA.workspace, ".yvee-library-build.lock");
+  const held = "12345\n";
+  await writeFile(lockPath, held, { flag: "wx" });
+  const denied = Bun.spawnSync([process.execPath, "builder.ts"], { cwd: productionA.workspace });
+  assert.notEqual(denied.exitCode, 0, "a concurrent build should be rejected");
+  assert.match(denied.stderr.toString(), /library build already holds/);
+  assert.equal(await readFile(lockPath, "utf8"), held, "a rejected build must not remove another owner's lock");
+  assertSameOutput(productionA.output, await snapshot(productionA.workspace), "locked output unchanged");
+  await rm(lockPath);
+  await writeFile(join(productionA.workspace, "src/index.ts"), "this is not valid TypeScript!");
+  const failed = Bun.spawnSync([process.execPath, "builder.ts"], { cwd: productionA.workspace });
+  assert.notEqual(failed.exitCode, 0, "a failed package build should be reported");
+  assert.match(failed.stderr.toString(), /Runtime build failed/);
+  assertSameOutput(productionA.output, await snapshot(productionA.workspace), "failed output unchanged");
+  assert.equal(await Bun.file(lockPath).exists(), false, "failed build must release its own lock");
+
+  console.log("Build checks passed (modes, determinism, concurrent lock, failure retention, define forwarding, external source maps).");
 } finally {
   await rm(tempRoot, { recursive: true, force: true });
 }

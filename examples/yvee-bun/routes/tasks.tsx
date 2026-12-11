@@ -1,3 +1,4 @@
+import { underBase } from "../client-config";
 import { Page, route } from "yvee";
 
 export class TasksRoute extends Page {
@@ -6,7 +7,7 @@ export class TasksRoute extends Page {
       <>
         <title>Tasks · Yvee Bun example</title>
         <meta name="description" content="A server-rendered task list with a small interactive control." />
-        <link rel="stylesheet" href="/styles/tasks.css" />
+        <link rel="stylesheet" href={underBase("/styles/tasks.css")} />
       </>
     );
   }

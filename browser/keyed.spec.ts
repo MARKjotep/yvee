@@ -44,15 +44,18 @@ async function openKeyed(page: Page, path = '/keyed') {
       const list = document.querySelector('#keyed-list');
       if (!list || Object.hasOwn(window, '__keyedServerRows')) return;
       Object.assign(window, { __keyedServerRows: Array.from(list.children) });
+      // The parser has now supplied the SSR list, but the client entry is still
+      // blocked by the same parser turn. Apply the requested mismatch here,
+      // not at init-script time when the list usually does not exist yet.
+      if (new URLSearchParams(location.search).has('keyed-order-mismatch') && list.lastElementChild && list.firstElementChild) {
+        list.insertBefore(list.lastElementChild, list.firstElementChild);
+        Object.assign(window, { __keyedMismatchInjected: true });
+      }
       observer.disconnect();
     };
     const observer = new MutationObserver(capture);
     observer.observe(document, { childList: true, subtree: true });
     capture();
-    if (new URLSearchParams(location.search).has('keyed-order-mismatch')) {
-      const list = document.querySelector('#keyed-list');
-      if (list?.lastElementChild && list.firstElementChild) list.insertBefore(list.lastElementChild, list.firstElementChild);
-    }
   });
   await page.goto(path);
   await expect(page.locator('html')).toHaveAttribute('data-ready', 'yes');
@@ -423,6 +426,7 @@ test('records deterministic 500-row retained-work evidence', async ({ page }) =>
 
 test('replaces rows after an SSR key-order mismatch and uses the latest initial source snapshot', async ({ page }) => {
   await openKeyed(page, '/keyed?keyed-order-mismatch');
+  expect(await page.evaluate(() => (window as unknown as { __keyedMismatchInjected?: boolean }).__keyedMismatchInjected)).toBe(true);
   expect(await hydrationReused(page)).toBe(false);
   await openKeyed(page, '/keyed?keyed-initial-write');
   await expect(page.locator('#keyed-list > li')).toHaveCount(1);
@@ -516,6 +520,8 @@ test('runs every row cleanup during ancestor replacement even when one cleanup t
     }
   });
   expect(teardownError).toContain('keyed cleanup failed: a');
+  await expect(page.locator('#keyed-list > li')).toHaveCount(3);
+  expect(await page.locator('#keyed-list > li').allTextContents()).toEqual(['Alpha', 'Beta', 'Gamma']);
   expect(await page.locator('#keyed-list .row-local').count()).toBe(0);
   expect(await page.evaluate(before => (window as unknown as KeyedFixture).__keyedFixture.keyedMetrics.cleanup - before, before)).toBeGreaterThanOrEqual(3);
 });

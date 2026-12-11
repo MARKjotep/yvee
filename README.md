@@ -29,6 +29,32 @@ The package exposes its root entry and the JSX runtime subpaths through the
 `exports` map: `yvee`, `yvee/jsx-runtime` and `yvee/jsx-dev-runtime`. Source
 folders are not stable package subpaths.
 
+## Bun application CLI
+
+The Yvee package includes a Bun 1.4.5 CLI in builds that ship the `yvee`
+binary. For a local candidate, install its tarball into a disposable checkout
+instead of relying on a registry version:
+
+```sh
+bun add /absolute/path/to/yvee-candidate.tgz
+./node_modules/.bin/yvee new my-app --tarball /absolute/path/to/yvee-candidate.tgz
+cd my-app
+bun install
+bun run build --base /portal
+bun run start
+```
+
+`yvee new` creates a minimal SSR app without overwriting existing files.
+`yvee build` writes a completed generation and prints its path; pass that exact
+path to `yvee start` for repeatable launch or rollback. `yvee dev` rebuilds and
+restarts on source changes; it does not provide HMR. Starter servers are local,
+and the CLI does not deploy or provision a host.
+CSS is emitted as separate files by default. Use `--css bundle` for Bun’s CSS
+bundler. Set `css`, `external.browser`, and `external.server` in
+`yvee.config.json` to configure an app’s build.
+Use `--prerender` with a configured renderer, origin, and public route list
+to export static HTML and matching assets separately from the SSR host.
+
 ## TypeScript and TSX setup
 
 Yvee uses the automatic JSX runtime, so `.tsx` files need **no import** for
@@ -76,8 +102,7 @@ modules:
 ```
 
 A consuming bundler must compile TypeScript/TSX and include Yvee's browser code
-in its client bundle. Yvee does not currently ship a framework-specific CLI or
-bundler plugin.
+in its client bundle. The Bun CLI is optional; Yvee does not ship a general-purpose bundler plugin.
 
 ## Quick start
 

@@ -1,7 +1,11 @@
+import { expectTracingNotRetainingStyles } from "./fixture/lifecycle-tracing";
 import { expect, test, type CDPSession, type Page } from "@playwright/test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { execFileSync } from "node:child_process";
+
+// Retained-on-failure traces still collect DOM snapshots during a passing run.
+test.use({ trace: "off" });
 
 const enabled = process.env.YVEE_LIFECYCLE_PLATEAU === "1";
 const configuredBase = process.env.YVEE_BUN_BASE_PATH && process.env.YVEE_BUN_BASE_PATH !== "/"
@@ -16,7 +20,7 @@ const routeCases = [
 ] as const;
 
 test("production navigation heap growth plateau diagnostic", async ({ context, browserName, baseURL }, testInfo) => {
-  test.skip(!enabled, "Opt-in production lifecycle diagnostic; set YVEE_LIFECYCLE_SOAK=1");
+  test.skip(!enabled, "Opt-in production lifecycle diagnostic; set YVEE_LIFECYCLE_PLATEAU=1");
   test.skip(browserName !== "chromium", "CDP heap and DOM counters require Chromium");
   test.setTimeout(900_000);
   let sourceHead = "unavailable";
@@ -40,6 +44,7 @@ test("production navigation heap growth plateau diagnostic", async ({ context, b
     const response = await page.goto(appPath("/"));
     expect(response?.status()).toBe(200);
     await expect(page.locator("body")).toHaveAttribute("data-yvee-ready", "true");
+    await expectTracingNotRetainingStyles(page);
     await expect(page.getByRole("heading", { name: "Home route" })).toBeVisible();
   }
   const treatmentCdp = await context.newCDPSession(treatment);

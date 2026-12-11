@@ -1,3 +1,4 @@
+import { underBase } from "../client-config";
 import { Page, error } from "yvee";
 
 @error(404)
@@ -18,7 +19,7 @@ export class NotFoundPage extends Page {
         <p>
           We couldn’t find a page at <code>{this.path}</code>.
         </p>
-        <a href="/">Return home</a>
+        <a href={underBase("/")}>Return home</a>
       </section>
     );
   }

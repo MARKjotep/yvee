@@ -102,8 +102,11 @@ export class OZ {
     if (rootElement?.matches("[data-yv-row]")) rowRoots.add(rootElement);
     for (const element of Array.from(root.querySelectorAll("[data-yv-row]"))) rowRoots.add(element);
     for (const element of rowRoots) contentRoots.add(element);
+    const keyedRoots = new Set<Element>();
+    for (const id of this.owners.keys()) keyedRoots.add(resolve(id, true));
+    for (const element of keyedRoots) contentRoots.add(element);
     const groupFor = (element: Element, ownContentWriter = false) => {
-      if ((ownContentWriter || rowRoots.has(element)) && contentRoots.has(element)) return element;
+      if ((ownContentWriter || rowRoots.has(element) || keyedRoots.has(element)) && contentRoots.has(element)) return element;
       let closest: Element | undefined;
       for (const candidate of contentRoots) {
         if (candidate === element || !candidate.contains(element)) continue;
@@ -191,7 +194,16 @@ export class OZ {
         if (acquireDescriptor) release(acquireDescriptor());
         const element = resolve(plan.nodeKey);
         const handle = registerRendererState(plan.source, {
-          element, callback: plan.callback, phase: plan.phase, paused: true, ...(gate ? { gate } : {}),
+          element, callback: ownerContext ? function (value, update) {
+            ownerContext.sweepDisconnectedKeyedOwners();
+            const result = plan.callback.call(this, value, update);
+            if (result != null && (typeof result === "object" || typeof result === "function") && typeof (result as PromiseLike<unknown>).then === "function") return Promise.resolve(result).then(value => {
+              ownerContext.sweepDisconnectedKeyedOwners();
+              return value;
+            });
+            ownerContext.sweepDisconnectedKeyedOwners();
+            return result;
+          } : plan.callback, phase: plan.phase, paused: true, ...(gate ? { gate } : {}),
         });
         handles.push(handle);
         const sourceHandles = handlesBySource.get(plan.source) ?? [];
@@ -281,7 +293,9 @@ export class OZ {
         if (rootElement?.matches(selector)) candidates.add(rootElement);
         for (const element of Array.from(root.querySelectorAll(selector))) candidates.add(element);
         if (candidates.size !== 1) throw new Error(`Keyed list owner '${id}' is missing or duplicated in the captured root.`);
-        const cleanup = activate([...candidates][0] as Elements, true, ownerContext);
+        const element = [...candidates][0] as Elements;
+        const cleanup = activate(element, true, ownerContext);
+        if (ownerContext) release(ownerContext.trackKeyedOwner(element, () => !paused && !retired && (!gate || gate.isOpen)));
         release(cleanup);
       }
       if (autoResume && !retired && !cancelled() && epoch === setupEpoch) generation.resume();

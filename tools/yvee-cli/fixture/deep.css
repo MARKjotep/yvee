@@ -1,0 +1,2 @@
+/* The CLI should preserve this exact stylesheet. */
+.proof { --deep-stylesheet-verified: loaded; }

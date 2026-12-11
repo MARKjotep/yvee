@@ -1,3 +1,4 @@
+import { underBase } from "../../client-config";
 import type { Page, RegionCache } from "yvee";
 import type { DashboardRoute } from "../../routes/dashboard";
 
@@ -120,8 +121,8 @@ export default function DashboardSettingsView(
           watch the shell persist without a page reload.
         </p>
         <div class="dashboard-links">
-          <a href="/dashboard">Back to overview</a>
-          <a href="/dashboard?tab=analytics">See analytics</a>
+          <a href={underBase("/dashboard")}>Back to overview</a>
+          <a href={underBase("/dashboard?tab=analytics")}>See analytics</a>
         </div>
       </section>
     </article>

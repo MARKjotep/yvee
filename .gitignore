@@ -27,3 +27,6 @@ types
 # Private AI development documentation
 .ai/
 MASTERPLAN.md
+# Isolated Yvee library output and maintainer build lock
+.yvee-library-build-*/
+.yvee-library-build.lock

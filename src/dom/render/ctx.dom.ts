@@ -102,8 +102,24 @@ export function createManagedRouteBodyOwner(root: Element): ManagedRouteBodyOwne
   let initial: RendererBindingGeneration | undefined;
   const live = new Set<RendererBindingGeneration>();
   const branches = new Map<Element, RendererBindingGeneration>();
+  const keyedOwners = new Set<{ target: Element; active: () => boolean }>();
   const ownership: ManagedRouteOwnershipIndex = { branches, live };
   const ownerContext: ManagedRendererOwnerContext = {
+    trackKeyedOwner(target, active) {
+      const registration = { target, active };
+      keyedOwners.add(registration);
+      return () => { keyedOwners.delete(registration); };
+    },
+    sweepDisconnectedKeyedOwners() {
+      const errors: unknown[] = [];
+      for (const registration of [...keyedOwners]) {
+        const { target, active } = registration;
+        if (target.isConnected || !keyedOwners.has(registration) || !active()) continue;
+        try { ownerContext.retireBranch(target); } catch (error) { errors.push(error); }
+      }
+      if (errors.length === 1) throw errors[0];
+      if (errors.length) throw new AggregateError(errors, "Disconnected keyed owner cleanup failed.");
+    },
     registerBranch(target, generation) {
       branches.set(target, generation);
       installedBodyGenerations.set(target, generation);
@@ -220,6 +236,7 @@ export function createManagedRouteBodyOwner(root: Element): ManagedRouteBodyOwne
         if (installedBodyGenerations.get(target) === generation) installedBodyGenerations.delete(target);
       }
       branches.clear();
+      keyedOwners.clear();
       live.clear();
       initial = undefined;
       if (errors.length) throw new AggregateError(errors, "Managed route body owner cleanup failed.");
@@ -815,10 +832,6 @@ async function renderKeyedList(value: unknown, catt: CATT, budget?: OutputBudget
   signal?.throwIfAborted();
   const { source, options } = getKeyedListDescriptor<unknown>(value as import("./keyed.dom").KeyedList);
   const sourceState = source as Stateful<readonly unknown[]>;
-  const proposedSource = catt.stateValue(sourceState);
-  if (!Array.isArray(proposedSource)) {
-    throw new TypeError("keyed() source value must be an array.");
-  }
   const listTag = (catt as CATT & { ownerTag?: string }).ownerTag?.toLowerCase() ?? "";
   if (!listTag || VOID_TAGS.has(listTag) || RAW_TEXT_TAGS.has(listTag) || listTag === "head") {
     throw new TypeError("A keyed list requires a non-void, non-head, non-raw-text list element.");
@@ -829,11 +842,16 @@ async function renderKeyedList(value: unknown, catt: CATT, budget?: OutputBudget
   let rows: KeyedRowInstance[];
   while (true) {
     const checkpoint = budget?.checkpoint();
-    const snapshot = [...proposedSource];
+    // Proposed transaction values stay fixed; live source values must be read
+    // again after an async factory changes them while the initial rows render.
+    const sourceValue = catt.stateValue(sourceState);
+    if (!Array.isArray(sourceValue)) throw new TypeError("keyed() source value must be an array.");
+    const snapshot = [...sourceValue];
     rows = await prepareInitialRows(snapshot, options, listId, budget, signal, catt.proposedValues);
     signal?.throwIfAborted();
     if (catt.proposedValues.has(sourceState)) break;
     const latest = sourceState.value;
+    if (!Array.isArray(latest)) throw new TypeError("keyed() source value must be an array.");
     if (latest.length === snapshot.length && latest.every((item, index) => Object.is(item, snapshot[index]))) break;
     if (checkpoint) budget!.rollback(checkpoint);
     // These rows have not been staged, so dropping their private State objects

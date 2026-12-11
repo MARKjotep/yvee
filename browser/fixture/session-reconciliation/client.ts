@@ -1,5 +1,13 @@
 import { mountSessionReconciliation, publishSessionChange } from '../../../examples/session-reconciliation';
 const params = new URLSearchParams(location.search);
+// Tests dispatch their own focus and visibility signals. Browser tab activation can
+// otherwise trigger reconciliation before the scenario has configured its transport.
+// Filter only trusted browser-generated activation events; synthetic test events and
+// real storage events still reach the application listeners unchanged.
+const suppressNativeActivation = (event: Event) => { if (event.isTrusted) event.stopImmediatePropagation(); };
+window.addEventListener('focus', suppressNativeActivation, true);
+document.addEventListener('visibilitychange', suppressNativeActivation, true);
+
 if (params.has('blocked')) Object.defineProperty(window, 'localStorage', { configurable: true, get() { throw new DOMException('Blocked', 'SecurityError'); } });
 let identity: string | null = params.has('null') ? null : 'alice';
 let revision = 0;

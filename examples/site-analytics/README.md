@@ -29,8 +29,8 @@ its `/analytics` endpoint below `/journal`. `YVEE_ANALYTICS_DB` selects the
 private database file; otherwise it is stored at
 `examples/site-analytics/.data/analytics.sqlite`.
 
-The Rossa host builds the browser entry with `@xyrah/oven` and serves it from a
-temporary output directory. To build it without importing or starting the
+The Rossa host builds the browser entry with the Yvee CLI's shared Bun browser
+preset and serves it from a temporary output directory. To build it without importing or starting the
 server, call the exported build function:
 
 ```ts

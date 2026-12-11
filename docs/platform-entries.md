@@ -192,7 +192,7 @@ still account for the environment in which it executes. The packed checks do
 not establish that every module reachable from the compatibility root barrel
 is browser-free; choose the server entry for server applications.
 
-The maintainer build uses Oven around Bun's builder. Packed bundle comparisons
+The maintainer build uses Bun directly. Packed bundle comparisons
 were produced with Bun 1.4.5 for npm-installed and Bun-installed tarballs; the
 reports do not establish results for another bundler, consumer build setup, or
 runtime/toolchain version. The T073 bundle report
@@ -244,7 +244,7 @@ such as `interpolate()` and `toURL()` remain importable from `yvee` when needed.
 
 ## Build output and measured graphs
 
-Yvee's package build uses Bun through Oven to build the root, browser, server
+Yvee's package build uses one split Bun build for the root, browser, server
 and JSX entries and roll up their declarations. This is a maintainer workflow;
 it does not select a bundler for your application. Use a consumer build tool
 that supports the app's TypeScript/TSX, ESM and asset needs, and inspect its

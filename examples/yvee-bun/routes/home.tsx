@@ -1,3 +1,4 @@
+import { underBase } from "../client-config";
 import { Page, route, type PageLeaveContext } from "yvee";
 
 export class HomeRoute extends Page {
@@ -31,7 +32,7 @@ export class HomeRoute extends Page {
       <>
         <title>Home · Yvee Bun example</title>
         <meta name="description" content="Yvee server rendering and client navigation with Bun." />
-        <link rel="stylesheet" href="/styles/home.css" />
+        <link rel="stylesheet" href={underBase("/styles/home.css")} />
       </>
     );
   }

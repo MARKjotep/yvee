@@ -1,3 +1,4 @@
+import { parseNpmPack } from "./npm-pack-json";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { cp, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
@@ -28,13 +29,13 @@ function run(command: string, args: string[], cwd: string, env?: NodeJS.ProcessE
 
 try {
   await Promise.all([mkdir(build), mkdir(packDir), mkdir(consumer), mkdir(cache)]);
-  for (const path of ["package.json", "builder.ts", "builder-phases.ts", "tsconfig.json", "tsconfig.build.json", "src", "README.md", "LICENSE", ".npmignore"]) {
+  for (const path of ["package.json", "builder.ts", "builder-phases.ts", "tsconfig.json", "tsconfig.build.json", "src", "README.md", "LICENSE", ".npmignore", "tools/yvee-cli"]) {
     await cp(join(root, path), join(build, path), { recursive: true });
   }
   await symlink(join(root, "node_modules"), join(build, "node_modules"), "dir");
   run("bun", ["run", "build"], build);
 
-  const packed = JSON.parse(run("npm", ["pack", "--offline", "--ignore-scripts", "--json", "--pack-destination", packDir, "--cache", cache], build)) as { filename: string; files: Array<{ path: string }> }[];
+  const packed = parseNpmPack(run("npm", ["pack", "--offline", "--ignore-scripts", "--json", "--pack-destination", packDir, "--cache", cache], build)) as { filename: string; files: Array<{ path: string }> }[];
   const tarball = join(packDir, packed[0]!.filename);
   await writeFile(join(consumer, "package.json"), JSON.stringify({ name: "yvee-packed-browser-consumer", private: true, type: "module" }, null, 2));
   run("npm", ["install", "--offline", "--ignore-scripts", "--no-audit", "--no-fund", "--cache", cache, tarball], consumer);

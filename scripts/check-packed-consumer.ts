@@ -1,3 +1,4 @@
+import { parseNpmPack } from "./npm-pack-json";
 import { spawnSync } from "node:child_process";
 import { cp, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -299,14 +300,14 @@ try {
   for (const path of [
     "package.json", "builder.ts", "tsconfig.json", "tsconfig.build.json",
     "builder-phases.ts",
-    "src", "README.md", "LICENSE", ".npmignore",
+    "src", "README.md", "LICENSE", ".npmignore", "tools/yvee-cli",
   ]) {
     await cp(join(root, path), join(build, path), { recursive: true });
   }
   await symlink(join(root, "node_modules"), join(build, "node_modules"), "dir");
   run("bun", ["run", "build"], build);
 
-  const dryRun = JSON.parse(run("npm", ["pack", "--dry-run", "--ignore-scripts", "--json", "--cache", npmCache], build)) as {
+  const dryRun = parseNpmPack(run("npm", ["pack", "--dry-run", "--ignore-scripts", "--json", "--cache", npmCache], build)) as {
     files: Array<{ path: string }>;
   }[];
   const paths = dryRun[0]?.files.map((file) => file.path).sort() ?? [];
@@ -327,7 +328,12 @@ try {
   console.log(`Source-map output audit: ${javascriptFiles.length} JavaScript, ${declarationFiles.length} declaration, and ${cssFiles.length} CSS artifacts scanned; ${sourceMapReferenceCount} sourceMappingURL references; ${mapFiles.length} .map artifacts.`);
   const sourceMapFailure = sourceMapGateFailure(mapFiles, sourceMapReferenceCount);
   if (sourceMapFailure) throw new Error(sourceMapFailure);
-  const expectedPaths = ["LICENSE", "README.md", "package.json", ...distFiles.map(path => `dist/${path}`)].sort();
+  const cliPaths = [
+    "browser-build.ts", "build.ts", "cli.ts", "commands.ts", "dev.ts", "prerender.ts",
+    "starter/README.md", "starter/browser.ts", "starter/lazy-view.tsx", "starter/routes.tsx",
+    "starter/server.ts", "starter/style.css", "starter/tsconfig.json", "starter/yvee.config.json",
+  ].map(path => `tools/yvee-cli/${path}`);
+  const expectedPaths = ["LICENSE", "README.md", "package.json", ...distFiles.map(path => `dist/${path}`), ...cliPaths].sort();
   if (JSON.stringify(paths) !== JSON.stringify(expectedPaths)) {
     throw new Error(`Unexpected package contents. Expected ${expectedPaths.join(", ")}, got ${paths.join(", ")}`);
   }
@@ -370,7 +376,7 @@ try {
     if (specifiers.some(isSourceAlias)) throw new Error(`Packed artifact ${path} contains a source alias or source-tree import`);
     if (specifiers.some(importsQt)) throw new Error(`Packed artifact ${path} imports @yvee/qt`);
   }
-  const packed = JSON.parse(run("npm", ["pack", "--ignore-scripts", "--json", "--pack-destination", packDir, "--cache", npmCache], build)) as {
+  const packed = parseNpmPack(run("npm", ["pack", "--ignore-scripts", "--json", "--pack-destination", packDir, "--cache", npmCache], build)) as {
     filename: string;
     files: Array<{ path: string }>;
   }[];

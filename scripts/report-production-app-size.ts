@@ -7,7 +7,7 @@ export const REFERENCE_SHA = "75fd56b0589f454e9fb10d1a227c0815fed37fb3";
 const MEASUREMENT_SCRIPT = "scripts/measure-production-app-graph.ts";
 const root = resolve(import.meta.dir, "..");
 
-type Size = { raw: number; gzip: number };
+type Size = { raw: number; gzip: number; brotli?: number };
 type GraphReport = {
   schemaVersion: number;
   generatedBy: string;
@@ -16,7 +16,7 @@ type GraphReport = {
   fixturePath: string;
   workloadFiles: string[];
   frameworkSourceIdentity: string;
-  methodology: { build: string; bootstrap: string; gzip: string };
+  methodology: { build: string; bootstrap: string; gzip: string; brotli?: string };
   bootstrap: { size: { js: Size; css: Size } };
   css: { total: Size };
   routes: Array<{ route: string; size: Size }>;
@@ -34,6 +34,9 @@ function assertSize(value: unknown, label: string): asserts value is Size {
   const size = value as Partial<Size>;
   if (!Number.isSafeInteger(size.raw) || size.raw! <= 0 || !Number.isSafeInteger(size.gzip) || size.gzip! <= 0) {
     throw new Error(`${label} raw and gzip byte counts must be positive safe integers`);
+  }
+  if (size.brotli !== undefined && (!Number.isSafeInteger(size.brotli) || size.brotli <= 0)) {
+    throw new Error(`${label} Brotli byte count must be a positive safe integer`);
   }
 }
 
@@ -170,7 +173,8 @@ async function pointPackageExportsAtSource(repoRoot: string) {
 }
 
 function printSize(label: string, size: Size) {
-  console.log(`${label}: raw=${size.raw} bytes, gzip=${size.gzip} bytes`);
+  const brotli = size.brotli === undefined ? "" : `, brotli=${size.brotli} bytes`;
+  console.log(`${label}: raw=${size.raw} bytes, gzip=${size.gzip} bytes${brotli}`);
 }
 
 async function main() {

@@ -2,7 +2,7 @@ import { copyFile, mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node
 import { tmpdir } from "node:os";
 import { extname, join, relative, resolve, sep } from "node:path";
 import { chromium, firefox, webkit } from "@playwright/test";
-import { Oven } from "@xyrah/oven";
+import { Oven } from "../test/compat/oven/index";
 
 const root = resolve(import.meta.dir, "..");
 const scratch = await mkdtemp(join(tmpdir(), "yvee-oven-assets-browser-"));

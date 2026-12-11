@@ -17,6 +17,6 @@ source, setup notes, and typecheck context.
 - [Site analytics](./site-analytics/README.md) — explicit opt-in page-view
   delivery to a same-origin collector, plus app-owned signup and cart events.
 
-The Bun and SEO example servers use the repository's `@xyrah/oven` compiler
+The Bun and SEO example servers use the Yvee CLI's shared Bun browser preset
 for browser bundles. Build settings belong to each app; Rossa serves the
 generated files and handles HTTP requests.

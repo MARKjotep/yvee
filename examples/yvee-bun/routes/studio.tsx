@@ -1,3 +1,4 @@
+import { underBase } from "../client-config";
 import { Page, route } from "yvee";
 
 @route("/studio")
@@ -10,8 +11,8 @@ export class StudioRoute extends Page {
           name="description"
           content="A visual route with a generated greenhouse hero and layered sections."
         />
-        <link rel="stylesheet" href="/styles/studio.css" />
-        <link rel="preload" as="image" href="/assets/greenhouse-hero.png" />
+        <link rel="stylesheet" href={underBase("/styles/studio.css")} />
+        <link rel="preload" as="image" href={underBase("/assets/greenhouse-hero.png")} />
       </>
     );
   }

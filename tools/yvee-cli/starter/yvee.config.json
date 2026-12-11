@@ -1,0 +1,5 @@
+{
+  "browserEntry": "browser.ts",
+  "serverEntry": "server.ts",
+  "basePath": "/"
+}

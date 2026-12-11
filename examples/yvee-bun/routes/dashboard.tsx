@@ -1,3 +1,4 @@
+import { underBase } from "../client-config";
 import { State } from "yvee";
 import {
   Page,
@@ -17,7 +18,7 @@ function dashboardHead(title: string, description: string) {
     <>
       <title>{title} · Yvee Bun example</title>
       <meta name="description" content={description} />
-      <link rel="stylesheet" href="/styles/dashboard.css" />
+      <link rel="stylesheet" href={underBase("/styles/dashboard.css")} />
     </>
   );
 }

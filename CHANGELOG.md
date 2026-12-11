@@ -2,13 +2,23 @@
 
 All notable changes to `yvee` are recorded here.
 
-See the [0.2.4 release notes](docs/release-notes-0.2.4.md), the
+See the [0.2.5 release notes](docs/release-notes-0.2.5.md), the
+[0.2.4 release notes](docs/release-notes-0.2.4.md), the
 [0.2.3 release notes](docs/release-notes-0.2.3.md), the
 [0.2.2 release notes](docs/release-notes-0.2.2.md), and the
 [0.2.1 release notes](docs/release-notes-0.2.1.md). The
 [0.2.0 release notes](docs/release-notes-0.2.0.md) and
 [release record](docs/release-process-0.2.0.md#020-release-record) remain
 available.
+
+## 0.2.5 — prepared 2026-12-11
+
+- Package the Bun CLI for building, starting, scaffolding, and rebuilding SSR applications.
+- Default to standalone CSS file URLs; offer Bun CSS bundling and per-target externals as app configuration.
+- Add optional static HTML export for an explicit list of public routes.
+- Move the library and repository examples to direct Bun builds while retaining the existing package entrypoints.
+- Fix keyed-list initialization after asynchronous source changes and clean up detached keyed owners safely.
+- Add a loopback tasks pilot with local SQLite backup and restore. No pilot deployment is included.
 
 ## 0.2.4 — prepared 2026-12-08
 

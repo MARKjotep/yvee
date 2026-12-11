@@ -1,3 +1,4 @@
+import { underBase } from "../client-config";
 import type { Page } from "yvee";
 import type { DemoRequestData } from "../data";
 
@@ -69,7 +70,7 @@ export default function MetadataView({ page }: { page: Page<DemoRequestData> }) 
           keywords, robots, theme color, Open Graph, Twitter card, canonical
           link, image preload, and JSON-LD all come from this route.
         </p>
-        <a class="route-link" href="/studio">See the generated studio hero</a>
+        <a class="route-link" href={underBase("/studio")}>See the generated studio hero</a>
       </section>
     </article>
   );

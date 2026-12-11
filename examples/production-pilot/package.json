@@ -1,0 +1,15 @@
+{
+  "name": "yvee-tasks-pilot",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "yvee build --root .",
+    "start": "yvee start",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "db": "bun tools/db.ts"
+  },
+  "devDependencies": {
+    "@types/bun": "1.4.5",
+    "typescript": "5.9.3"
+  }
+}

@@ -1,7 +1,18 @@
-import { Oven } from "@xyrah/oven";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
+import { buildBrowserGraph } from "../../tools/yvee-cli/browser-build";
 
-/** Build a Yvee example's browser entry using Oven's define value contract. */
+const sourceRoot = resolve(import.meta.dir, "../../src");
+const sourceEntries: Record<string, string> = {
+  yvee: "index.ts",
+  "yvee/browser": "browser.ts",
+  "yvee/server": "server.ts",
+  "yvee/worker": "worker.ts",
+  "yvee/service-worker": "service-worker.ts",
+  "yvee/jsx-runtime": "yvee/jsx-runtime.ts",
+  "yvee/jsx-dev-runtime": "yvee/jsx-runtime.ts",
+};
+
+/** Preserve the source examples' Rossa rendering and public file URL contract. */
 export async function buildBrowserClient(options: {
   appDirectory: string;
   out: string;
@@ -10,35 +21,30 @@ export async function buildBrowserClient(options: {
   minify?: { identifiers?: boolean; whitespace?: boolean; syntax?: boolean };
   development?: boolean;
 }) {
-  return new Oven({
-    dir: options.appDirectory,
-    files: ["index.tsx"],
-    out: options.out,
-    target: "browser",
-    split: true,
-    ...(options.minify === undefined ? {} : { minify: options.minify }),
+  return buildBrowserGraph({
+    entrypoints: [join(options.appDirectory, "index.tsx")],
+    outdir: options.out,
+    minify: options.minify ?? true,
     jsx: {
       runtime: "automatic",
       importSource: "yvee",
-      ...(options.development === undefined
-        ? {}
-        : { development: options.development }),
+      ...(options.development === undefined ? {} : { development: options.development }),
     },
-    naming: { entry: options.entryName },
-    build: { format: "esm" },
-    define: options.define,
-    plugins: [
-      {
-        name: "yvee-example-source-entry",
-        setup(build) {
-          build.onResolve({ filter: /^yvee(?:\/.*)?$/ }, ({ path }) => ({
-            path:
-              path === "yvee"
-                ? resolve(options.appDirectory, "../../src/index.ts")
-                : resolve(options.appDirectory, "../../src/yvee/jsx-runtime.ts"),
-          }));
-        },
+    naming: {
+      entry: options.entryName,
+      chunk: "[dir]/[name]-[hash].[ext]",
+      asset: "[dir]/[name].[ext]",
+    },
+    loader: { ".css": "file" },
+    define: Object.fromEntries(Object.entries(options.define).map(([key, value]) => [key, JSON.stringify(value)])),
+    plugins: [{
+      name: "yvee-example-source-entry",
+      setup(build) {
+        build.onResolve({ filter: /^yvee(?:\/.*)?$/ }, ({ path }) => {
+          const entry = sourceEntries[path];
+          return entry === undefined ? undefined : { path: join(sourceRoot, entry) };
+        });
       },
-    ],
-  }).buildResult();
+    }],
+  });
 }

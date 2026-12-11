@@ -32,39 +32,33 @@ the trigger, avoid sensitive or side-effectful regions, and skip warming when
 their own network policy calls for it. The demo's “Route prefetch” setting is a
 non-persisted placeholder, not an implemented trigger or policy.
 
-## Optional Oven application asset recipe
+## Bun application asset recipe
 
-This is a copyable, opt-in **application build** recipe for apps that choose
-Oven. It is separate from Yvee's `builder.ts` library/package build. It asks
-the application owner to supply concrete entrypoints and paths and turns on
-Oven's existing `hashAsset` and `build.publicPath` options; it adds no Yvee
-helper or runtime API.
+This is a copyable application build for apps that manage their own asset
+layout. The Yvee CLI has its own exact generation manifest. This recipe instead
+chooses one mount, keeps the emitted tree together, and deliberately loads
+imported CSS as files rather than bundling them.
 
 ```ts
-import { Oven } from "@xyrah/oven";
-
-await new Oven({
-  files: ["src/client.ts"], // Explicit browser application entrypoint(s).
-  dir: process.cwd(),       // App source root.
-  out: "dist/client",      // Isolated application output directory.
+const result = await Bun.build({
+  entrypoints: ["src/client.ts"],
+  outdir: "dist/client",
   target: "browser",
-  hashAsset: true,
-  build: {
-    format: "esm",
-    publicPath: "/app/",   // Must match the host's application mount.
-  },
-}).build();
+  format: "esm",
+  splitting: true,
+  publicPath: "/app/",
+  loader: { ".css": "file" },
+  naming: { asset: "[name]-[hash].[ext]" },
+});
+if (!result.success) throw new AggregateError(result.logs, "Browser build failed");
+export {};
 ```
 
-Choose `publicPath: "/"` for a root mount or the exact nested prefix (for
-example `"/app/"`) used by the host. Publish the complete generated output
-tree as one deployment: JavaScript, CSS and referenced assets. Keep CSS and
-relative asset paths intact and inspect the emitted graph when changing the
-entry structure. Oven's `hashAsset` names imported static assets by content;
-the recipe does not claim a provider-specific URL, hosting, or cache
-invalidation guarantee.
+Use `publicPath: "/"` for the root or the actual nested mount, with a trailing
+slash. Publish the complete generated output tree as a unit. Preserve relative
+paths through it and verify that asset URLs match the host's mount.
 
-With tested Oven 0.0.5, a file-backed CSS rule such as
+With file-loaded CSS, a rule such as
 `url("./greenhouse.svg")` is not rewritten to the hashed output path. When the
 same SVG is imported from JavaScript and emitted under its hashed name, the
 unchanged CSS URL can return 404. T558 recorded the
@@ -86,13 +80,13 @@ await copyFile(
 
 Serve this copied file at the configured public path (for example,
 `/app/greenhouse.svg`) and keep it revalidated with `no-cache`: it has a stable
-name and is not part of Oven's content-hashed asset set. Repeat the copy for
+name and is not part of the content-hashed asset set. Repeat the copy for
 each file-backed CSS URL, preserving its path relative to the emitted
 stylesheet. The included fixtures verify this app-owned copy and browser
 decode; they do not verify automatic CSS URL rewriting. Automatic CSS URL
-rewriting is not supported by the tested Oven setup.
+rewriting is not supported by this file-loader recipe. The CSS bundler path is separate.
 
-Apply cache policy in the application host, not in Oven or Yvee. A host can
+Apply cache policy in the application host, not in Bun or Yvee. A host can
 recognize only its emitted hashed asset URLs and use:
 
 ```ts
@@ -109,9 +103,11 @@ infer immutability from a filename suffix: names such as `user-profile.html`
 or `site-logo.png` can contain a hyphen without a content hash. Every URL
 missing from the allowlist uses revalidation (`no-cache`), including mutable
 HTML, route documents, unknown assets and not-found responses. These are
-host-side response headers and are not emitted by Oven or Yvee.
+host-side response headers and are not emitted by Bun or Yvee.
 
-`bun run scripts/check-oven-app-asset-preset.ts` builds an isolated PNG/SVG/CSS/
+The optional legacy Oven compatibility fixtures are not part of the repository's
+package build. Run `bun install --frozen-lockfile` in `test/compat/oven/`
+before using them. `bun run scripts/check-oven-app-asset-preset.ts` builds an isolated PNG/SVG/CSS/
 WOFF2 fixture for root and nested public paths, checks repeat-build stability
 and changed-byte sensitivity for all three assets, exercises explicit
 allowlist-based cache policy, and reports whether the CSS file reference
@@ -126,9 +122,9 @@ and [Google Fonts Roboto metadata](https://github.com/google/fonts/blob/main/ofl
 `bun run scripts/check-oven-app-asset-browser.ts` serves actual build output
 over a temporary local HTTP server and verifies PNG/SVG decode, Roboto WOFF2
 loading, MIME and cache headers across Chromium, Firefox and WebKit. It also
-probes file-backed CSS URL resolution and reports Oven 0.0.5's current 404.
+probes file-backed CSS URL resolution and reports the pinned legacy fixture's current 404.
 These fixtures do not establish behavior on a production provider. Keep
-Y09-09 open until Oven supports the CSS-reference case and the complete app
+Y09-09 open until the chosen file-URL workflow supports the CSS-reference case and the complete app
 acceptance passes.
 
 ## CSS ownership

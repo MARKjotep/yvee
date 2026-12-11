@@ -1,3 +1,4 @@
+import { underBase } from "../../../client-config";
 const metrics = [
   { label: "Page views", value: "12,480", note: "+18% · last 30 days" },
   { label: "Route loads", value: "3,214", note: "+9% · last 30 days" },
@@ -93,7 +94,7 @@ export default function DashboardAnalyticsOverviewView() {
         </div>
         <div class="dashboard-links">
           <a
-            href="/dashboard?tab=analytics/retention#fail"
+            href={underBase("/dashboard?tab=analytics/retention#fail")}
             on={{
               click() {
                 (window as unknown as Record<string, unknown>).__dashboardFailNextSwap = true;

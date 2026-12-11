@@ -1,3 +1,4 @@
+import { parseNpmPack } from "./npm-pack-json";
 import { spawnSync } from "node:child_process";
 import { cp, mkdtemp, mkdir, readFile, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -64,13 +65,13 @@ try {
   await cp(join(root, "test/build/packed-integration", "integrated.ts"), join(scratch, "consumer", "integrated.ts"));
 
   // Build in a disposable copy so the checked-in dist and all user work stay untouched.
-  for (const path of ["package.json", "builder.ts", "builder-phases.ts", "tsconfig.json", "tsconfig.build.json", "src", "README.md", "LICENSE", ".npmignore"]) {
+  for (const path of ["package.json", "builder.ts", "builder-phases.ts", "tsconfig.json", "tsconfig.build.json", "src", "README.md", "LICENSE", ".npmignore", "tools/yvee-cli"]) {
     await cp(join(root, path), join(buildDir, path), { recursive: true });
   }
   await symlink(join(root, "node_modules"), join(buildDir, "node_modules"), "dir");
   run("bun", ["run", "build"], buildDir);
 
-  const packed = JSON.parse(run("npm", ["pack", "--offline", "--ignore-scripts", "--json", "--pack-destination", packDir, "--cache", packCache], buildDir)) as Array<{ filename: string; files: Array<{ path: string }> }>;
+  const packed = parseNpmPack(run("npm", ["pack", "--offline", "--ignore-scripts", "--json", "--pack-destination", packDir, "--cache", packCache], buildDir)) as Array<{ filename: string; files: Array<{ path: string }> }>;
   const tarball = join(packDir, packed[0]!.filename);
   await mkdir(pkg, { recursive: true });
   run("tar", ["-xzf", tarball, "-C", pkg, "--strip-components=1"], scratch);

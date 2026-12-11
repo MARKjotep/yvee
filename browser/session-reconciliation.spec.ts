@@ -6,6 +6,7 @@ test('remote session changes refresh the current session and stale checks cannot
   await a.goto('/session-reconciliation');
   await b.goto('/session-reconciliation');
   const call = (page: typeof a, code: string) => page.evaluate(code);
+  await expect.poll(() => call(a, '!!window.fixture')).toBe(true);
   await expect.poll(() => call(b, '!!window.fixture')).toBe(true);
   await call(b, 'window.fixture.outcome("invalid")');
   await call(a, 'window.fixture.publish()');
@@ -33,6 +34,7 @@ test('focus and visibility coalesce and unavailable preserves the session', asyn
   await page.goto('/session-reconciliation');
   const call = (code: string) => page.evaluate(code);
   await expect.poll(() => call('!!window.fixture')).toBe(true);
+  expect(await page.evaluate(() => document.visibilityState)).toBe('visible');
   await call('window.fixture.outcome("unavailable")');
   await call('window.fixture.delay(true)');
   await call('window.dispatchEvent(new Event("focus"))');
@@ -51,6 +53,7 @@ test('server rotation and logout signal checks in another tab', async ({ context
   const scenario = `rotation-${Date.now()}-${Math.random()}`;
   await a.goto(`/session-reconciliation?scenario=${scenario}`);
   await b.goto(`/session-reconciliation?scenario=${scenario}`);
+  await expect.poll(() => a.evaluate('!!window.fixture')).toBe(true);
   await expect.poll(() => b.evaluate('!!window.fixture')).toBe(true);
   const before = Number(await b.evaluate('window.fixture.state().checks'));
   await a.evaluate('window.fixture.serverChange("alice")');
@@ -96,6 +99,7 @@ test('a remote signal starts a fresh check even if the aborted check never settl
   const b = await context.newPage();
   await a.goto('/session-reconciliation');
   await b.goto('/session-reconciliation');
+  await expect.poll(() => a.evaluate('!!window.fixture')).toBe(true);
   await expect.poll(() => b.evaluate('!!window.fixture')).toBe(true);
   await b.evaluate('window.fixture.delay(true); window.dispatchEvent(new Event("focus"))');
   await expect.poll(() => b.evaluate('window.fixture.state().checks')).toBe(1);

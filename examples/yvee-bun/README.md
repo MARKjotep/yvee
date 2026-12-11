@@ -21,8 +21,8 @@ Start the server from the repository root:
 bun run demo
 ```
 
-The server builds the browser entry and lazy chunks with `@xyrah/oven` at
-startup, then imports that compiled entry for SSR. Build files go to a fresh
+The server uses the Yvee CLI's shared Bun browser preset to build the browser
+entry and lazy chunks at startup, then imports that compiled entry for SSR. Build files go to a fresh
 temporary output directory, so the example's checked-in `client/` artifacts
 are left untouched. The browser loads the same entry. Restart it after source
 changes. The entry document and
