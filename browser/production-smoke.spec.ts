@@ -5,6 +5,40 @@ const basePath = process.env.YVEE_BUN_BASE_PATH && process.env.YVEE_BUN_BASE_PAT
   : "";
 const appPath = (path: string) => `${basePath}${path}`;
 
+test("route content animates on navigation and honors reduced motion", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto(appPath("/"));
+  await expect(page.locator("body")).toHaveAttribute("data-yvee-ready", "true");
+  await page.getByRole("link", { name: "Open the features route" }).click();
+  const features = page.locator(".features-card");
+  await expect(features).toBeVisible();
+  await expect(features).toHaveCSS("animation-name", "route-enter");
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.getByRole("link", { name: "Return home" }).click();
+  await expect(page.locator(".home-card")).toHaveCSS("animation-name", "none");
+});
+
+test("home stays faded while the next route loads", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto(appPath("/"));
+  await expect(page.locator("body")).toHaveAttribute("data-yvee-ready", "true");
+
+  let release!: () => void;
+  const loading = new Promise<void>(resolve => { release = resolve; });
+  await page.route("**/styles/features.css", async route => {
+    await loading;
+    await route.continue();
+  });
+  try {
+    await page.getByRole("link", { name: "Open the features route" }).click();
+    await expect(page.locator(".home-card")).toHaveCSS("opacity", "0");
+  } finally {
+    release();
+  }
+  await expect(page.locator(".features-card")).toBeVisible();
+});
+
 test("production task list hydrates and responds to interaction", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));

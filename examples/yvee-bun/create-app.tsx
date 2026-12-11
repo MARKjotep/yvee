@@ -74,7 +74,7 @@ export function createDemoApp() {
         </div>
       </nav>
       {chatPopup(app.socket)}
-      {content}
+      <div class="route-content">{content}</div>
     </main>
   ));
 
