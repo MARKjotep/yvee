@@ -1,6 +1,6 @@
 {
   "name": "yvee",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "description": "TypeScript UI framework with reactive state, a TSX renderer, client-side routing with guards, server-side rendering, and browser storage and network helpers.",
   "keywords": [
     "typescript",
@@ -57,6 +57,7 @@
     "tools/yvee-cli/cli.ts",
     "tools/yvee-cli/build.ts",
     "tools/yvee-cli/browser-build.ts",
+    "tools/yvee-cli/mirrored.ts",
     "tools/yvee-cli/commands.ts",
     "tools/yvee-cli/dev.ts",
     "tools/yvee-cli/prerender.ts",

@@ -2,7 +2,8 @@
 
 All notable changes to `yvee` are recorded here.
 
-See the [0.2.5 release notes](docs/release-notes-0.2.5.md), the
+See the [0.2.6 release notes](docs/release-notes-0.2.6.md), the
+[0.2.5 release notes](docs/release-notes-0.2.5.md), the
 [0.2.4 release notes](docs/release-notes-0.2.4.md), the
 [0.2.3 release notes](docs/release-notes-0.2.3.md), the
 [0.2.2 release notes](docs/release-notes-0.2.2.md), and the
@@ -10,6 +11,12 @@ See the [0.2.5 release notes](docs/release-notes-0.2.5.md), the
 [0.2.0 release notes](docs/release-notes-0.2.0.md) and
 [release record](docs/release-process-0.2.0.md#020-release-record) remain
 available.
+
+## 0.2.6 — prepared 2026-12-11
+
+- Add opt-in mirrored CLI output for existing HTTP hosts. The browser and SSR host use the same compiled entry, and CSS and lazy chunks keep source-relative paths.
+- Check the compiled renderer before atomically activating a new client tree. A failed build keeps the last working output.
+- Keep the existing split build and its CLI options as the default.
 
 ## 0.2.5 — prepared 2026-12-11
 

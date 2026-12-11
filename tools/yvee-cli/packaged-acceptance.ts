@@ -125,6 +125,40 @@ async function externalProof(bin:string,sandbox:string) {
   return {browserExternal:true,serverExternal:true,dependencyResolvesFromGeneration:true,badConfigRejected:true};
 }
 
+async function mirroredProof(bin:string,sandbox:string) {
+  const app=join(sandbox,"mirror"), src=join(app,"src"), page=join(src,"pages","deep");
+  await mkdir(page,{recursive:true});
+  await writeFile(join(app,"tsconfig.json"),"{}");
+  await writeFile(join(app,"yvee.config.json"),JSON.stringify({outputMode:"mirrored-universal",browserEntry:"src/index.ts"}));
+  await mkdir(join(app,"node_modules"));await cp(join(sandbox,"tools/node_modules/yvee"),join(app,"node_modules/yvee"),{recursive:true});
+  const entry=join(src,"index.ts");
+  const source='import {Yvee} from "yvee";import {Deep} from "./pages/deep/page.route";import css from "./base.css";const base=__YVEE_BASE__;const app=new Yvee({id:"proof",base,client:(base==="/"? "":base)+"/index.js"});app.head({link:[{rel:"stylesheet",href:css}]});app.register(Deep);export default app.render({hydrate:true});';
+  await writeFile(entry,source);
+  await writeFile(join(src,"base.css"),"body{margin:0}");
+  await writeFile(join(page,"deep.css"),".deep{color:red}");
+  await writeFile(join(page,"page.route.tsx"),'import {Page,route} from "yvee/browser";import css from "./deep.css";export class Deep extends Page {head(){return {link:[{rel:"stylesheet",href:css}]}}body(){return import("./page.view")}}route("/nested/deep")(Deep)');
+  await writeFile(join(page,"page.view.tsx"),'export default function Deep(){return <main class="deep">Nested route proof</main>}');
+  const build=(base:string,ok=true)=>exec(bin,["build","--root",app,"--base",base],sandbox,ok);
+  for(const base of ["/","/portal"]){
+    const client=build(base), prefix=base==="/"?"":base;
+    assert.equal(await readFile(join(client,"pages/deep/deep.css"),"utf8"),".deep{color:red}");
+    const check=exec(process.execPath,["-e",'if(typeof document!=="undefined")throw Error();const {default:app}=await import("./client/index.js");const result=await app.withStatus({url:process.argv[1],signal:new AbortController().signal});if(result.status!==200)throw Error(String(result.status));console.log(result.html)',"https://test"+prefix+"/nested/deep"],app);
+    assert.ok(check.includes("Nested route proof"));
+    for(const name of ["/base.css","/pages/deep/deep.css"])assert.ok(check.includes('href="'+prefix+name+'"'));
+    const manifest=JSON.parse(await readFile(join(await realpath(client),"../manifest.json"),"utf8"));
+    assert.equal(manifest.assets[prefix+"/base.css"].immutable,false);
+    assert.equal(manifest.assets[prefix+"/index.js"].immutable,false);
+    assert.ok(Object.keys(manifest.assets).some(k=>k.startsWith(prefix+"/pages/deep/page.view-")&&manifest.assets[k].immutable));
+  }
+  const target=await realpath(join(app,"client"));
+  await writeFile(entry,"export default {}"); build("/",false);
+  assert.equal(await realpath(join(app,"client")),target);
+  assert.equal((await readdir(join(app,".yvee/mirrored"))).length,1);
+  await mkdir(join(app,"server"));await writeFile(join(app,"server/private.ts"),"export default 'private'");
+  await writeFile(entry,'import secret from "../server/private"; console.log(secret);'+source);build("/",false);
+  return {mounts:["/","/portal"],lazyChunk:true,atomicRollback:true,oneGeneration:true,privateImportRejected:true};
+}
+
 async function prerenderProof(bin:string,app:string,sandbox:string){
   const configPath=join(app,"yvee.config.json"), baseline=await readFile(configPath,"utf8");
   const config=JSON.parse(baseline);
@@ -205,6 +239,7 @@ try{
       if(cmd==="build"||cmd==="dev"){assert.match(help,/--css <file\|bundle>/);assert.match(help,/file \(default\)/);assert.match(help,/external\.browser/);}
       if(cmd==="build")assert.match(help,/--prerender/);
     }
+    receipts.push({manager,mirrored:await mirroredProof(bin,sandbox)});
     receipts.push({manager,externals:await externalProof(bin,sandbox)});
     exec(bin,["invalid"],sandbox,false);exec(bin,["start","--port","-1"],sandbox,false);exec(bin,["start","--root",sandbox],sandbox,false);
     const nonempty=join(sandbox,"occupied");await mkdir(nonempty);await writeFile(join(nonempty,".keep"),"original");exec(bin,["new",nonempty],sandbox,false);

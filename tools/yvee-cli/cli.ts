@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { build } from "./build";
+import { assertSplitHost, build } from "./build";
 import { createStarter, getVersion, generation, launch, ownership, portNumber, stop } from "./commands";
 import { dev } from "./dev";
 
@@ -10,7 +10,7 @@ const help = {
   dev: "yvee dev [--root <app>] [--base <path>] [--port <port>] [--css <file|bundle>]",
 };
 const cssHelp = "--css file (default): copy standalone CSS; imports return URLs for <link href>.\n--css bundle: use Bun’s CSS bundler; link the stylesheets listed in manifest.json.\nOverrides the css setting in yvee.config.json. Use external.browser and external.server there for per-target externals.";
-const prerenderHelp = "--prerender: write a static site for the explicitly configured public routes. Set prerender.renderer, prerender.origin, and prerender.routes in yvee.config.json.";
+const prerenderHelp = 'Set outputMode: "mirrored-universal" in yvee.config.json for a source-relative client/index.js served by your host.\n' + "--prerender: write a static site for the explicitly configured public routes. Set prerender.renderer, prerender.origin, and prerender.routes in yvee.config.json.";
 const usage = "Usage (requires Bun):\n  " + Object.values(help).join("\n  ") + "\n\n" + cssHelp + "\n" + prerenderHelp + "\n\nUse --version to print the installed Yvee version.";
 function parse(args: string[], allowed: string[], switches: string[] = []) {
   const flags = new Map<string,string>(), positional: string[] = [];
@@ -39,11 +39,11 @@ try {
     if(positional.length)throw Error(help[action]);
     const app=flags.get("--root")??process.cwd(), base=flags.get("--base"), css=flags.get("--css");
     if(action==="build")console.log(await build(app,base,css,flags.has("--prerender")));
-    else await dev(app,base,portNumber(flags.get("--port")),css);
+    else { await assertSplitHost(app); await dev(app,base,portNumber(flags.get("--port")),css); }
   } else {
     const {flags,positional}=parse(args,["--root","--port","--generation"]);
     if(positional.length>1||(positional.length&&flags.has("--generation")))throw Error(help.start);
-    const root=flags.get("--root")??process.cwd(), target=await generation(root,flags.get("--generation")??positional[0]);
+    const root=flags.get("--root")??process.cwd(); await assertSplitHost(root); const target=await generation(root,flags.get("--generation")??positional[0]);
     const child=launch(target,root,portNumber(flags.get("--port")));
     const detach=ownership(()=>{void stop(child);});
     try { process.exitCode=await child.exited; } finally {detach();}

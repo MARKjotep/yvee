@@ -153,6 +153,10 @@ async function runPrerender(root: string, runtime: string, job: PrerenderJob): P
   } finally { clearTimeout(timer); }
 }
 
+export async function assertSplitHost(root:string) {
+  const path=resolve(root,"yvee.config.json");
+  if(await Bun.file(path).exists() && (await Bun.file(path).json()).outputMode==="mirrored-universal") throw Error("Mirrored output uses your HTTP host, not yvee dev/start");
+}
 export async function build(rootPath: string, override?: string, cssOverride?: string, prerender = false): Promise<string> {
   const root = await realpath(rootPath);
   const config = JSON.parse(await readFile(await input(root, "yvee.config.json"), "utf8"));
@@ -162,6 +166,12 @@ export async function build(rootPath: string, override?: string, cssOverride?: s
   const configuredCss = config.css === undefined ? "file" : cssMode(config.css);
   const css = cssOverride === undefined ? configuredCss : cssMode(cssOverride);
   const external = externalPackages(config.external);
+  if(config.outputMode==="mirrored-universal"){
+    if(prerender || config.prerender!==undefined || config.serverEntry!==undefined || external.server.length || css!=="file")throw Error("Mirrored output requires file CSS and does not support serverEntry, server externals, or prerender");
+    const {mirrored}=await import("./mirrored");
+    return mirrored(root,config,await input(root,config.browserEntry),await input(root,"tsconfig.json"),base,external.browser);
+  }
+  if(config.outputMode!==undefined && config.outputMode!=="split")throw Error("Unknown outputMode: "+config.outputMode);
   const staticPlan = prerender ? await prerenderConfig(root, base, config.prerender) : undefined;
   const [browser, server, tsconfig] = await Promise.all([input(root, config.browserEntry), input(root, config.serverEntry), input(root, "tsconfig.json")]);
   const common = { tsconfig, format: "esm", minify: true, sourcemap: "none", define: { __YVEE_BASE__: JSON.stringify(base) } } as const;

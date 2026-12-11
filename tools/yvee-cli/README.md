@@ -3,7 +3,7 @@
 The Yvee package includes a Bun executable. It works when the package is installed by Bun or npm, provided Bun is on PATH. This checkout does not publish a release. Use a locally packed tarball when testing unreleased changes.
 
 ~~~sh
-yvee new my-app --tarball /absolute/path/to/yvee-0.2.5.tgz
+yvee new my-app --tarball /absolute/path/to/yvee-0.2.6.tgz
 cd my-app
 bun install
 bun run dev
@@ -131,9 +131,21 @@ The fixture shows SSR status and signal forwarding, hydrated interaction, an on-
 To test with an exact locally built tarball:
 
 ~~~sh
-YVEE_TARBALL_SHA256=<sha256> bun tools/yvee-cli/acceptance.ts /path/to/yvee-0.2.5.tgz
+YVEE_TARBALL_SHA256=<sha256> bun tools/yvee-cli/acceptance.ts /path/to/yvee-0.2.6.tgz
 ~~~
 
 This installs the tarball offline in a disposable Bun app and starts each emitted server from outside the app directory. It checks both mounts, server and client behavior, byte reproducibility, asset boundaries, path validation and failed-build isolation. Chromium is the default. With the browsers installed, set `YVEE_CLI_BROWSERS=chromium,firefox,webkit` to run all three. Keep the isolated output with `YVEE_CLI_KEEP_FIXTURE=1`.
 
 To verify the installed binary and generated starter with both npm and Bun, run `bun tools/yvee-cli/packaged-acceptance.ts <tarball>` with Bun, npm and Node on PATH. The default runs all three browser engines.
+
+### Mirrored output for an existing HTTP host
+
+Set this in the app's `yvee.config.json` and run `yvee build`:
+
+```json
+{"outputMode":"mirrored-universal","sourceRoot":"src","browserEntry":"src/index.tsx","publicOut":"client","basePath":"/portal","css":"file"}
+```
+
+The default remains the split browser/server build. In mirrored mode the source-root index must export the environment-safe result of `app.render()`. Your HTTP host imports `client/index.js` and calls its default export's `withStatus({url,signal})`. Use the same public module as your browser entry. Build CSSX before Yvee. Imported CSS files below the source root are copied unchanged; for example a page can link its imported CSS URL from its head, and only that route gets the link. CSS imports yield mount-qualified URLs, even when rendering under Bun. Relative URLs embedded in CSS are not rewritten: supply their targets separately or use absolute public URLs.
+
+`sourceRoot` and `publicOut` default to `src` and `client`. The CLI atomically switches one output symlink after compiling and checking the renderer; it refuses an unmanaged destination. Each generation's private sibling `manifest.json` lists public URLs, digests, and cacheability. Serve only its listed assets. Revalidate stable index and CSS URLs; only content-hashed chunks should use immutable caching. Successful activation prunes the previous managed generation. Failed builds preserve the last working tree. For zero-downtime rollouts, retain old hashed assets separately for already-open tabs, and reload the SSR module in your host after activation. A build lock prevents competing publications; an interrupted build may require manually removing the empty lock after confirming no process holds it. Host authorization, SSR responses, and routing remain the host's responsibility. This mode supports browser externals (which the host and browser must resolve); separate server entries, server externals, bundled CSS, prerender, and Yvee's built-in start/dev host are not supported.

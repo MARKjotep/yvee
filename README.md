@@ -31,6 +31,8 @@ folders are not stable package subpaths.
 
 ## Bun application CLI
 
+For an existing HTTP host such as Rossa, set `"outputMode":"mirrored-universal"` and `"browserEntry":"src/index.tsx"` in `yvee.config.json`. Run `yvee build`: the host imports the same `client/index.js` the browser loads, and page CSS keeps its source-relative position. The default remains the split browser/server build. See [mirrored output and host responsibilities](https://github.com/MARKjotep/yvee/blob/main/tools/yvee-cli/README.md#mirrored-output-for-an-existing-http-host).
+
 The Yvee package includes a Bun 1.4.5 CLI in builds that ship the `yvee`
 binary. For a local candidate, install its tarball into a disposable checkout
 instead of relying on a registry version:
