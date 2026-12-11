@@ -244,6 +244,8 @@ interface ManagedRendererOwnerContext {
     registerBranch(target: Element, generation: RendererBindingGeneration): void;
     retireGeneration(target: Element, generation: RendererBindingGeneration): void;
     retireBranch(target: Element): void;
+    trackKeyedOwner(target: Element, active: () => boolean): () => void;
+    sweepDisconnectedKeyedOwners(): void;
 }
 
 /** Private source-preserving description of one renderer binding in a plan. */
