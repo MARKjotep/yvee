@@ -1,6 +1,5 @@
-import { expect, test } from "@playwright/test";
-
-test.use({ baseURL: `http://127.0.0.1:${process.env.YVEE_BUN_PORT ?? 3852}` });
+import { expect } from "@playwright/test";
+import { test } from "./fixture/bun-demo-test";
 
 const basePath = process.env.YVEE_BUN_BASE_PATH && process.env.YVEE_BUN_BASE_PATH !== "/"
   ? `/${process.env.YVEE_BUN_BASE_PATH.split("/").filter(Boolean).join("/")}`
