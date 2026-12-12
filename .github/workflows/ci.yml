@@ -75,6 +75,14 @@ jobs:
       - name: Install Playwright browsers and system dependencies
         run: bunx playwright install --with-deps chromium firefox webkit
 
+      - name: Measure packed first-route and region budgets
+        run: |
+          set -eu
+          receipt_dir="$(mktemp -d)"
+          trap 'rm -rf "$receipt_dir"' EXIT
+          bun run scripts/check-platform-bundles.ts --report "$receipt_dir/packed.json"
+          bun run scripts/check-packed-route-budget.ts "$receipt_dir/packed.json"
+
       - name: Run Chromium, Firefox, and WebKit tests
         env:
           YVEE_PERFORMANCE_SMOKE: "1"

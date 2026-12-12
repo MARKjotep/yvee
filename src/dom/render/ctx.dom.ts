@@ -1,9 +1,10 @@
 import { inlineContent } from "./trust.dom";
-import { bindRendererGeneration, Wizard } from "./oz.dom";
+import { bindRendererGeneration, Wizard, type OZ } from "./oz.dom";
 import { Stateful, type IStateful, type StateUpdate } from "@/core/state/stateful.core";
 import { dom, DOM } from "./node.dom";
 import { CATT } from "./cat.dom";
-import { isArray, isFunction, isObject, ngify } from "@/utils";
+import { ATTR } from "../attr/attr.dom";
+import { isArray, isFunction, isObject, ngify, type maybePromise } from "@/utils";
 import { Idm } from "./idm.dom";
 import { resolveElementInRoot, type Elements } from "@/core/util/element.core";
 import type { DOMContext } from "./contracts.dom";
@@ -21,15 +22,11 @@ import type { OutputBudget } from "./output-budget.dom";
 import { writeEscapedHTML } from "./escape.dom";
 import type { ManagedRendererOwnerContext, ManagedRouteBodyOwner, RouteBodyInstallation, RouteBodyPreparation, RendererBindingGeneration, RendererContentTarget } from "./route-ownership.dom";
 
-type NestedDOMRenderer = (
-  node: DOM,
-  parentId: Idm,
-  budget?: OutputBudget,
-  signal?: AbortSignal,
-  proposedValues?: ReadonlyMap<object, unknown>,
-) => Promise<{ ctx: string; oz: CATT["OZ"] }>;
-
-let renderNestedDOM: NestedDOMRenderer | undefined;
+export interface RenderedDOM {
+  ctx: string;
+  oz: OZ;
+  id: string | undefined;
+}
 
 /** Private hook for a mounted route root's synchronous DOM replacement boundary. */
 export interface RouteBodyBinding {
@@ -611,9 +608,39 @@ export function setRouteBodyCommit(state: object, commit?: RouteBodyCommit) {
   return () => { if (routeBodyCommits.get(state) === commit) routeBodyCommits.delete(state); };
 }
 
-export const setNestedDOMRenderer = (renderer: NestedDOMRenderer) => {
-  renderNestedDOM = renderer;
-};
+// Recursion is local to this module. A global renderer registration keeps the
+// entire DOM implementation reachable even for consumers that only use State.
+/** Internal SSR variant; the public low-level renderDom contract stays unchanged. */
+export async function renderDomWithBudget(
+  node: maybePromise<DOM>,
+  pid: Idm | string = new Idm(),
+  budget?: OutputBudget,
+  signal?: AbortSignal,
+  proposedValues?: ReadonlyMap<object, unknown>,
+): Promise<RenderedDOM> {
+  const { tag, attr, ctx } = await Promise.resolve(node);
+
+  const idm = pid instanceof Idm ? pid : Idm.fromId(pid);
+  const id = idm.nextId;
+  const catt = new CATT(id, idm);
+  if (proposedValues) catt.proposedValues = proposedValues;
+  const nonceAttr = ["script", "style"].includes(tag.toLowerCase()) && idm.nonce !== undefined ? { ...attr, nonce: idm.nonce } : attr;
+  const attributes = new ATTR(nonceAttr);
+  catt.ownerTag = tag;
+
+  if (budget) attributes.getBounded(catt);
+  else attributes.get(catt);
+  const scopedRow = idm.takeScopedRow();
+  if (scopedRow) catt.setScopedRow(scopedRow);
+  const context = CTX.withBudget(tag, ctx, budget, signal);
+  const html = await context.get(catt);
+
+  return {
+    ctx: html,
+    oz: catt.OZ.set(catt),
+    id: catt.id,
+  };
+}
 
 const TAGS = [
   "area",
@@ -659,10 +686,7 @@ const ctx_value = async (value: unknown, catt: CATT, budget?: OutputBudget, sign
   } else if (isKeyedList(cc)) {
     throw new TypeError("keyed() must be a direct child of an explicit list element.");
   } else if (cc instanceof DOM) {
-    if (!renderNestedDOM) {
-      throw new Error("The DOM renderer has not been initialized.");
-    }
-    const { ctx, oz } = await renderNestedDOM(cc, catt.IDM, budget, signal, catt.proposedValues);
+    const { ctx, oz } = await renderDomWithBudget(cc, catt.IDM, budget, signal, catt.proposedValues);
 
     catt.OZ.push(oz);
     return ctx;
@@ -1166,8 +1190,7 @@ async function prepareRow(
   if (!(rendered instanceof DOM) || !rendered.tag) throw new TypeError("Each keyed row must render one concrete DOM element.");
   if (hasAttributeName(Object.keys(rendered.attr), "data-yv-key") || hasAttributeName(Object.keys(rendered.attr), "data-yv-row")) throw new TypeError("The data-yv-key and data-yv-row attributes are reserved by Yvee.");
   const row = new DOM(rendered.tag, { ...rendered.attr, "data-yv-key": encodeKeyedListKey(key) }, rendered.ctx);
-  if (!renderNestedDOM) throw new Error("The DOM renderer has not been initialized.");
-  const result = await renderNestedDOM(row, Idm.fromId(`${slot}-0`, undefined, true, slot), budget, signal, proposedValues);
+  const result = await renderDomWithBudget(row, Idm.fromId(`${slot}-0`, undefined, true, slot), budget, signal, proposedValues);
   signal?.throwIfAborted();
   return { key, slot, item: itemState, index: indexState, html: result.ctx, oz: result.oz, activated: false, element: undefined, managedGenerations: undefined };
 }

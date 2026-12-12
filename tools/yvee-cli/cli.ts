@@ -10,7 +10,7 @@ const help = {
   dev: "yvee dev [--root <app>] [--base <path>] [--port <port>] [--css <file|bundle>]",
 };
 const cssHelp = "--css file (default): copy standalone CSS; imports return URLs for <link href>.\n--css bundle: use Bun’s CSS bundler; link the stylesheets listed in manifest.json.\nOverrides the css setting in yvee.config.json. Use external.browser and external.server there for per-target externals.";
-const prerenderHelp = 'Set outputMode: "mirrored-universal" in yvee.config.json for a source-relative client/index.js served by your host.\n' + "--prerender: write a static site for the explicitly configured public routes. Set prerender.renderer, prerender.origin, and prerender.routes in yvee.config.json.";
+const prerenderHelp = 'Set outputMode: "mirrored-universal" in yvee.config.json for a source-relative client/index.js served by your host.\nSet clientCleanup.keepExact and clientCleanup.keepSuffix for direct client output with selected files retained.\n' + "--prerender: write a static site for the explicitly configured public routes. Set prerender.renderer, prerender.origin, and prerender.routes in yvee.config.json.";
 const usage = "Usage (requires Bun):\n  " + Object.values(help).join("\n  ") + "\n\n" + cssHelp + "\n" + prerenderHelp + "\n\nUse --version to print the installed Yvee version.";
 function parse(args: string[], allowed: string[], switches: string[] = []) {
   const flags = new Map<string,string>(), positional: string[] = [];

@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { accountNavigation, type OutputNode } from "../../scripts/production-route-cost";
 import {
   assertComparable,
   assertFixturePath,
@@ -30,6 +31,53 @@ function report(overrides: Record<string, unknown> = {}) {
 }
 
 describe("production app graph size reporting", () => {
+  it("charges static cycles and shared grandchildren once, following only selected lazy edges", () => {
+    const file = { size: { raw: 30, gzip: 20, brotli: 10 } };
+    const node = (source: string, direct: string[] = [], lazy: string[] = []): OutputNode => ({
+      ...file, sources: [source],
+      imports: [
+        ...direct.map(url => ({ url, dynamic: false })),
+        ...lazy.map(url => ({ url, dynamic: true })),
+      ],
+    });
+    const graph = new Map([
+      ["/entry", node("entry", ["/runtime"])],
+      ["/runtime", node("runtime", ["/entry"], ["/a", "/b", "/unused"])],
+      ["/a", node("a", ["/intermediate", "/runtime"], ["/child", "/unused"])],
+      ["/b", node("b", ["/shared"], ["/child"])],
+      ["/intermediate", node("intermediate", ["/shared"])],
+      ["/shared", node("shared", ["/intermediate"])],
+      ["/child", node("child", ["/shared"], ["/unused"])],
+      ["/unused", node("unused")],
+    ]);
+    const styles = new Map([["/base.css", file], ["/page.css", file]]);
+    const path = (route: string, ...selectedSources: string[]) => ({
+      route, selectedSources, declaredCss: ["/base.css", "/page.css", "/page.css"],
+    });
+    const report = accountNavigation(graph, "/entry", styles, ["/base.css"],
+      [path("/a", "a"), path("/a/child", "a", "child"), path("/b/child", "b", "child")],
+      ["/a", "/a/child", "/b/child", "/a"]);
+    const [a, child, b, back] = report.journey;
+    expect(report.bootstrap.js.urls).toEqual(["/entry", "/runtime"]);
+    expect(a!.incremental.js.urls).toEqual(["/a", "/intermediate", "/shared"]);
+    expect(a!.incremental.js.size).toEqual({ raw: 90, gzip: 60, brotli: 30 });
+    expect(a!.incremental.declaredCss.urls).toEqual(["/page.css"]);
+    expect(child!.incremental.js.urls).toEqual(["/child"]);
+    expect(child!.selectedEdges).toContainEqual({ from: "/a", to: "/child" });
+    expect(b!.incremental.js.urls).toEqual(["/b"]);
+    expect(b!.selectedEdges).toContainEqual({ from: "/b", to: "/child" });
+    expect(report.coldRoutes[2]!.incremental.js.urls).toEqual(["/b", "/child", "/intermediate", "/shared"]);
+    expect(back!.cumulative.js.urls).not.toContain("/unused");
+    expect(back!.cumulative.js.size).toEqual({ raw: 210, gzip: 140, brotli: 70 });
+    for (const category of [back!.incremental.js, back!.incremental.declaredCss]) {
+      expect(category).toEqual({ urls: [], size: { raw: 0, gzip: 0, brotli: 0 } });
+    }
+    expect(() => accountNavigation(graph, "/entry", styles, [], [path("/invalid", "child")], []))
+      .toThrow("expected one reachable dynamic target");
+    expect(() => accountNavigation(graph, "/entry", styles, ["/missing.css"], [], []))
+      .toThrow("Unknown emitted or declared URL");
+  });
+
   it("reports positive, zero, or negative byte deltas without applying a cap", () => {
     expect(summarizeGzipSize(100, 100)).toEqual({
       referenceGzip: 100,
@@ -81,7 +129,7 @@ describe("production app graph size reporting", () => {
       const referenceRoot = join(scratch, "reference");
       const candidateRoot = join(scratch, "candidate");
       const fixturePath = "fixture";
-      const measurementScript = resolve(import.meta.dir, "../../scripts/measure-production-app-graph.ts");
+      const scripts = resolve(import.meta.dir, "../../scripts");
       const fixtureFiles = [
         "index.tsx",
         "routes/home.tsx", "routes/features.tsx", "routes/studio.tsx", "routes/metadata.tsx",
@@ -107,7 +155,9 @@ describe("production app graph size reporting", () => {
         await mkdir(join(root, "scripts"), { recursive: true });
         await mkdir(join(root, "src"), { recursive: true });
         await mkdir(join(root, fixturePath), { recursive: true });
-        await cp(measurementScript, join(root, "scripts/measure-production-app-graph.ts"));
+        for (const file of ["measure-production-app-graph.ts", "production-route-cost.ts"]) {
+          await cp(join(scripts, file), join(root, "scripts", file));
+        }
         await writeFile(join(root, "src/index.ts"), "export const framework = true;\n");
         for (const file of fixtureFiles) {
           const path = join(root, fixturePath, file);
@@ -116,6 +166,9 @@ describe("production app graph size reporting", () => {
             ? `${Object.keys(routeViews).map((route) => `void import(${JSON.stringify(`./${route}`)});`).join("\n")}\n`
             : file in routeViews
               ? `export const load = () => import(${JSON.stringify(`../${routeViews[file]}`)});\n`
+              : file === "views/dashboard/shell.tsx"
+                ? ["overview", "settings", "analytics/chrome", "analytics/overview", "analytics/retention"]
+                  .map((view, index) => `export const load${index} = () => import("./${view}.tsx");`).join("\n")
               : file.endsWith(".css") ? "body { color: black; }\n" : `export const fixture = ${JSON.stringify(file)};\n`;
           await writeFile(path, contents);
         }
@@ -142,7 +195,33 @@ describe("production app graph size reporting", () => {
       expect(() => assertRepeatable(reference as never, candidate as never, "Fixture")).not.toThrow();
       expect(() => assertComparable(reference as never, candidate as never)).not.toThrow();
 
-      await writeFile(join(candidateRoot, join(fixturePath, "routes/home.tsx")), "export const fixture = 'changed';\n");
+      expect(reference.navigation).toBeDefined();
+      const { coldRoutes, journey } = reference.navigation!;
+      const dash = coldRoutes.filter(step => step.route.startsWith("/dashboard"));
+      expect(dash.map(step => step.route)).toEqual([
+        "/dashboard", "/dashboard?tab=settings", "/dashboard?tab=analytics%2Foverview", "/dashboard?tab=analytics%2Fretention",
+      ]);
+      expect(dash[0]!.selectedEdges).toHaveLength(3); // lazy route, shell, overview
+      expect(dash[0]!.incremental.js.urls.some(url => url.includes("settings"))).toBe(false);
+      expect(dash[1]!.incremental.js.urls.some(url => url.includes("overview"))).toBe(false);
+      expect(dash[2]!.incremental.js.urls.some(url => url.includes("retention"))).toBe(false);
+      expect(dash[3]!.incremental.js.urls.some(url => url.includes("retention"))).toBe(true);
+      expect(dash[0]!.cumulative.declaredCss.urls).toEqual(["/styles/dashboard.css", "/styles/shared.css"]);
+      expect(journey.at(-1)!.incremental.js.size.gzip).toBe(0);
+      expect(journey.at(-1)!.incremental.declaredCss.size.brotli).toBe(0);
+      expect(reference.methodology.navigation).toContain("not observed GETs");
+      const invalid = structuredClone(reference);
+      invalid.navigation!.journey.at(-1)!.incremental.js.size.gzip = 1;
+      expect(() => validateGraphReport(invalid, "Fixture")).toThrow("navigation byte counts are invalid");
+      const duplicate = structuredClone(reference);
+      duplicate.navigation!.bootstrap.js.urls.push(duplicate.navigation!.bootstrap.js.urls[0]!);
+      expect(() => validateGraphReport(duplicate, "Fixture")).toThrow("navigation URLs are missing or duplicated");
+      const unstable = structuredClone(reference);
+      unstable.navigation!.coldRoutes[0]!.cumulative.js.size.gzip++;
+      expect(() => assertRepeatable(reference, unstable, "Fixture")).toThrow("not reproducible");
+
+      await writeFile(join(candidateRoot, fixturePath, "routes/home.tsx"),
+        "export const fixture = 'changed'; export const load = () => import('../views/home.tsx');\n");
       const changed = await measure(candidateRoot);
       validateGraphReport(changed, "changed candidate");
       expect(changed.fixtureIdentity).not.toBe(reference.fixtureIdentity);

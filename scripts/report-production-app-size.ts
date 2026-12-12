@@ -2,9 +2,11 @@ import { spawnSync } from "node:child_process";
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import type { NavigationReport } from "./production-route-cost";
 
 export const REFERENCE_SHA = "75fd56b0589f454e9fb10d1a227c0815fed37fb3";
 const MEASUREMENT_SCRIPT = "scripts/measure-production-app-graph.ts";
+const HARNESS_FILES = [MEASUREMENT_SCRIPT, "scripts/production-route-cost.ts"];
 const root = resolve(import.meta.dir, "..");
 
 type Size = { raw: number; gzip: number; brotli?: number };
@@ -16,10 +18,11 @@ type GraphReport = {
   fixturePath: string;
   workloadFiles: string[];
   frameworkSourceIdentity: string;
-  methodology: { build: string; bootstrap: string; gzip: string; brotli?: string };
+  methodology: { build: string; bootstrap: string; gzip: string; brotli?: string; navigation?: string };
   bootstrap: { size: { js: Size; css: Size } };
   css: { total: Size };
   routes: Array<{ route: string; size: Size }>;
+  navigation?: NavigationReport;
   dependencies: Array<{ name: string; bytesInOutput: number }>;
 };
 
@@ -37,6 +40,32 @@ function assertSize(value: unknown, label: string): asserts value is Size {
   }
   if (size.brotli !== undefined && (!Number.isSafeInteger(size.brotli) || size.brotli <= 0)) {
     throw new Error(`${label} Brotli byte count must be a positive safe integer`);
+  }
+}
+
+function validateNavigation(navigation: NavigationReport, label: string) {
+  function checkCosts(costs: NavigationReport["bootstrap"]) {
+    for (const group of [costs?.js, costs?.declaredCss]) {
+      if (!Array.isArray(group?.urls) || group.urls.some(url => typeof url !== "string" || !url.startsWith("/")) ||
+          new Set(group.urls).size !== group.urls.length) throw new Error(`${label} navigation URLs are missing or duplicated`);
+      for (const bytes of [group.size?.raw, group.size?.gzip, group.size?.brotli]) {
+        if (!Number.isSafeInteger(bytes) || (group.urls.length ? bytes <= 0 : bytes !== 0)) {
+          throw new Error(`${label} navigation byte counts are invalid`);
+        }
+      }
+    }
+  }
+  checkCosts(navigation?.bootstrap);
+  for (const steps of [navigation.coldRoutes, navigation.journey]) {
+    if (!Array.isArray(steps) || !steps.length) throw new Error(`${label} navigation steps are missing`);
+    for (const step of steps) {
+      if (typeof step?.route !== "string" || !step.route.startsWith("/") ||
+          !Array.isArray(step.selectedSources) || !step.selectedSources.length || !Array.isArray(step.selectedEdges)) {
+        throw new Error(`${label} navigation selection is missing`);
+      }
+      checkCosts(step.incremental);
+      checkCosts(step.cumulative);
+    }
   }
 }
 
@@ -72,6 +101,8 @@ export function validateGraphReport(value: unknown, label: string): asserts valu
     if (typeof route.route !== "string" || !route.route.startsWith("/")) throw new Error(`${label} route identity is invalid`);
     assertSize(route.size, `${label} route ${route.route}`);
   }
+  // Accept older v1 archives for historical review. Live runs below require navigation.
+  if (report.navigation !== undefined) validateNavigation(report.navigation, label);
   if (!Array.isArray(report.dependencies) || report.dependencies.length !== 0) {
     throw new Error(`${label} demo graph must bundle no external packages`);
   }
@@ -86,6 +117,8 @@ export function assertFixturePath(report: GraphReport, expectedPath: string, lab
 }
 
 function comparableIdentity(report: GraphReport) {
+  const selections = (steps: NavigationReport["journey"]) =>
+    steps.map(({ route, selectedSources }) => ({ route, selectedSources }));
   return JSON.stringify({
     schemaVersion: report.schemaVersion,
     generatedBy: report.generatedBy,
@@ -93,6 +126,8 @@ function comparableIdentity(report: GraphReport) {
     workloadFiles: report.workloadFiles,
     methodology: report.methodology,
     routes: report.routes.map(({ route }) => route),
+    coldRoutes: report.navigation && selections(report.navigation.coldRoutes),
+    journey: report.navigation && selections(report.navigation.journey),
   });
 }
 
@@ -102,6 +137,7 @@ function measurements(report: GraphReport) {
     bootstrapCss: report.bootstrap.size.css,
     css: report.css.total,
     routes: report.routes.map(({ route, size }) => ({ route, size })),
+    navigation: report.navigation,
   });
 }
 
@@ -155,6 +191,9 @@ function measure(repoRoot: string, fixturePath: string, label: string): GraphRep
   }
   validateGraphReport(report, label);
   assertFixturePath(report, fixturePath, label);
+  if (!report.navigation) {
+    throw new Error(`${label} is missing selected navigation evidence`);
+  }
   return report;
 }
 
@@ -170,6 +209,18 @@ async function pointPackageExportsAtSource(repoRoot: string) {
     "./jsx-dev-runtime": { types: "./src/jsx-runtime.ts", default: "./src/jsx-runtime.ts" },
   };
   await writeFile(path, `${JSON.stringify(metadata, null, 2)}\n`);
+}
+
+function printNavigation(label: string, navigation: NavigationReport) {
+  const row = (name: string, summary: NavigationReport["bootstrap"]) => {
+    const { js, declaredCss } = summary;
+    const counts = ({ raw, gzip, brotli }: Size) => `${raw}/${gzip}/${brotli}`;
+    console.log(`${label} ${name}: JS=${counts(js.size)} (${js.urls.length} files), declared CSS=${counts(declaredCss.size)} (${declaredCss.urls.length} files)`);
+  };
+  row("static entry", navigation.bootstrap);
+  for (const step of navigation.coldRoutes) row(`cold ${step.route}`, step.cumulative);
+  for (const [index, step] of navigation.journey.entries()) row(`journey ${index + 1} incremental ${step.route}`, step.incremental);
+  row("journey union", navigation.journey.at(-1)!.cumulative);
 }
 
 function printSize(label: string, size: Size) {
@@ -200,19 +251,21 @@ async function main() {
     await pointPackageExportsAtSource(referenceRoot);
     await cp(join(root, "tsconfig.json"), join(referenceRoot, "tsconfig.json"));
 
-    const candidateHarness = await readFile(join(root, MEASUREMENT_SCRIPT));
-    // The pinned snapshot predates this harness repair. Stage the exact candidate harness
-    // into its temporary checkout so each build resolves framework imports from that snapshot.
-    await writeFile(join(referenceRoot, MEASUREMENT_SCRIPT), candidateHarness);
-    const referenceHarness = await readFile(join(referenceRoot, MEASUREMENT_SCRIPT));
-    if (!referenceHarness.equals(candidateHarness)) throw new Error("Unable to stage a shared production graph harness");
-
     const candidateRoot = join(scratch, "candidate");
     await mkdir(candidateRoot, { recursive: true });
     await cp(join(root, "src"), join(candidateRoot, "src"), { recursive: true });
     await cp(join(referenceRoot, "test/yvee-bun"), join(candidateRoot, "test/yvee-bun"), { recursive: true });
-    await mkdir(join(candidateRoot, "scripts"), { recursive: true });
-    await writeFile(join(candidateRoot, MEASUREMENT_SCRIPT), candidateHarness);
+    // Read each current harness file once. Never compare an old graph algorithm
+    // with a new one or accidentally resolve helpers from the working tree.
+    for (const snapshot of [referenceRoot, candidateRoot]) await mkdir(join(snapshot, "scripts"), { recursive: true });
+    for (const file of HARNESS_FILES) {
+      const source = await readFile(join(root, file));
+      for (const snapshot of [referenceRoot, candidateRoot]) {
+        const target = join(snapshot, file);
+        await writeFile(target, source);
+        if (!(await readFile(target)).equals(source)) throw new Error(`Unable to stage shared graph harness: ${file}`);
+      }
+    }
     await cp(join(root, "package.json"), join(candidateRoot, "package.json"));
     await pointPackageExportsAtSource(candidateRoot);
     await cp(join(root, "tsconfig.json"), join(candidateRoot, "tsconfig.json"));
@@ -235,6 +288,7 @@ async function main() {
     console.log(`Candidate fixture: ${candidate.fixture}`);
     console.log(`Reference fixture path: ${reference.fixturePath} (${referenceRoot})`);
     console.log(`Candidate fixture path: ${candidate.fixturePath} (${join(candidateRoot, candidate.fixturePath)})`);
+    console.log("Legacy inventory: gzip 9 and Brotli 9 over concatenated categories. Route rows are not page loads.");
     printSize("Reference bootstrap JS (two equal runs)", reference.bootstrap.size.js);
     printSize("Candidate bootstrap JS (two equal runs)", candidate.bootstrap.size.js);
     console.log(`Gzip delta: ${size.delta >= 0 ? "+" : ""}${size.delta} bytes`);
@@ -248,6 +302,9 @@ async function main() {
       printSize(`Reference route ${before.route}`, before.size);
       printSize(`Candidate route ${after.route}`, after.size);
     }
+    console.log("Source model, not observed GETs. Per-file raw/gzip 9/Brotli 9 bytes. Cold includes entry; journey starts after entry.");
+    printNavigation("Reference", reference.navigation!);
+    printNavigation("Candidate", candidate.navigation!);
     console.log("Production bootstrap size comparison complete; no byte cap is enforced.");
   } finally {
     await rm(scratch, { recursive: true, force: true });

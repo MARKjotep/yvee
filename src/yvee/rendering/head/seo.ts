@@ -189,19 +189,20 @@ async function collect(value: DOMContext, contributions: DOM[]): Promise<DOM[]> 
 
 function readMarker(marker: DOM): SeoProps {
   const attrs = marker.attr as Record<string, unknown>;
-  if (attrs["data-index"] !== undefined && typeof attrs["data-index"] !== "boolean") throw new TypeError("Seo index must be a boolean.");
+  const result: SeoProps = {};
+  const index = attrs["data-index"];
+  if (index !== undefined) {
+    if (typeof index !== "boolean") throw new TypeError("Seo index must be a boolean.");
+    result.index = index;
+  }
+  // Copy only supported strings; validateSeoProps checks their semantic constraints below.
   for (const key of ["title", "description", "canonical", "image", "precedence", "type", "locale", "twitterSite", "twitterCreator"] as const) {
     const value = attrs[`data-${key}`];
-    if (value !== undefined && typeof value !== "string") throw new TypeError(`Seo ${key} must be a string.`);
+    if (value === undefined) continue;
+    if (typeof value !== "string") throw new TypeError(`Seo ${key} must be a string.`);
+    if (key === "precedence") result.precedence = value as NonNullable<SeoProps["precedence"]>;
+    else result[key] = value;
   }
-  const result: SeoProps = {
-    ...(typeof attrs["data-title"] === "string" ? { title: attrs["data-title"] as string } : {}),
-    ...(typeof attrs["data-description"] === "string" ? { description: attrs["data-description"] as string } : {}),
-    ...(typeof attrs["data-canonical"] === "string" ? { canonical: attrs["data-canonical"] as string } : {}),
-    ...(typeof attrs["data-image"] === "string" ? { image: attrs["data-image"] as string } : {}),
-    ...(typeof attrs["data-index"] === "boolean" ? { index: attrs["data-index"] as boolean } : {}),
-    ...(typeof attrs["data-precedence"] === "string" ? { precedence: attrs["data-precedence"] as "page" | "managed" | "mirror" } : {}),
-  };
   for (const field of ["imageMetadata", "themeColor", "alternates"] as const) {
     const raw = attrs[`data-${field}`];
     if (raw !== undefined) {
@@ -210,7 +211,6 @@ function readMarker(marker: DOM): SeoProps {
       catch { throw new TypeError(`Seo ${field} must contain valid serialized data.`); }
     }
   }
-  for (const field of ["type", "locale", "twitterSite", "twitterCreator"] as const) if (typeof attrs[`data-${field}`] === "string") result[field] = attrs[`data-${field}`] as string;
   validateSeoProps(result);
   return result;
 }

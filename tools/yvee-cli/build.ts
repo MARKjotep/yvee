@@ -172,6 +172,7 @@ export async function build(rootPath: string, override?: string, cssOverride?: s
     return mirrored(root,config,await input(root,config.browserEntry),await input(root,"tsconfig.json"),base,external.browser);
   }
   if(config.outputMode!==undefined && config.outputMode!=="split")throw Error("Unknown outputMode: "+config.outputMode);
+  if(config.clientCleanup!==undefined)throw Error("clientCleanup is only supported in mirrored-universal output");
   const staticPlan = prerender ? await prerenderConfig(root, base, config.prerender) : undefined;
   const [browser, server, tsconfig] = await Promise.all([input(root, config.browserEntry), input(root, config.serverEntry), input(root, "tsconfig.json")]);
   const common = { tsconfig, format: "esm", minify: true, sourcemap: "none", define: { __YVEE_BASE__: JSON.stringify(base) } } as const;

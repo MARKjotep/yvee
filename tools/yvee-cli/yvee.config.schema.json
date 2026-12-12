@@ -53,7 +53,7 @@
       "default": "src",
       "pattern": "^[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*$",
       "not": {
-        "pattern": "(^|/)(server|node_modules)(/|$)"
+        "pattern": "(^|/)([sS][eE][rR][vV][eE][rR]|[nN][oO][dD][eE]_[mM][oO][dD][uU][lL][eE][sS])(/|$)"
       }
     },
     "publicOut": {
@@ -62,7 +62,7 @@
       "default": "client",
       "pattern": "^[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*$",
       "not": {
-        "pattern": "(^|/)(server|node_modules)(/|$)"
+        "pattern": "(^|/)([sS][eE][rR][vV][eE][rR]|[nN][oO][dD][eE]_[mM][oO][dD][uU][lL][eE][sS])(/|$)"
       }
     },
     "external": {
@@ -130,6 +130,44 @@
           ]
         }
       }
+    },
+    "clientCleanup": {
+      "type": "object",
+      "description": "Mirrored mode only. Opt into a real output directory and discard existing files except those matched below.",
+      "additionalProperties": false,
+      "properties": {
+        "keepExact": {
+          "type": "array",
+          "description": "Case-sensitive literal basenames to retain at any depth.",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^(?!\\.{1,2}$)(?!\\s)(?!.*\\s$)[^/\\\\\\x00-\\x1f\\x7f*?]+$"
+          },
+          "examples": [
+            [
+              "robots.txt",
+              "CNAME"
+            ]
+          ]
+        },
+        "keepSuffix": {
+          "type": "array",
+          "description": "Case-sensitive literal filename endings to retain at any depth.",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^(?!\\.{1,2}$)(?!\\s)(?!.*\\s$)[^/\\\\\\x00-\\x1f\\x7f*?]+$"
+          },
+          "examples": [
+            [
+              ".html"
+            ]
+          ]
+        }
+      }
     }
   },
   "if": {
@@ -164,7 +202,8 @@
     ],
     "properties": {
       "sourceRoot": false,
-      "publicOut": false
+      "publicOut": false,
+      "clientCleanup": false
     }
   }
 }

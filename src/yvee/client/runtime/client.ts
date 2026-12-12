@@ -53,6 +53,10 @@ type BootNavigation =
     }
   | { kind: "pop"; url: YveeURL; state: unknown };
 
+type RegionIntent =
+  | { kind: "app"; state: Record<string, unknown> | undefined; replace: boolean }
+  | { kind: "pop"; previous: YveeURL; scroll: ScrollPosition | undefined };
+
 interface AppRequest {
   controller: AbortController;
   state?: Record<string, unknown>;
@@ -301,7 +305,7 @@ export class YveeClient {
     const region = this.regionNavigation(target);
     if (region === "apply") {
       this.redirectReceipt = undefined;
-      void this.navigateRegion(target, state, replace);
+      void this.navigateRegion(target, { kind: "app", state, replace });
       return;
     }
     // A region URL that resolves to the displayed region needs no work.
@@ -484,7 +488,7 @@ export class YveeClient {
     this.pendingNavigation = undefined;
     this.updateURL(url);
     if (hashOnly) this.applyHashPop(url);
-    else if (regionOnly && previous) void this.applyRegionPop(previous, url, scroll);
+    else if (regionOnly && previous) void this.navigateRegion(url, { kind: "pop", previous, scroll });
     else void this.transition(url, true, scroll);
   }
 
@@ -654,95 +658,104 @@ export class YveeClient {
       sameRegionSearch(url, current, page.regionParam!);
   }
 
-  private async navigateRegion(
-    target: YveeURL,
-    state: Record<string, unknown> | undefined,
-    replace: boolean,
-  ) {
-    const requestEpoch = ++this.regionEpoch;
+  /**
+   * Guard and leave preparation must be identical for app requests and traversal.
+   * Only a pop has already moved the address: check its URL after each await and
+   * restore the prior URL on denial. Keep publication in this same async turn.
+   */
+  private async navigateRegion(url: YveeURL, intent: RegionIntent) {
+    const epoch = ++this.regionEpoch;
     this.abortRegionGuards();
     this.abortPendingRegionScopes();
     const page = this.activePage;
-    const previous = this.currentURL;
+    const pop = intent.kind === "pop";
+    const previous = pop ? intent.previous : this.currentURL;
     if (!page || !previous) return;
     await waitForRegionPreparation(page);
-    if (!this.mounted || requestEpoch !== this.regionEpoch || this.activePage !== page) return;
-    const resolution = resolveRegionId(page, target);
+    if (!this.mounted || epoch !== this.regionEpoch || this.activePage !== page) return;
+    const resolution = resolveRegionId(page, url);
     const region = resolution?.id;
     if (!resolution || region === undefined) return;
+    if (pop) this.currentURL = url;
     const revision = this.revision;
-
-    // Strict pages never canonicalize an unknown id to the default region: the
-    // navigation is denied and the displayed URL stays authoritative.
-    if (page.strictRegions && resolution.unknown !== undefined) {
-      if (this.mounted && revision === this.revision) {
-        this.options.onError?.(
-          new Error(`Unknown Yvee region: ${resolution.unknown}`),
-          target,
-        );
+    const current = () => this.mounted && revision === this.revision && this.activePage === page &&
+      (!pop || urlKey(this.options.url.value) === urlKey(url)) && epoch === this.regionEpoch;
+    const report = (error: unknown) => {
+      if (this.mounted && revision === this.revision) this.options.onError?.(error, url);
+    };
+    const deny = (error?: unknown) => {
+      if (!this.mounted || revision !== this.revision) return;
+      if (pop) {
+        this.currentURL = previous;
+        this.restoreURL(previous);
       }
+      if (error !== undefined || !pop) this.options.onError?.(error, url);
+    };
+    const settlePop = (scroll: ScrollPosition | undefined) => {
+      if (url.hash) void this.scroll.scrollToRoute(url, revision).catch(report);
+      else void this.scroll.restoreScroll(scroll, revision, url).catch(report);
+    };
+
+    if (page.strictRegions && resolution.unknown !== undefined) {
+      deny(new Error(`Unknown Yvee region: ${resolution.unknown}`));
       return;
     }
-
     const displayedRegion = committedRegionIds.get(page) ?? page.region.value;
     if (region !== displayedRegion) {
-      const epoch = requestEpoch;
-      // Region-scoped guards run first: a denied target never leaves the
-      // displayed region, so the leave hook must not fire and no history entry
-      // or scroll capture may happen. `stop` therefore costs nothing to undo.
-      const decision = await this.regionGuardDecision(page, target, region, displayedRegion);
-      if (decision === "stale") return;
-      if (!this.mounted || revision !== this.revision || this.activePage !== page || epoch !== this.regionEpoch) return;
-      if (decision.kind === "stop") return;
-      if (decision.kind === "redirect") {
-        this.regionGuardRedirect(decision, target);
-        return;
-      }
+      const decision = await this.regionGuardDecision(page, url, region, displayedRegion);
+      if (decision === "stale" || !current()) return;
+      if (decision.kind === "stop") { if (pop) deny(); return; }
+      if (decision.kind === "redirect") { this.regionGuardRedirect(decision, url); return; }
       if (page.regionWillLeave) {
         try {
           await page.regionWillLeave({
             from: displayedRegion,
             to: region,
-            url: target,
+            url,
             params: page.params,
             data: page.data,
             signal: page.resources.signal,
           });
         } catch (error) {
-          if (this.mounted && revision === this.revision) this.options.onError?.(error, target);
+          deny(error);
           return;
         }
-        if (
-          !this.mounted ||
-          revision !== this.revision ||
-          this.activePage !== page ||
-          epoch !== this.regionEpoch
-        ) return;
+        if (!current()) return;
       }
-    } else if (!canonicalRegionURL(page, target)) {
-      this.history.write(target, state, replace);
-      this.currentURL = target;
-      this.updateURL(target);
+    } else if (pop) {
+      this.currentURL = url;
+      settlePop(intent.scroll);
+      return;
+    } else if (!canonicalRegionURL(page, url)) {
+      this.history.write(url, intent.state, intent.replace);
+      this.currentURL = url;
+      this.updateURL(url);
       this.history.trackDisplayedEntry();
       return;
     }
 
-    this.history.saveCurrentScroll();
-    this.history.write(target, state, replace);
-    this.updateURL(target);
-    this.history.trackDisplayedEntry();
-
-    const token = { epoch: requestEpoch, revision, urlKey: urlKey(target) };
-    void this.swapRegion(page, target, region, token).then(result => {
+    if (!pop) {
+      this.history.saveCurrentScroll();
+      this.history.write(url, intent.state, intent.replace);
+      this.updateURL(url);
+      this.history.trackDisplayedEntry();
+    }
+    const token = { epoch, revision, urlKey: urlKey(url) };
+    void this.swapRegion(page, url, region, token).then(result => {
+      if (pop) {
+        if (!this.mounted || revision !== this.revision) return;
+        if (result === "applied") { this.redirects = 0; settlePop(intent.scroll); }
+        else if (result === "failed") this.restoreURL(previous);
+        return;
+      }
       if (result === "failed") {
-        if (this.isRegionCurrent(page, token)) this.rollbackRegion(previous, replace);
+        if (this.isRegionCurrent(page, token)) this.rollbackRegion(previous, intent.replace);
         return;
       }
       if (result !== "applied" || !this.isRegionCurrent(page, token)) return;
       this.redirects = 0;
-      const address = this.canonicalizeRegion(page, target);
-      // A region swap that also moved the fragment lands on its anchor; a
-      // no-hash target keeps the existing save/restore semantics untouched.
+      const address = this.canonicalizeRegion(page, url);
+      // A no-hash app request keeps the existing save/restore semantics.
       if (!address.hash) return;
       void this.scroll.scrollToRoute(address, revision).catch(error => {
         if (this.mounted && revision === this.revision) this.options.onError?.(error, address);
@@ -762,90 +775,6 @@ export class YveeClient {
     this.updateURL(canonical);
     this.history.trackDisplayedEntry();
     return canonical;
-  }
-
-  private async applyRegionPop(previous: YveeURL, url: YveeURL, scroll?: ScrollPosition) {
-    const requestEpoch = ++this.regionEpoch;
-    this.abortRegionGuards();
-    this.abortPendingRegionScopes();
-    const page = this.activePage;
-    if (!page) return;
-    await waitForRegionPreparation(page);
-    if (!this.mounted || requestEpoch !== this.regionEpoch || this.activePage !== page) return;
-    const resolution = resolveRegionId(page, url);
-    const region = resolution?.id;
-    if (!resolution || region === undefined) return;
-    this.currentURL = url;
-    const revision = this.revision;
-    const report = (error: unknown) => {
-      if (this.mounted && revision === this.revision) this.options.onError?.(error, url);
-    };
-    const settle = () => {
-      if (url.hash) void this.scroll.scrollToRoute(url, revision).catch(report);
-      else void this.scroll.restoreScroll(scroll, revision, url).catch(report);
-    };
-    const deny = (error?: unknown) => {
-      if (!this.mounted || revision !== this.revision) return;
-      this.currentURL = previous;
-      this.restoreURL(previous);
-      if (error !== undefined) this.options.onError?.(error, url);
-    };
-
-    if (page.strictRegions && resolution.unknown !== undefined) {
-      deny(new Error(`Unknown Yvee region: ${resolution.unknown}`));
-      return;
-    }
-    const displayedRegion = committedRegionIds.get(page) ?? page.region.value;
-    if (region === displayedRegion) {
-      this.currentURL = url;
-      settle();
-      return;
-    }
-
-    const epoch = requestEpoch;
-    // Region-scoped guards run before the leave hook and the view mutation. The
-    // popstate already moved history, so a denial restores the previous URL.
-    const decision = await this.regionGuardDecision(page, url, region, displayedRegion);
-    if (decision === "stale") return;
-    if (
-      !this.mounted ||
-      revision !== this.revision ||
-      this.activePage !== page ||
-      urlKey(this.options.url.value) !== urlKey(url) ||
-      epoch !== this.regionEpoch
-    ) return;
-    if (decision.kind === "stop") { deny(); return; }
-    if (decision.kind === "redirect") { this.regionGuardRedirect(decision, url); return; }
-
-    if (page.regionWillLeave) {
-      try {
-        await page.regionWillLeave({
-          from: displayedRegion,
-          to: region,
-          url,
-          params: page.params,
-          data: page.data,
-          signal: page.resources.signal,
-        });
-      } catch (error) {
-        deny(error);
-        return;
-      }
-      if (
-        !this.mounted ||
-        revision !== this.revision ||
-        this.activePage !== page ||
-        urlKey(this.options.url.value) !== urlKey(url) ||
-        epoch !== this.regionEpoch
-      ) return;
-    }
-
-    const token = { epoch: requestEpoch, revision, urlKey: urlKey(url) };
-    void this.swapRegion(page, url, region, token).then(result => {
-      if (!this.mounted || revision !== this.revision) return;
-      if (result === "applied") { this.redirects = 0; settle(); }
-      else if (result === "failed") this.restoreURL(previous);
-    });
   }
 
   /**
@@ -1365,7 +1294,7 @@ export class YveeClient {
       }
       const region = this.regionNavigation(url);
       if (region === "apply") {
-        void this.navigateRegion(url, undefined, true);
+        void this.navigateRegion(url, { kind: "app", state: undefined, replace: true });
         return;
       }
       if (region === "noop") return;

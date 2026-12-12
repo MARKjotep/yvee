@@ -63,7 +63,8 @@ test("production task list records desktop Web Vitals observations", async ({ pa
     (window as Window & { __yveeVitals?: { observers: Record<string, ObserverResult> } }).__yveeVitals = { observers };
   });
 
-  const response = await page.goto(new URL("/tasks", baseURL).toString());
+  const taskURL = new URL("tasks", baseURL);
+  const response = await page.goto(taskURL.href);
   expect(response?.status()).toBe(200);
   await expect(page.locator("body")).toHaveAttribute("data-yvee-ready", "true");
   await expect(page.getByRole("heading", { name: "Task list" })).toBeVisible();
@@ -134,7 +135,7 @@ test("production task list records desktop Web Vitals observations", async ({ pa
 
   const report = {
     kind: "yvee-production-web-vitals-sample",
-    route: "/tasks",
+    route: taskURL.pathname,
     build: "production (YVEE_BUN_PRODUCTION=1)",
     scope: "desktop browser context; mobile and low-resource-device behavior are out of scope",
     context: {

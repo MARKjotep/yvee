@@ -368,7 +368,7 @@ renderer entry used by server rendering; ordinary callers can use `renderDom`.
 
 ### Internal renderer helpers
 
-`Idm`, `OZ`, `Wizard`, `CTX`, `CATT`, `setNestedDOMRenderer`, `validateAttribute`
+`Idm`, `OZ`, `Wizard`, `CTX`, `CATT`, `validateAttribute`
 and `inlineContent` are implemented in source but are **not** exported from the
 `yvee` root entry. They are lower-level renderer internals; ordinary applications
 should use `Yvee.render` and the public helpers above.

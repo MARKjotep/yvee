@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { chromium, firefox, webkit, type BrowserType } from "@playwright/test";
@@ -125,12 +125,15 @@ async function externalProof(bin:string,sandbox:string) {
   return {browserExternal:true,serverExternal:true,dependencyResolvesFromGeneration:true,badConfigRejected:true};
 }
 
-async function mirroredProof(bin:string,sandbox:string) {
-  const app=join(sandbox,"mirror"), src=join(app,"src"), page=join(src,"pages","deep");
+async function mirroredProof(bin:string,sandbox:string,linked=false) {
+  const app=join(sandbox,linked?"mirror-linked":"mirror"), src=join(app,"src"), page=join(src,"pages","deep");
   await mkdir(page,{recursive:true});
   await writeFile(join(app,"tsconfig.json"),"{}");
   await writeFile(join(app,"yvee.config.json"),JSON.stringify({outputMode:"mirrored-universal",browserEntry:"src/index.ts"}));
-  await mkdir(join(app,"node_modules"));await cp(join(sandbox,"tools/node_modules/yvee"),join(app,"node_modules/yvee"),{recursive:true});
+  await mkdir(join(app,"node_modules"));
+  const installed=join(sandbox,"tools/node_modules/yvee"), dependency=join(app,"node_modules/yvee");
+  if(linked)await symlink(await realpath(installed),dependency,"dir");
+  else await cp(installed,dependency,{recursive:true});
   const entry=join(src,"index.ts");
   const source='import {Yvee} from "yvee";import {Deep} from "./pages/deep/page.route";import css from "./base.css";const base=__YVEE_BASE__;const app=new Yvee({id:"proof",base,client:(base==="/"? "":base)+"/index.js"});app.head({link:[{rel:"stylesheet",href:css}]});app.register(Deep);export default app.render({hydrate:true});';
   await writeFile(entry,source);
@@ -156,7 +159,78 @@ async function mirroredProof(bin:string,sandbox:string) {
   assert.equal((await readdir(join(app,".yvee/mirrored"))).length,1);
   await mkdir(join(app,"server"));await writeFile(join(app,"server/private.ts"),"export default 'private'");
   await writeFile(entry,'import secret from "../server/private"; console.log(secret);'+source);build("/",false);
-  return {mounts:["/","/portal"],lazyChunk:true,atomicRollback:true,oneGeneration:true,privateImportRejected:true};
+  const direct = join(app, "client"), settings = join(app, "yvee.config.json");
+  const directConfig = {outputMode:"mirrored-universal",browserEntry:"src/index.ts",
+    clientCleanup:{keepExact:["CNAME"],keepSuffix:[".html"]}};
+  const manifest = join(app, ".yvee/mirrored/direct/client.json");
+  await writeFile(entry, source);
+  // Reject dangerous destinations before any client swap, even on case-sensitive hosts.
+  const nested = join(app, "ui/src/index.ts");
+  await mkdir(join(app, "ui/src"), {recursive:true});
+  const minimal = "export default { withStatus() {} }";
+  await writeFile(nested, minimal);
+  for (const overrides of [
+    ...["", ".", "..", app, null, "src", "SRC", "SrC/output", "ＳＲＣ", "SeRvEr", "assets/SeRvEr", "NoDe_MoDuLeS"].map(publicOut => ({publicOut})),
+    {sourceRoot:null}, {sourceRoot:"ui/src", browserEntry:"ui/src/index.ts", publicOut:"UI"},
+  ]) {
+    await writeFile(settings, JSON.stringify({...directConfig, ...overrides}));
+    build("/", false);
+    assert.equal(await realpath(direct), target);
+    assert.equal(await readFile(entry, "utf8"), source);
+    assert.equal(await readFile(nested, "utf8"), minimal);
+    assert.equal(await readFile(join(app, "server/private.ts"), "utf8"), "export default 'private'");
+  }
+  await writeFile(settings, JSON.stringify(directConfig));
+  // Migrate the existing CLI-managed symlink to a real output directory.
+  await writeFile(join(direct, "CNAME"), "portfolio.example");
+  build("/");
+  assert.equal(await realpath(direct),direct);
+  assert.equal(await readFile(join(direct,"CNAME"),"utf8"),"portfolio.example");
+  await assert.rejects(stat(target), {code:"ENOENT"});
+  // Rebuild a populated regular directory. Preserve nested matching basenames
+  // without retaining case mismatches, substring matches or stale assets.
+  await mkdir(join(direct,"old"));
+  await writeFile(join(direct,"old/preserved.html"),"<!doctype html>");
+  await writeFile(join(direct,"old/stale.js"),"stale");
+  await writeFile(join(direct,"old/readme.HTML"),"case mismatch");
+  await writeFile(join(direct,"myCNAME"),"not an exact match");
+  build("/portal");
+  assert.deepEqual(await readdir(join(direct,"old")),["preserved.html"]);
+  await assert.rejects(stat(join(direct,"myCNAME")),{code:"ENOENT"});
+  const sidecar = await readFile(manifest,"utf8"), assets = JSON.parse(sidecar).assets;
+  assert.equal(assets["/portal/old/preserved.html"].file,"old/preserved.html");
+  assert.equal(assets["/portal/old/preserved.html"].sha256,sha256(await readFile(join(direct,"old/preserved.html"))));
+  assert.equal(assets["/portal/old/preserved.html"].immutable,false);
+  assert.equal(assets["/portal/index.js"].file,"index.js");
+  // A failed renderer, collision or invalid matcher must leave output intact.
+  const before = await readFile(join(direct,"index.js"),"utf8");
+  await writeFile(entry,"export default {}");
+  build("/",false);
+  await writeFile(entry,source);
+  for(const keepExact of [["index.js"],["../CNAME"],["*"],["CNAME","CNAME"]]){
+    await writeFile(settings,JSON.stringify({...directConfig,clientCleanup:{keepExact}}));
+    build("/",false);
+  }
+  assert.equal(await readFile(join(direct,"index.js"),"utf8"),before);
+  assert.equal(await readFile(manifest,"utf8"),sidecar);
+  assert.equal(await readFile(join(direct,"CNAME"),"utf8"),"portfolio.example");
+  await writeFile(settings, JSON.stringify({outputMode:"mirrored-universal",browserEntry:"src/index.ts"}));
+  build("/",false); // Still refuse unmanaged real output without explicit opt-in.
+  await writeFile(settings,JSON.stringify(directConfig));
+  // Simulate a normal filesystem error at sidecar publication, after the
+  // directory rename, and check that the last complete client is restored.
+  await rename(manifest,manifest+".backup");
+  await mkdir(manifest);
+  try {
+    build("/",false);
+    assert.equal(await readFile(join(direct,"index.js"),"utf8"),before);
+    assert.deepEqual(await readdir(join(direct,"old")),["preserved.html"]);
+    assert.ok(!(await readdir(app)).some(name=>name.startsWith("client.yvee-previous-")));
+  } finally {
+    await rm(manifest,{recursive:true});
+    await rename(manifest+".backup",manifest);
+  }
+  return {mounts:["/","/portal"],lazyChunk:true,atomicRollback:true,oneGeneration:true,privateImportRejected:true,unsafeOutputsRejected:true,directCleanup:true,directRollback:true};
 }
 
 async function prerenderProof(bin:string,app:string,sandbox:string){
@@ -239,7 +313,7 @@ try{
       if(cmd==="build"||cmd==="dev"){assert.match(help,/--css <file\|bundle>/);assert.match(help,/file \(default\)/);assert.match(help,/external\.browser/);}
       if(cmd==="build")assert.match(help,/--prerender/);
     }
-    receipts.push({manager,mirrored:await mirroredProof(bin,sandbox)});
+    receipts.push({manager,mirrored:await mirroredProof(bin,sandbox),mirroredLinked:await mirroredProof(bin,sandbox,true)});
     receipts.push({manager,externals:await externalProof(bin,sandbox)});
     exec(bin,["invalid"],sandbox,false);exec(bin,["start","--port","-1"],sandbox,false);exec(bin,["start","--root",sandbox],sandbox,false);
     const nonempty=join(sandbox,"occupied");await mkdir(nonempty);await writeFile(join(nonempty,".keep"),"original");exec(bin,["new",nonempty],sandbox,false);
@@ -267,6 +341,12 @@ try{
     assert.deepEqual(schema.properties.css.enum,["file","bundle"]);
     assert.equal(schema.then.properties.css.const,"file");
     assert.equal(schema.then.properties.serverEntry,false);
+    for (const key of ["sourceRoot", "publicOut"]) {
+      const spec = schema.properties[key];
+      const allowed = (s:string) => new RegExp(spec.pattern).test(s) && !new RegExp(spec.not.pattern).test(s);
+      for (const path of [".", "../src", "/client", "ＳＲＣ", "SeRvEr", "app/Node_Modules/sub"]) assert.ok(!allowed(path));
+      assert.ok(allowed("server-assets/client"));
+    }
     await writeFile(configPath,JSON.stringify({...config,css:"bundle"}));
     for (const [flags,mode] of [[[],"bundle"],[["--css","file"],"file"]] as [string[],string][]) {
       const generation=exec(cli,["build","--root",app,...flags],sandbox);

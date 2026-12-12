@@ -2,7 +2,8 @@
 
 All notable changes to `yvee` are recorded here.
 
-See the [0.2.6 release notes](docs/release-notes-0.2.6.md), the
+See the [0.2.7 release notes](docs/release-notes-0.2.7.md), the
+[0.2.6 release notes](docs/release-notes-0.2.6.md), the
 [0.2.5 release notes](docs/release-notes-0.2.5.md), the
 [0.2.4 release notes](docs/release-notes-0.2.4.md), the
 [0.2.3 release notes](docs/release-notes-0.2.3.md), the
@@ -11,6 +12,13 @@ See the [0.2.6 release notes](docs/release-notes-0.2.6.md), the
 [0.2.0 release notes](docs/release-notes-0.2.0.md) and
 [release record](docs/release-process-0.2.0.md#020-release-record) remain
 available.
+
+## 0.2.7 — prepared 2026-12-12
+
+- Reduce the JavaScript retained by state-only imports. Full route builds get a smaller improvement from shared navigation and head-rendering code.
+- Recognize the installed CLI’s own locally linked Yvee runtime in mirrored builds.
+- Support optional real-directory output in mirrored builds with explicit exact-name and suffix retention rules. The default remains a managed symlink.
+- Document the new configuration in the editor schema and CLI help.
 
 ## 0.2.6 — prepared 2026-12-11
 

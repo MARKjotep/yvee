@@ -424,3 +424,29 @@ describe("experimental Seo", () => {
     expect(html.match(/name="description"/g)).toHaveLength(1);
   });
 });
+
+it("preserves marker error priority, string checks and semantic validation", async () => {
+  const resolve = (attrs: Record<string, string | boolean>) => resolveHeadSeo({ seo: new DOM("yv-seo", attrs, []) });
+  await expect(resolve({ "data-index": "false", "data-title": false })).rejects.toThrow("Seo index must be a boolean.");
+  for (const key of ["title", "description", "canonical", "image", "precedence", "type", "locale", "twitterSite", "twitterCreator"]) {
+    await expect(resolve({ ["data-" + key]: false })).rejects.toThrow("Seo " + key + " must be a string.");
+  }
+  await expect(resolve({ "data-precedence": "other" })).rejects.toThrow("Seo precedence must be page, managed, or mirror.");
+  await expect(resolve({ "data-title": "", "data-alternates": "{" })).rejects.toThrow("Seo alternates must contain valid serialized data.");
+  expect(() => Seo({ locale: "bad" })).toThrow("Seo locale");
+});
+
+it("collects an asynchronous nested marker exactly once and preserves an explicit false index", async () => {
+  let calls = 0;
+  async function Marker() {
+    await Promise.resolve();
+    calls++;
+    return <Seo title="Nested" index={false} canonical="https://example.test/article" />;
+  }
+  const elements = [await <><><Marker /></></>];
+  const head = await resolveHeadSeo({ elements });
+  expect(calls).toBe(1);
+  expect(head.title).toBe("Nested");
+  expect(head.elements?.filter(el => el.tag === "meta").map(el => el.attr)).toContainEqual({ name: "robots", content: "noindex" });
+  expect(head.elements?.filter(el => el.tag === "link").map(el => el.attr)).toEqual([{ rel: "canonical", href: "https://example.test/article" }]);
+});

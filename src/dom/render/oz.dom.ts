@@ -784,7 +784,9 @@ export class OZ {
 
 }
 
-export const Wizard = new OZ();
+// Only the empty registry allocation is droppable. Keep construction free of
+// registrations and effects; staging, event binding and cleanup happen on use.
+export const Wizard = /* @__PURE__ */ new OZ();
 
 /** Internal managed acquisition entry point; standalone callers retain RPS. */
 export function bindRendererGeneration(

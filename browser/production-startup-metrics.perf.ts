@@ -60,12 +60,12 @@ function selectedMetrics(metrics: Array<{ name: string; value: number }>) {
     Record<MetricName, number | null>;
 }
 
-test("production startup CDP metrics on Chromium", async ({ browser, browserName }) => {
+test("production startup CDP metrics on Chromium", async ({ browser, browserName, baseURL }) => {
   test.skip(browserName !== "chromium", "Production CDP metrics are Chromium-specific");
 
-  const baseURL = `http://127.0.0.1:${process.env.YVEE_BUN_PORT ?? 3853}`;
+  const taskURL = new URL("tasks", baseURL);
   const visitReadyTasks = async (page: Page) => {
-    const response = await page.goto(new URL("/tasks", baseURL).href);
+    const response = await page.goto(taskURL.href);
     expect(response?.status()).toBe(200);
     await expect(page.locator("body")).toHaveAttribute("data-yvee-ready", "true");
     await expect(page.getByRole("heading", { name: "Task list" })).toBeVisible();
@@ -139,7 +139,7 @@ test("production startup CDP metrics on Chromium", async ({ browser, browserName
 
   console.log(JSON.stringify({
     measurement: "production-startup-cdp-metrics",
-    route: "/tasks",
+    route: taskURL.pathname,
     browser: "Chromium",
     warmupCount: 0,
     contextMode: "fresh non-persistent context per sample; network cache disabled",

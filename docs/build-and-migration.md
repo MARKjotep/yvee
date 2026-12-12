@@ -63,6 +63,52 @@ is evidence for those Bun build fixtures only; it does not test npm's bundler,
 other consumer bundlers, or browser execution of the emitted fixtures. See the
 [platform-bundle check](../scripts/check-platform-bundles.ts).
 
+### Measure the first usable route from a packed CLI
+
+The platform check defaults to a scratch build. To check a **trusted local tarball**
+instead, pass its expected SHA-256 along with the file. Add `--report` for the
+split-versus-mirrored browser matrix. Use an unused JSON filename in an existing
+private directory. This runs the installed CLI and requires local Chromium for
+Playwright. It does not install browsers, deploy an app or rewrite the checkout's
+`dist/`.
+
+```sh
+bun run scripts/check-platform-bundles.ts \
+  --tarball "$TARBALL" --sha256 "$YVEE_TARBALL_SHA256" \
+  --report "$REPORT_PATH"
+```
+
+If the checkout is the source of that exact archive, add `--verify-source` to
+build it in isolation and match the emitted JS digests before recording library
+source attribution. Omit that flag when measuring an old archive against a new
+checkout. With no tarball, `--report` can measure a new scratch candidate.
+The script checks each installed member after offline npm and Bun installs.
+**Bun bundles both cases**; this is not an npm-versus-Bun bundler test.
+
+The fixture uses the same nested page, TSConfig paths, file-mode CSS, keyed list,
+lazy view and guarded regions at `/` and `/portal`. A fresh Chromium context
+checks SSR button identity through hydration, styles, a working counter and the
+next lazy region. The normal CLI build and its diagnostic repeat must agree on
+asset digests and observed URL sets. The report separates entry, cold JS, CSS,
+HTML, incremental region, full public JS and private server JS. Compression
+is calculated per unique file with gzip level 9 and Brotli quality 9, not a
+timed network measurement. Raw metafile contributions are not compressed
+savings. No source maps or reports are added to the published package.
+
+For example, with Yvee 0.2.6, Bun 1.4.5 and Chromium 159.0.8154.6, the fixture
+produced these first usable JS counts, in bytes:
+
+| Output mode | Mount | Raw | gzip 9 | Brotli 9 |
+| --- | --- | ---: | ---: | ---: |
+| Split | `/` | 154,090 | 46,745 | 44,077 |
+| Split | `/portal` | 154,110 | 46,754 | 44,081 |
+| Mirrored universal | `/` | 165,706 | 50,914 | 48,111 |
+| Mirrored universal | `/portal` | 165,726 | 50,926 | 48,119 |
+
+These are fixture measurements, not budgets. Split output uses a separate
+private renderer; mirrored output serves the same JS used for SSR. Do not
+replace a universal renderer with a browser-only entry based on this comparison.
+
 ### Troubleshooting package checks
 
 Run these local diagnostics from the repository root:
@@ -264,3 +310,18 @@ application, so rehearse it in a disposable environment before relying on it.
 
 For the candidate scope and evidence, see the
 [0.2.0 release notes](release-notes-0.2.0.md).
+
+
+### Check for regressions in packed route JS
+
+CI and the release-candidate workflow run the pinned split and mirrored fixtures at `/` and `/portal`. To repeat the check with the repository's pinned Bun and Playwright Chromium already installed:
+
+```sh
+receipt_dir="$(mktemp -d)"
+bun run scripts/check-platform-bundles.ts --report "$receipt_dir/packed.json"
+bun run scripts/check-packed-route-budget.ts "$receipt_dir/packed.json"
+```
+
+A comparable run must use the same fixture, browser, Bun and compression settings. The guard checks both cold JavaScript and cold plus the first lazy region using per-file gzip level 9 and Brotli quality 9. It allows growth of the larger of 512 bytes or 1% versus the recorded 0.2.6 fixture, and no unexplained increase in JS requests. Reproducibility or workload mismatches are separate errors, not size regressions. These are maintainer gates for a fixed workload, not guarantees about every app or network.
+
+The source graph report keeps legacy concatenated measurements and adds estimated route-by-route static closures. The packed fixture reports what the browser requested instead. Use those as separate measurements; an entire output folder, a single entry file, and the first usable route answer different questions.

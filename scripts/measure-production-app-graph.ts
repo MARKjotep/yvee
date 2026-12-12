@@ -3,6 +3,7 @@ import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { brotliCompressSync, constants, gzipSync } from "node:zlib";
+import { accountNavigation, type Destination, type OutputNode } from "./production-route-cost";
 
 const root = resolve(import.meta.dir, "..");
 const requestedFixtureRoot = Bun.argv[2] ?? "examples/yvee-bun";
@@ -132,8 +133,7 @@ try {
   const entry = outputEntries.find(([, meta]) => meta.entryPoint && normalized(meta.entryPoint).endsWith(expectedEntry));
   if (!entry) throw new Error(`Production app graph did not emit an entry output for ${expectedEntry}`);
 
-  const reachable = new Map<string, Set<string>>();
-  const visit = (start: string, includeDynamicImports = false) => {
+  const visit = (start: string) => {
     const seen = new Set<string>();
     const walk = (path: string) => {
       if (seen.has(path)) return;
@@ -141,7 +141,7 @@ try {
       const output = byPath.get(path);
       if (!output) throw new Error(`Metafile references missing output ${path}`);
       for (const edge of output.imports) {
-        if (!edge.external && (includeDynamicImports || edge.kind !== "dynamic-import")) walk(resolve(dirname(path), edge.path));
+        if (!edge.external && edge.kind !== "dynamic-import") walk(resolve(dirname(path), edge.path));
       }
     };
     walk(start);
@@ -151,13 +151,13 @@ try {
 
   const assetBytes = new Map<string, Uint8Array>();
   for (const [path] of outputEntries) assetBytes.set(path, await readFile(path));
+  const fileSizes = new Map([...assetBytes].map(([path, data]) => [path, bytes(data)]));
   const sizeOf = (paths: Iterable<string>) => {
     const selected = [...new Set(paths)].map((path) => assetBytes.get(path)).filter((value): value is Uint8Array => value !== undefined);
     return bytes(Buffer.concat(selected));
   };
   const outputInfo = (path: string) => {
     const metadata = byPath.get(path)!;
-    const file = assetBytes.get(path)!;
     const inputRows = Object.entries(metadata.inputs)
       .filter(([, item]) => item.bytesInOutput > 0)
       .sort((a, b) => b[1].bytesInOutput - a[1].bytesInOutput)
@@ -166,7 +166,7 @@ try {
     return {
       path: normalized(relative(outdir, path)),
       kind: metadata.entryPoint ? "entry" : path.endsWith(".css") ? "css" : "chunk",
-      size: bytes(file),
+      size: fileSizes.get(path)!,
       imports: metadata.imports.map(({ path: imported, kind, external }) => ({ path: normalized(imported), kind, external: Boolean(external) })),
       dependencies,
       inputs: inputRows,
@@ -176,13 +176,13 @@ try {
   const jsOutputs = [...bootstrapOutputs].filter((path) => path.endsWith(".js"));
   const entryPath = entry[0];
   const nonEntryBootstrap = jsOutputs.filter((path) => path !== entryPath && !path.endsWith(".css"));
-  const dynamicPaths = new Map<string, Set<string>>();
+  const dynamicPaths = new Set<string>();
   for (const [outputPath, metadata] of outputEntries) {
     if (!bootstrapOutputs.has(outputPath)) continue;
     for (const edge of metadata.imports) {
       if (edge.kind !== "dynamic-import" || edge.external) continue;
       const target = resolve(dirname(outputPath), edge.path);
-      dynamicPaths.set(target, visit(target, true));
+      dynamicPaths.add(target);
     }
   }
 
@@ -191,7 +191,7 @@ try {
     const sourcePath = normalized(route.source);
     const viewPaths = route.views.map(normalized);
     const relevant = new Set<string>();
-    for (const path of dynamicPaths.keys()) {
+    for (const path of dynamicPaths) {
       const meta = byPath.get(path)!;
       const inputs = Object.keys(meta.inputs).map(normalized);
       if (inputs.some((input) => input.endsWith(sourcePath)) || viewPaths.some((view) => inputs.some((input) => input.endsWith(view)))) relevant.add(path);
@@ -224,6 +224,42 @@ try {
     }
   }
   const bootstrapJs = [entryPath, ...nonEntryBootstrap];
+  // Keep the v1 route inventory intact. Dashboard's views are alternatives,
+  // not a single page load. Source order is the explicit lazy selection order.
+  const dashboardTabs = [
+    ["/dashboard", "overview"],
+    ["/dashboard?tab=settings", "settings"],
+    ["/dashboard?tab=analytics%2Foverview", "analytics/chrome", "analytics/overview"],
+    ["/dashboard?tab=analytics%2Fretention", "analytics/chrome", "analytics/retention"],
+  ] as const;
+  const destinations: Destination[] = routes.flatMap((route): Destination[] => {
+    const declaredCss = route.css.map(file => `/styles/${file}`);
+    if (route.path !== "/dashboard") {
+      return [{ route: route.path, selectedSources: [route.source, ...route.views], declaredCss }];
+    }
+    return dashboardTabs.map(([path, ...views]) => ({
+      route: path, declaredCss,
+      selectedSources: [route.source, "views/dashboard/shell.tsx", ...views.map(view => `views/dashboard/${view}.tsx`)],
+    }));
+  });
+  const outputUrl = (path: string) => "/" + normalized(relative(outdir, path));
+  const js = new Map<string, OutputNode>();
+  for (const [path, meta] of outputEntries) {
+    if (!path.endsWith(".js")) continue;
+    const sources = [...new Set([...(meta.entryPoint ? [meta.entryPoint] : []), ...Object.keys(meta.inputs)])]
+      .map(normalized).filter(input => input.startsWith(fixtureRoot + "/")).map(input => input.slice(fixtureRoot.length + 1));
+    js.set(outputUrl(path), {
+      sources, size: fileSizes.get(path)!,
+      imports: meta.imports.filter(edge => !edge.external && edge.path.endsWith(".js")).map(edge => ({
+        url: outputUrl(resolve(dirname(path), edge.path)), dynamic: edge.kind === "dynamic-import",
+      })),
+    });
+  }
+  const navigation = accountNavigation(
+    js, outputUrl(entryPath), new Map(cssAssets.map(asset => [asset.path, asset])),
+    cssAssets.filter(asset => asset.requiredAtBootstrap).map(asset => asset.path),
+    destinations, ["/", ...dashboardTabs.map(([path]) => path), "/dashboard", "/"],
+  );
   const report = {
     schemaVersion: 1,
     generatedBy: `Bun ${Bun.version}`,
@@ -236,8 +272,10 @@ try {
       build: "Bun.build, browser ESM, splitting/minify enabled, metafile enabled, scratch output removed after report generation",
       bootstrap: "Entry plus statically reachable JS and any emitted assets; route JS is associated through dynamic-import output attribution to route/view source inputs.",
       css: "Demo stylesheets are explicitly linked from route head metadata and app-level app.head(); Bun does not see these URL references as CSS imports, so they are measured directly from their served source files.",
-      gzip: "Level 9 gzip of concatenated files within each category; individual asset sizes also include per-file gzip.",
+      gzip: "Legacy categories: level 9 gzip of concatenated files within each category; individual asset sizes also include per-file gzip.",
       brotli: "Quality 9 Brotli over the same per-file or concatenated bytes as gzip.",
+      navigation: "Source model only, not observed GETs: entry static closure, then only selected dynamic edges and their static JS closures. Cold rows start fresh; journey rows reuse URLs. CSS is a separate declared-href inventory. Sum each unique file independently at gzip level 9 and Brotli quality 9.",
+      compressionVersions: { zlib: process.versions.zlib ?? "not exposed", brotli: process.versions.brotli ?? "not exposed" },
       limitations: ["Route CSS association follows explicit href declarations in this fixture; it does not render every route to discover runtime-conditional head output.", "No dependency is installed or bundled into this source fixture; dependency attribution comes from emitted metafile inputs."],
     },
     bootstrap: {
@@ -247,6 +285,7 @@ try {
     },
     runtime: { outputs: bootstrapJs.map(outputInfo), size: sizeOf(bootstrapJs) },
     routes: routeReports,
+    navigation,
     css: { assets: cssAssets, total: bytes(Buffer.concat(await Promise.all(cssFiles.map((file) => readFile(join(appRoot, "styles", file)))))) },
     dependencies: [...dependencies].sort(([a], [b]) => a.localeCompare(b)).map(([name, bytesInOutput]) => ({ name, bytesInOutput })),
     allOutputs: outputEntries.map(([path]) => outputInfo(path)),

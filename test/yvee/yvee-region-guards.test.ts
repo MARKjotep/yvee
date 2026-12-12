@@ -450,3 +450,41 @@ describe("region guards", () => {
     } finally { h.restore(); }
   });
 });
+
+for (const source of ["app", "pop"]) for (const phase of ["guard", "leave"]) {
+  it(source+" cancels a pending "+phase+" when a newer region wins", async () => {
+    const page = new GuardPage();
+    await primeRegion(page, "overview");
+    let resume!: () => void;
+    const held = new Promise<void>(ok => { resume = ok; });
+    let started = false;
+    let signal: AbortSignal | undefined;
+    if (phase === "guard") page.regionGuards.settings = [guard(page, async context => {
+      started = true;
+      signal = context.signal;
+      await held;
+      return {kind: "redirect", to: "/page?tab=overview"};
+    })];
+    if (phase === "leave") page.regionWillLeave = async context => {
+      if (context.to === "settings") { started = true; await held; }
+    };
+    const h = harness(page);
+    try {
+      await h.start();
+      if (source === "app") h.client.navigate("/page?tab=settings");
+      else h.pop(toURL("/page?tab=settings"));
+      await flush();
+      expect(started).toBe(true);
+      h.client.navigate("/page?tab=analytics");
+      await flush();
+      resume();
+      await flush();
+      if (phase === "guard") expect(signal?.aborted).toBe(true);
+      expect(page.region.value).toBe("analytics");
+      expect(page.regionContent.value).toBe("Analytics");
+      expect(h.internal.currentURL?.search).toBe("?tab=analytics");
+      expect(page.log.includes("render:settings")).toBe(false);
+      expect(h.errors).toHaveLength(0);
+    } finally { resume(); h.restore(); }
+  });
+}

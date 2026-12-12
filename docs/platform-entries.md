@@ -10,6 +10,12 @@ Automatic TSX remains configured with `jsx: "react-jsx"` and
 `jsxImportSource: "yvee"`. The JSX runtime is a separate package export; do not
 change `jsxImportSource` to a platform subpath.
 
+Let the compiler import from `yvee/jsx-runtime` and `yvee/jsx-dev-runtime`.
+Both expose only `Fragment`, `jsx`, `jsxs` and `jsxDEV` at runtime. Their
+declarations share the root type file, so an editor may suggest names that
+are not runtime exports. Import application values such as `State` from
+`yvee` or the appropriate platform entry, not the JSX subpaths.
+
 ## Keep the root API or opt in
 
 Existing code can keep its imports and constructor. There is no migration
@@ -195,9 +201,8 @@ is browser-free; choose the server entry for server applications.
 The maintainer build uses Bun directly. Packed bundle comparisons
 were produced with Bun 1.4.5 for npm-installed and Bun-installed tarballs; the
 reports do not establish results for another bundler, consumer build setup, or
-runtime/toolchain version. The T073 bundle report
-records the measured graphs and their limits. Its byte counts describe those
-route fixtures and are not size guarantees.
+runtime/toolchain version. See the [historical fixture comparison](#historical-fixture-comparison)
+for the scope of the earlier measurements.
 
 ## Shared routes and guards
 
@@ -244,23 +249,49 @@ such as `interpolate()` and `toURL()` remain importable from `yvee` when needed.
 
 ## Build output and measured graphs
 
-Yvee's package build uses one split Bun build for the root, browser, server
-and JSX entries and roll up their declarations. This is a maintainer workflow;
-it does not select a bundler for your application. Use a consumer build tool
-that supports the app's TypeScript/TSX, ESM and asset needs, and inspect its
-emitted output. Keep generated CSS as separately served CSS files. Yvee's
-`head({ css: ... })` links those files; it does not require or perform CSS
-aggregation. Deploy the entry modules, shared chunks, CSS and referenced
-assets together with their relative paths intact.
+Yvee builds the root, browser, server, dedicated worker, service worker and JSX
+runtime together with Bun code splitting, then bundles the declarations with
+Rollup. The two JSX subpaths share one runtime file. This package build does
+not select a bundler for your app. Deploy the public entry modules, shared
+chunks, CSS and referenced assets with their relative paths intact. Keep
+private server output outside the public directory.
 
-T073 verified the packed npm and Bun installs against the same minified ESM
-route fixtures with Bun 1.4.5. The root/browser fixture measured 76,196 raw /
-23,624 gzip bytes; the browser facade measured 68,263 / 20,813 bytes. The
-root/server fixture measured 76,212 / 23,634 bytes; the server facade measured
-37,974 / 13,305 bytes. These are measured fixture results, not size budgets.
-The browser graph excludes the server renderer; the server graph excludes the
-browser app, mount, navigation and client runtime. Both omit SocketHub and
-unused websocket, request, storage, streams and IndexedDB modules. The server
-graph retains shared page-loading modules. Maintainers can reproduce these
-measurements with `bun run scripts/check-platform-bundles.ts` after building
-and packing the current source.
+### Choose which stylesheets to load
+
+The split CLI starter links every URL in `manifest.stylesheets` on the server
+and adopts those links in the browser before hydration. That is a sample
+policy for shared styles, not a requirement to load CSS for every route.
+The manifest lists what was built, not what the current page needs.
+
+For route-owned styles in the default `file` mode, link only the base styles
+in the app head. Replace the starter’s blanket adoption on **both** sides:
+if the browser promotes every server link to a global style, the first page’s
+styles can persist after navigation. In each route, import the stylesheet
+URL (for example, `import pageCss from "./page.css"`) and return
+`{ link: [{ rel: "stylesheet", href: pageCss }] }` from the page’s `head()`.
+Use the imported URL as-is; it already includes the mount path. In split
+`bundle` mode, use the emitted stylesheet URLs rather than treating individual
+CSS imports as strings. See [CLI CSS modes](../tools/yvee-cli/README.md#css-and-external-packages).
+
+### Historical fixture comparison
+
+T073 measured these **historical** minified ESM route fixtures with Bun 1.4.5
+after installing the same package with npm and Bun. They are not current
+package sizes, first-page downloads or budgets.
+
+| Fixture | Raw bytes | Gzip bytes |
+| --- | ---: | ---: |
+| Root targeting browser | 76,196 | 23,624 |
+| Browser entry | 68,263 | 20,813 |
+| Root targeting server | 76,212 | 23,634 |
+| Server entry | 37,974 | 13,305 |
+
+In that comparison the browser entry excluded the server renderer, and the
+server entry excluded the browser app, mount, navigation and client runtime
+while retaining shared page loading. Both omitted SocketHub and unused
+WebSocket, request, storage, streams and IndexedDB modules.
+
+Run `bun run scripts/check-platform-bundles.ts` for the current checkout’s
+packed fixtures, not to reproduce the historical numbers. To see what a
+browser actually requests through first interaction, use the
+[packed CLI route measurement](build-and-migration.md#measure-the-first-usable-route-from-a-packed-cli).

@@ -1,0 +1,81 @@
+{
+  "schema": 1,
+  "reference": {
+    "version": "0.2.6",
+    "digest": "882ab93ddb42d1efde21337ab5f4dee4f86414ec0a39ba24fcb173b4500a7ab4"
+  },
+  "bundler": "Bun 1.4.5",
+  "browser": "159.0.8154.6",
+  "workload": "9329e0a9e63abeb0cc6fe0b432e2bf4fdb2c49c2f4659b2b7a3867bee0e5f4ef",
+  "compression": "sum of unique files, gzip level 9 and Brotli quality 9",
+  "rows": [
+    {
+      "mode": "split",
+      "base": "/",
+      "fixture": "e701d2a8c36454a4b497a6ac41736dd4405ac807e617d3419e7a233f9e0d5c48",
+      "first": {
+        "raw": 154090,
+        "gzip9": 46745,
+        "brotli9": 44077
+      },
+      "next": {
+        "raw": 134,
+        "gzip9": 138,
+        "brotli9": 93
+      },
+      "firstRequests": 5,
+      "nextRequests": 1
+    },
+    {
+      "mode": "split",
+      "base": "/portal",
+      "fixture": "e701d2a8c36454a4b497a6ac41736dd4405ac807e617d3419e7a233f9e0d5c48",
+      "first": {
+        "raw": 154110,
+        "gzip9": 46754,
+        "brotli9": 44081
+      },
+      "next": {
+        "raw": 134,
+        "gzip9": 138,
+        "brotli9": 93
+      },
+      "firstRequests": 5,
+      "nextRequests": 1
+    },
+    {
+      "mode": "mirrored-universal",
+      "base": "/",
+      "fixture": "7dafc20e762f03b44e169c349283433cc2ddbb0c6df89518a0b5e0f4d262498d",
+      "first": {
+        "raw": 165706,
+        "gzip9": 50914,
+        "brotli9": 48111
+      },
+      "next": {
+        "raw": 138,
+        "gzip9": 142,
+        "brotli9": 97
+      },
+      "firstRequests": 4,
+      "nextRequests": 1
+    },
+    {
+      "mode": "mirrored-universal",
+      "base": "/portal",
+      "fixture": "7dafc20e762f03b44e169c349283433cc2ddbb0c6df89518a0b5e0f4d262498d",
+      "first": {
+        "raw": 165726,
+        "gzip9": 50926,
+        "brotli9": 48119
+      },
+      "next": {
+        "raw": 138,
+        "gzip9": 140,
+        "brotli9": 97
+      },
+      "firstRequests": 4,
+      "nextRequests": 1
+    }
+  ]
+}
