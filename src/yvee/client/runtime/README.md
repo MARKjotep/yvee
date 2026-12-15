@@ -8,7 +8,7 @@ continues to use `Yvee`; the services here are internal implementation details.
 | `client.ts` | Coordinates mount/unmount, URL subscriptions, loads, redirects and transition commits. Owns revisions, load cancellation and page lifetimes. |
 | `view.ts` | Stages head resources, tracks the active head and committed body/head snapshots, and rolls back failed body/head activation. |
 | `history.ts` | Writes browser history, tracks the identity of the displayed entry and retains a bounded cache of scroll positions. |
-| `scroll.ts` | Waits for rendering frames, restores positions or hash targets and respects reduced motion. |
+| `scroll.ts` | Applies full-route scroll at body/head cutover, rolls back failures, and bounds late corrections; the same-document hash path keeps its normal motion behavior. |
 | `accessibility.ts` | Owns the route live region and applies focus/title announcements after a successful transition. |
 | `types.ts` | Defines runtime options and shared position types. |
 

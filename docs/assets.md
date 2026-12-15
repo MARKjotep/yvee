@@ -134,6 +134,30 @@ acceptance passes.
 - A staged stylesheet that fails or stalls must not leave the old page head half-replaced. The navigation's stylesheet readiness behavior is covered by `browser/lifecycle.spec.ts`; deployment failures should return a real 404/5xx promptly instead of holding a request open.
 - CSS import order within a Bun-produced entry follows the emitted CSS file. Keep reset/tokens before component rules and inspect the output CSS when changing import order. Do not rely on cross-route cascade ordering for route-only styles.
 
+### Keep the previous view if essential CSS is unavailable
+
+The default `stylesheetFailure: "continue"` preserves existing behavior: a
+navigation can still show the destination if a sheet fails or has not loaded
+within eight seconds. If an unstyled partial view is not useful, enable
+`app.head({ stylesheetFailure: "retain" })`.
+
+With this opt-in, a client Router or Region transition keeps its previously
+displayed content and styles when a required sheet fails or passes the deadline.
+The failed attempt settles and removes staged assets; navigating to the target
+again makes another attempt. A late load from an abandoned attempt cannot
+activate that view. The existing `app.onError` receives an error with code
+`YVEE_STYLESHEET_UNAVAILABLE` and a `reason` of `"error"` or `"deadline"`.
+Applications can use that callback to show a retry notice. The framework does
+not retry repeatedly or change direct SSR/initial hydration. There is no prior
+view to retain on a fresh load.
+
+App settings flow through page and Region head; a narrower head can override
+them. Active `rel="stylesheet"` links (including those from `head.css`) are
+required. Mark a supplemental link with `"data-yvee-optional": true` if its
+absence should not block navigation. Disabled, alternate, or authored
+nonmatching-media sheets do not gate this option. It concerns the linked
+stylesheet's load, not the availability of every referenced font or image.
+
 ## Build and publish rules
 
 Run `bun run scripts/check-asset-build.ts` after changing route entry structure or CSS imports. It uses the pinned Bun CLI, writes production outputs, external source maps and metafiles under an OS temporary directory, prints raw Bun output and per-file raw/gzip sizes, then removes the directory.

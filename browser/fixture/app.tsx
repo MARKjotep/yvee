@@ -76,6 +76,9 @@ export function createApp(id: string | undefined = undefined, history = true, cl
         const key = new URL(location.href).searchParams.get('case') ?? 'default';
         await fetch(`/hydration-effects-hit?case=${encodeURIComponent(key)}`);
       }
+      if (typeof window !== 'undefined' && this.params.name === 't926-stalled') {
+        await fetch('/t926-navigation-gate', { signal: this.resources.signal });
+      }
       if (typeof window !== 'undefined' && this.params.name === 'slow') {
         this.resources.defer(() => { metrics.delayedLoaderDisposed++; });
         await fetch('/gate');
@@ -118,6 +121,32 @@ export function createApp(id: string | undefined = undefined, history = true, cl
     override body(): unknown {
       const name = this.params.name ?? this.params.slug ?? 'a';
       if (name === 'leave-a') return <section><h1>leave-a</h1><input id="draft" value="" /><a href="/leave-b">Leave</a></section>;
+      if (name.startsWith('t926-')) {
+        const rejected = name === 't926-bind-failure';
+        const short = name === 't926-short' || rejected
+          || (name === 't926-variable' && typeof document !== 'undefined' && document.documentElement.dataset.t926Short === 'yes');
+        const late = name === 't926-late';
+        return <section data-scroll-fixture={name}>
+          <h1>{name}</h1>
+          <nav aria-label="Scroll fixture links" style={{ position: 'fixed', insetInlineEnd: '12px', insetBlockStart: '0', display: 'flex', gap: '8px', zIndex: 1 }}>
+            <a href={inBase('/t926-b')}>B</a>
+            <a href={inBase('/t926-b#t926-anchor')}>Hash</a>
+            <a href={inBase('/t926-short')}>Short</a>
+            <a href={inBase('/t926-stalled')}>Stalled</a>
+            <a href={inBase('/t926-bind-failure')}>Failed</a>
+            <a href={inBase('/t926-late#t926-late-anchor')}>Late hash</a>
+          </nav>
+          {rejected && <button hidden type="button" on={{ async ready() {
+            await fetch('/t926-binding-gate');
+            throw new Error('Controlled scroll fixture bind failure');
+          } }}>Fail binding</button>}
+          {!short && <>
+            <div style={{ height: '1190px' }} aria-hidden="true" />
+            {!late && <p id="t926-anchor" style={{ scrollMarginTop: '24px' }}>Existing section</p>}
+            <div data-scroll-tail="" style={{ height: '1700px' }} aria-hidden="true" />
+          </>}
+        </section>;
+      }
       if (name === 'chunk-recovery' && typeof window !== 'undefined') {
         const routeEntryURL = new URL('/generated/route-a.js', window.location.href).href;
         return import(routeEntryURL).then(async routeModule => {

@@ -11,6 +11,8 @@ export type HeadConfig = {
   link?: Record<string, string | boolean>[];
   script?: (Record<string, string | boolean> & { body?: string })[];
   css?: string | string[];
+  /** With an outgoing view, retain it if an applicable required stylesheet fails. Default: continue. */
+  stylesheetFailure?: "continue" | "retain";
   js?: string | string[];
   /** DOM-rendered head elements, useful for reactive text and attributes. */
   elements?: DOM[];
@@ -79,6 +81,7 @@ export class HeadDefaults {
   head(value: HeadResult) {
     const config = normalizeHeadValue(value);
     if (config.lang !== undefined) this.values.lang = config.lang;
+    if (config.stylesheetFailure !== undefined) this.values.stylesheetFailure = config.stylesheetFailure;
     if (config.title !== undefined) {
       this.values.title = config.title;
       this.values.seoTitleOrigin = "defaults";

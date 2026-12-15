@@ -2,7 +2,8 @@
 
 All notable changes to `yvee` are recorded here.
 
-See the [0.2.7 release notes](docs/release-notes-0.2.7.md), the
+See the [0.2.8 release notes](docs/release-notes-0.2.8.md), the
+[0.2.7 release notes](docs/release-notes-0.2.7.md), the
 [0.2.6 release notes](docs/release-notes-0.2.6.md), the
 [0.2.5 release notes](docs/release-notes-0.2.5.md), the
 [0.2.4 release notes](docs/release-notes-0.2.4.md), the
@@ -12,6 +13,12 @@ See the [0.2.7 release notes](docs/release-notes-0.2.7.md), the
 [0.2.0 release notes](docs/release-notes-0.2.0.md) and
 [release record](docs/release-process-0.2.0.md#020-release-record) remain
 available.
+
+## 0.2.8 — prepared 2026-12-16
+
+- Apply scroll with the incoming route body and styles. Back and Forward restore saved positions, and a failed transition restores the previous view’s scroll.
+- Allow Router and Region transitions to retain the previous styled view when a required linked stylesheet fails or times out. Enable with `app.head({ stylesheetFailure: "retain" })`; the existing fallback remains the default.
+- Add three-browser regression coverage for route scroll, late content, stylesheet retry, and superseded transitions.
 
 ## 0.2.7 — prepared 2026-12-12
 

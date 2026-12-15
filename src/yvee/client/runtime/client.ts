@@ -939,6 +939,7 @@ export class YveeClient {
           combineHead(this.view.base ?? {}, nextHead ?? {}),
           token.revision,
           this.effectiveDocumentLanguage(page),
+          this.currentURL !== undefined,
         )
       : Object.assign(() => {}, {
           ready: Promise.resolve(), cancel() {}, async activate() {},
@@ -946,7 +947,7 @@ export class YveeClient {
         }) as import("../../rendering/head/browser").StagedHeadCleanup;
     try {
       await staged.ready;
-      if (!this.isRegionCurrent(page, token)) { staged(); this.disposeScope(scope, url); return "stale"; }
+      if (!this.isRegionCurrent(page, token)) { staged(); this.view.releasePending(staged); this.disposeScope(scope, url); return "stale"; }
       await this.view.commitRegion(
         page.regionContent,
         content,
@@ -967,6 +968,7 @@ export class YveeClient {
       );
     } catch (error) {
       try { staged(); } catch (cleanup) { this.options.onError?.(cleanup, url); }
+      this.view.releasePending(staged);
       this.disposeScope(scope, url);
       if (!this.isRegionCurrent(page, token)) return "stale";
       this.options.onError?.(error, url);
@@ -1162,6 +1164,7 @@ export class YveeClient {
       routeHead,
       revision,
       this.effectiveDocumentLanguage(result.page),
+      this.currentURL !== undefined,
     );
     await nextHead.ready;
     if (!this.mounted || revision !== this.revision || controller.signal.aborted) {
@@ -1198,8 +1201,18 @@ export class YveeClient {
     const isCurrent = () => this.mounted && revision === this.revision && (request
       ? this.appRequest === request && !request.controller.signal.aborted
       : urlKey(this.options.url.value) === urlKey(url));
+    const scrollEpoch = this.regionEpoch;
+    const isDisplayed = () => this.mounted && revision === this.revision && scrollEpoch === this.regionEpoch &&
+      this.appRequest === undefined && this.currentURL !== undefined && urlKey(this.currentURL) === urlKey(result.url);
+    const scroll = this.options.useHistory ? this.scroll.prepareCutover({
+      url: result.url,
+      position: fromHistory ? restoredScroll : navigationScroll,
+      useAnchor: !fromHistory,
+      rememberOutgoing: request !== undefined,
+      isCurrent: isDisplayed,
+      onLateAnchor: () => this.accessibility.focusFragment(result.url, isDisplayed),
+    }) : undefined;
     if (request) {
-      this.history.rememberCurrentScroll();
       const accept = !request.direct && this.options.useHistory && location.protocol !== "file:"
         ? this.history.prepareAcceptance(result.url, request.state, request.replace, navigationScroll)
         : () => {};
@@ -1218,9 +1231,9 @@ export class YveeClient {
             () => this.publishReceipt(result.url, result.route, receipt.source, request.startedAt),
           ]) { try { effect(); } catch (error) { try { this.options.onError?.(error, result.url); } catch { /* continue other postcommit effects */ } } }
         },
-      });
+      }, scroll);
     } else {
-      await this.view.commit(result.body, nextHead, revision, publication, isCurrent);
+      await this.view.commit(result.body, nextHead, revision, publication, isCurrent, undefined, undefined, scroll);
     }
     try { previousPage?.(); } catch (error) { try { this.options.onError?.(error, result.url); } catch { /* post-commit errors cannot undo the visible pair */ } }
     try { this.view.retireOutgoing(); } catch (error) { try { this.options.onError?.(error, result.url); } catch { /* keep later post-commit work running */ } }
@@ -1231,15 +1244,8 @@ export class YveeClient {
       this.options.onLoading(false);
       return;
     }
-    if (fromHistory) await this.scroll.restoreScroll(restoredScroll, revision, result.url);
-    else {
-      if (!request?.direct) this.history.replaceAddressIfNeeded(result.url);
-      if (navigationScroll && !result.url.hash) {
-        await this.scroll.restoreScroll(navigationScroll, revision, result.url);
-      } else {
-        await this.scroll.scrollToRoute(result.url, revision);
-      }
-    }
+    if (!fromHistory && !request?.direct) this.history.replaceAddressIfNeeded(result.url);
+    scroll?.complete();
     if (this.mounted && revision === this.revision) {
       this.accessibility.commit(result.url, () => this.mounted && revision === this.revision);
       this.options.onLoading(false);

@@ -1,22 +1,48 @@
+const stylesheetDeadlineMs = 8000;
+export type StylesheetOutcome = "load" | "error" | "deadline" | "cancel";
+
+export class StylesheetLoadError extends Error {
+  readonly code = "YVEE_STYLESHEET_UNAVAILABLE";
+  constructor(readonly reason: "error" | "deadline") {
+    super(reason === "error" ? "A required stylesheet could not be loaded." : "A required stylesheet did not load in time.");
+    this.name = "StylesheetLoadError";
+  }
+}
+
+/** Evaluate authored conditions before the incoming head parks a link with media="not all". */
+export function isRequiredStylesheet(link: HTMLLinkElement): boolean {
+  if (link.hasAttribute("data-yvee-optional") || link.disabled || link.hasAttribute("disabled") ||
+      !link.hasAttribute("href") || (link.getAttribute("rel") ?? "").toLowerCase().split(/\s+/).includes("alternate")) return false;
+  const type = link.getAttribute("type")?.trim().toLowerCase();
+  if (type && type !== "text/css") return false;
+  const media = link.getAttribute("media")?.trim();
+  if (!media) return true;
+  if (typeof window.matchMedia === "function") return window.matchMedia(media).matches;
+  return media.toLowerCase() !== "not all";
+}
+
 export function waitForStylesheets(links: HTMLLinkElement[]) {
   const pending = new Set<() => void>();
-  const ready = Promise.all(links.map((link) => new Promise<void>((resolve) => {
+  const ready = Promise.all(links.map((link) => new Promise<StylesheetOutcome>((resolve) => {
     let settled = false;
-    const finish = () => {
+    const finish = (outcome: StylesheetOutcome) => {
       if (settled) return;
       settled = true;
-      pending.delete(finish);
+      pending.delete(cancel);
       window.clearTimeout(timeout);
-      link.removeEventListener("load", finish);
-      link.removeEventListener("error", finish);
-      resolve();
+      link.removeEventListener("load", loaded);
+      link.removeEventListener("error", failed);
+      resolve(outcome);
     };
 
-    const timeout = window.setTimeout(finish, 8000);
-    pending.add(finish);
-    link.addEventListener("load", finish, { once: true });
-    link.addEventListener("error", finish, { once: true });
-  }))).then(() => undefined);
+    const cancel = () => finish("cancel");
+    const loaded = () => finish("load");
+    const failed = () => finish("error");
+    const timeout = window.setTimeout(() => finish("deadline"), stylesheetDeadlineMs);
+    pending.add(cancel);
+    link.addEventListener("load", loaded, { once: true });
+    link.addEventListener("error", failed, { once: true });
+  })));
 
   return {
     ready,

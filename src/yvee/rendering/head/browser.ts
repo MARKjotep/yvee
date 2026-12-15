@@ -6,8 +6,10 @@ import type { RenderedDOM } from "@/dom/dom.dom";
 import { resolveHeadAssets } from "./asset";
 import { asArray, type HeadConfig } from "./config";
 import { renderHeadElements } from "./elements";
-import { captureConnectedStyle, restoreConnectedStyle, setConnectedStyle, waitForStylesheets, type ConnectedStyleState } from "./stylesheets";
+import { captureConnectedStyle, isRequiredStylesheet, restoreConnectedStyle, setConnectedStyle, StylesheetLoadError, waitForStylesheets, type ConnectedStyleState } from "./stylesheets";
 import { resolveHeadSeo } from "./seo";
+
+export { StylesheetLoadError } from "./stylesheets";
 
 type TitleOwner = {
   previousTitle: string;
@@ -105,6 +107,8 @@ export function applyHead(
   options: {
     keepExisting?: boolean;
     deferTitle?: boolean;
+    /** Set only when an accepted outgoing view can remain on screen on failure. */
+    hasAcceptedView?: boolean;
     idSeed?: string;
     nonce?: string;
     documentLanguage?: string | undefined;
@@ -139,6 +143,16 @@ export function applyHead(
   let renderedHead: RenderedDOM | undefined;
   let managedBinding: RendererBindingGeneration | undefined;
   const stylesheetWaits: ReturnType<typeof waitForStylesheets>[] = [];
+  const retainStyles = options.deferTitle === true && options.hasAcceptedView === true && config.stylesheetFailure === "retain";
+  let rejectStylesheet: ((error: StylesheetLoadError) => void) | undefined;
+  const requiredStylesFailed = retainStyles
+    ? new Promise<never>((_resolve, reject) => { rejectStylesheet = reject; })
+    : undefined;
+  let stylesheetWaitsCancelled = false;
+  const cancelStylesheetWaits = () => {
+    stylesheetWaitsCancelled = true;
+    stylesheetWaits.forEach(wait => wait.cancel());
+  };
   const connectedStyles: ConnectedStyleState[] = [];
   const styleObservers: Array<{ observer?: MutationObserver; node: HTMLStyleElement | HTMLLinkElement; load?: () => void }> = [];
   let stylesSuspended = false;
@@ -180,9 +194,20 @@ export function applyHead(
     stagedCssAttributes.set(node, node.getAttribute("media"));
     node.setAttribute("media", "not all");
   };
-  const trackStylesheet = (link: HTMLLinkElement) => {
-    stylesheetWaits.push(waitForStylesheets([link]));
+  const stageStylesheet = (link: HTMLLinkElement) => {
+    const required = retainStyles && isRequiredStylesheet(link);
+    stageStyle(link);
+    if (stylesheetWaitsCancelled || (retainStyles && !required)) return;
+    const wait = waitForStylesheets([link]);
+    stylesheetWaits.push(wait);
+    if (required) void wait.ready.then(([outcome]) => {
+      if (!stylesheetWaitsCancelled && (outcome === "error" || outcome === "deadline")) {
+        rejectStylesheet?.(new StylesheetLoadError(outcome));
+      }
+    });
   };
+  const isStylesheet = (rel: unknown) => typeof rel === "string" &&
+    (rel.toLowerCase() === "stylesheet" || (retainStyles && rel.toLowerCase().split(/\s+/).includes("stylesheet")));
   if (activated && config.title !== undefined) {
     claimTitle(false);
   }
@@ -207,19 +232,15 @@ export function applyHead(
       else node.setAttribute(key, String(value));
     }
 
-    if (tag === "style" || (tag === "link" && String(attrs.rel ?? "").toLowerCase() === "stylesheet")) {
-      stageStyle(node);
-    }
-    if (tag === "link" && String(attrs.rel ?? "").toLowerCase() === "stylesheet") {
-      trackStylesheet(node as HTMLLinkElement);
-    }
+    const stylesheet = tag === "link" && isStylesheet(attrs.rel);
+    if (stylesheet) stageStylesheet(node as HTMLLinkElement);
+    else if (tag === "style") stageStyle(node);
 
     if ((tag === "script" || tag === "style") && options.nonce !== undefined) node.setAttribute("nonce", options.nonce);
     node.dataset.yv = owner;
     if (tag === "script" && attrs.body) node.textContent = inlineContent("script", attrs.body);
-    const isStylesheet = tag === "link" && String(attrs.rel ?? "").toLowerCase() === "stylesheet";
     if (options.deferTitle && tag === "script") { deferredScripts.push(node); authoredScripts.add(node); }
-    else if (options.deferTitle && !isStylesheet && tag !== "style") deferredNodes.push(node);
+    else if (options.deferTitle && !stylesheet && tag !== "style") deferredNodes.push(node);
     else document.head.insertBefore(node, before ?? null);
     nodes.push(node);
     return node;
@@ -228,6 +249,7 @@ export function applyHead(
   const ownerIdSeed = options.idSeed ?? `${owner}:h`;
   const ready = (async () => {
     config = await resolveHeadSeo(config);
+    if (cancelled) return;
     config = resolveHeadAssets(config);
     title = config.title ?? "";
     if (!options.keepExisting) removeHeadElements(owner);
@@ -311,12 +333,9 @@ export function applyHead(
       template.innerHTML = renderedHead.ctx;
       const children = Array.from(template.content.children) as HTMLElement[];
       for (const child of children) {
-        if (child instanceof HTMLStyleElement || (child instanceof HTMLLinkElement && child.rel.toLowerCase() === "stylesheet")) {
-          stageStyle(child);
-        }
-        if (child instanceof HTMLLinkElement && child.rel.toLowerCase() === "stylesheet") {
-          trackStylesheet(child);
-        }
+        const stylesheet = child instanceof HTMLLinkElement && isStylesheet(child.rel);
+        if (stylesheet) stageStylesheet(child);
+        else if (child instanceof HTMLStyleElement) stageStyle(child);
         if (child instanceof HTMLTitleElement) {
           dynamicTitle = child;
           if (options.deferTitle) continue;
@@ -324,9 +343,8 @@ export function applyHead(
           installTitle(child);
           continue;
         }
-        const isStylesheet = child instanceof HTMLLinkElement && child.rel.toLowerCase() === "stylesheet";
         if (options.deferTitle && child instanceof HTMLScriptElement) { deferredScripts.push(child); authoredScripts.add(child); }
-        else if (options.deferTitle && !isStylesheet && !(child instanceof HTMLStyleElement)) deferredNodes.push(child);
+        else if (options.deferTitle && !stylesheet && !(child instanceof HTMLStyleElement)) deferredNodes.push(child);
         else document.head.append(child);
         nodes.push(child);
       }
@@ -341,7 +359,7 @@ export function applyHead(
     if (cancelled) return;
     cancelled = true;
     try {
-      stylesheetWaits.forEach(wait => wait.cancel());
+      cancelStylesheetWaits();
       styleObservers.forEach(({ observer, node, load }) => {
         observer?.disconnect();
         if (load) node.removeEventListener("load", load);
@@ -397,7 +415,11 @@ export function applyHead(
       }
     }
   }) as StagedHeadCleanup;
-  cleanup.ready = ready.catch(error => { cleanup(); throw error; });
+  cleanup.ready = (requiredStylesFailed ? Promise.race([requiredStylesFailed, ready]) : ready).catch(error => {
+    if (error instanceof StylesheetLoadError && stylesheetWaitsCancelled) return;
+    cleanup();
+    throw error;
+  });
   cleanup.install = () => {
     if (cancelled || activated) return;
     activated = true;
@@ -518,7 +540,7 @@ export function applyHead(
     cleanup.install();
     await cleanup.bind();
   };
-  cleanup.cancel = () => stylesheetWaits.forEach(wait => wait.cancel());
+  cleanup.cancel = cancelStylesheetWaits;
   return cleanup as StagedHeadCleanup;
 }
 

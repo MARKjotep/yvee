@@ -322,6 +322,6 @@ bun run scripts/check-platform-bundles.ts --report "$receipt_dir/packed.json"
 bun run scripts/check-packed-route-budget.ts "$receipt_dir/packed.json"
 ```
 
-A comparable run must use the same fixture, browser, Bun and compression settings. The guard checks both cold JavaScript and cold plus the first lazy region using per-file gzip level 9 and Brotli quality 9. It allows growth of the larger of 512 bytes or 1% versus the recorded 0.2.6 fixture, and no unexplained increase in JS requests. Reproducibility or workload mismatches are separate errors, not size regressions. These are maintainer gates for a fixed workload, not guarantees about every app or network.
+A comparable run must use the same fixture, browser, Bun and compression settings. The guard checks both cold JavaScript and cold plus the first lazy region using per-file gzip level 9 and Brotli quality 9. It allows growth of the larger of 512 bytes or 1% versus the reference in `scripts/packed-route-budget.json`, and no unexplained increase in JS requests. Reproducibility or workload mismatches are separate errors, not size regressions. These are maintainer gates for a fixed workload, not guarantees about every app or network.
 
 The source graph report keeps legacy concatenated measurements and adds estimated route-by-route static closures. The packed fixture reports what the browser requested instead. Use those as separate measurements; an entire output folder, a single entry file, and the first usable route answer different questions.

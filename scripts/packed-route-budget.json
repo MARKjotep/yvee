@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "reference": {
-    "version": "0.2.6",
-    "digest": "882ab93ddb42d1efde21337ab5f4dee4f86414ec0a39ba24fcb173b4500a7ab4"
+    "version": "0.2.8",
+    "digest": "dd7546ebfbe9ef546fed3657f56b25d6f4e4ca194b8ac3cdd47cee1353b0a1fb"
   },
   "bundler": "Bun 1.4.5",
   "browser": "159.0.8154.6",
@@ -14,14 +14,14 @@
       "base": "/",
       "fixture": "e701d2a8c36454a4b497a6ac41736dd4405ac807e617d3419e7a233f9e0d5c48",
       "first": {
-        "raw": 154090,
-        "gzip9": 46745,
-        "brotli9": 44077
+        "raw": 155469,
+        "gzip9": 47763,
+        "brotli9": 45050
       },
       "next": {
         "raw": 134,
-        "gzip9": 138,
-        "brotli9": 93
+        "gzip9": 137,
+        "brotli9": 95
       },
       "firstRequests": 5,
       "nextRequests": 1
@@ -31,14 +31,14 @@
       "base": "/portal",
       "fixture": "e701d2a8c36454a4b497a6ac41736dd4405ac807e617d3419e7a233f9e0d5c48",
       "first": {
-        "raw": 154110,
-        "gzip9": 46754,
-        "brotli9": 44081
+        "raw": 155489,
+        "gzip9": 47772,
+        "brotli9": 45056
       },
       "next": {
         "raw": 134,
-        "gzip9": 138,
-        "brotli9": 93
+        "gzip9": 137,
+        "brotli9": 95
       },
       "firstRequests": 5,
       "nextRequests": 1
@@ -48,13 +48,13 @@
       "base": "/",
       "fixture": "7dafc20e762f03b44e169c349283433cc2ddbb0c6df89518a0b5e0f4d262498d",
       "first": {
-        "raw": 165706,
-        "gzip9": 50914,
-        "brotli9": 48111
+        "raw": 167077,
+        "gzip9": 51902,
+        "brotli9": 49033
       },
       "next": {
         "raw": 138,
-        "gzip9": 142,
+        "gzip9": 139,
         "brotli9": 97
       },
       "firstRequests": 4,
@@ -65,9 +65,9 @@
       "base": "/portal",
       "fixture": "7dafc20e762f03b44e169c349283433cc2ddbb0c6df89518a0b5e0f4d262498d",
       "first": {
-        "raw": 165726,
-        "gzip9": 50926,
-        "brotli9": 48119
+        "raw": 167097,
+        "gzip9": 51919,
+        "brotli9": 49052
       },
       "next": {
         "raw": 138,

@@ -6,6 +6,7 @@ import { prepareStateForRouteCommit } from "@/core/state/stateful.core";
 import { RendererDeliveryGate } from "@/core/state/renderer-binding.core";
 import type { ManagedRouteBodyOwner, RouteBodyInstallation } from "@/dom/render/route-ownership.dom";
 import type { YveeURL } from "../../routing/path";
+import type { RouteScrollCutover } from "./scroll";
 
 /** Prepared inputs for the private managed-history publication boundary. */
 export interface ManagedHistoryPublication {
@@ -167,15 +168,15 @@ export class RouteView {
     }
   }
 
-  async commit(body: unknown[], head: StagedHeadCleanup, revision: number, publish?: () => void | (() => void), isCurrent = () => this.options.isCurrent(revision), accept?: () => void, historyPublication?: ManagedHistoryPublication) {
+  async commit(body: unknown[], head: StagedHeadCleanup, revision: number, publish?: () => void | (() => void), isCurrent = () => this.options.isCurrent(revision), accept?: () => void, historyPublication?: ManagedHistoryPublication, scroll?: RouteScrollCutover) {
     if (this.mountRoot) {
       if (accept && publish) throw new Error("History acceptance cannot use an arbitrary publication callback.");
       if (historyPublication && !accept) throw new Error("Prepared history publication requires history acceptance.");
-      await this.commitManaged(this.options.root, body, head, revision, isCurrent, true, publish, accept, historyPublication);
+      await this.commitManaged(this.options.root, body, head, revision, isCurrent, true, publish, accept, historyPublication, scroll);
       return;
     }
     if (accept) throw new Error("History acceptance requires a managed route body.");
-    await this.commitContent(this.options.root, body, head, revision, isCurrent, true, publish);
+    await this.commitContent(this.options.root, body, head, revision, isCurrent, true, publish, scroll);
   }
 
   async commitRegion(
@@ -198,7 +199,7 @@ export class RouteView {
   private async commitManaged(
     state: IStateful<unknown>, body: unknown, head: StagedHeadCleanup, revision: number,
     isCurrent: () => boolean, route: boolean, publish?: () => void | (() => void), accept?: () => void,
-    historyPublication?: ManagedHistoryPublication,
+    historyPublication?: ManagedHistoryPublication, scroll?: RouteScrollCutover,
   ) {
     const controller = new AbortController();
     const gate = new RendererDeliveryGate();
@@ -232,6 +233,7 @@ export class RouteView {
         throw new Error("Prepared managed route body is stale.");
       }
       if (!isCurrent() || this.transaction !== transaction) throw new Error("Route commit was superseded.");
+      scroll?.capture();
       head.capturePrevious();
       (outgoing as StagedHeadCleanup | undefined)?.suspend();
       // Body and authored head are installed in this uninterrupted turn. The
@@ -246,11 +248,15 @@ export class RouteView {
         head();
         (outgoing as StagedHeadCleanup | undefined)?.resume();
         this.flushConnectedStyles();
+        scroll?.rollback();
         installation?.retireCandidate();
         installed = false;
       };
       head.install();
       this.flushConnectedStyles();
+      // Move the viewport while the new body and its CSS are connected, not
+      // after an asynchronous connected binding can already have painted.
+      if (!controller.signal.aborted && isCurrent()) scroll?.apply();
       transaction.installing = false;
       if (controller.signal.aborted) {
         this.invalidate();
@@ -339,6 +345,7 @@ export class RouteView {
         rollback(() => head());
         rollback(() => (outgoing as StagedHeadCleanup | undefined)?.resume());
         rollback(() => this.flushConnectedStyles());
+        rollback(() => scroll?.rollback());
         if (installation) rollback(() => installation!.retireCandidate());
         if (rollbackErrors.length) throw new AggregateError([error, ...rollbackErrors], "Route commit and rollback failed.");
       } else if (!installed) {
@@ -367,6 +374,7 @@ export class RouteView {
     isCurrent: () => boolean,
     route: boolean,
     publish?: () => void | (() => void),
+    scroll?: RouteScrollCutover,
   ) {
     const outgoing = this.active;
     const previousBody = state.value;
@@ -380,6 +388,7 @@ export class RouteView {
     this.transaction = transaction;
     try {
       if (!isCurrent() || this.transaction !== transaction) throw new Error("Route commit was superseded.");
+      scroll?.capture();
       transaction.head.capturePrevious();
       (outgoing as StagedHeadCleanup | undefined)?.suspend();
       transaction.installed = true;
@@ -392,6 +401,7 @@ export class RouteView {
         if (!isCurrent() || this.transaction !== transaction) throw new Error("Route commit was superseded during installation.");
       }
       this.flushConnectedStyles();
+      if (isCurrent()) scroll?.apply();
       for (const target of incoming) {
         await Promise.race([target.bind(() => isCurrent() && this.transaction === transaction), cancelled]);
         if (this.transaction !== transaction) throw new Error("Route commit was superseded.");
@@ -414,6 +424,7 @@ export class RouteView {
           for (const target of rollback) target.install();
           (outgoing as StagedHeadCleanup | undefined)?.resume();
           this.flushConnectedStyles();
+          scroll?.rollback();
           for (const target of rollback) await target.bind(() => this.transaction === transaction);
           state.value = previousBody;
           await state.flush();
@@ -493,7 +504,7 @@ export class RouteView {
     if (errors.length) throw new AggregateError(errors, "Pending head cleanup failed.");
   }
 
-  stage(config: HeadConfig, revision: number, documentLanguage?: string): StagedHeadCleanup {
+  stage(config: HeadConfig, revision: number, documentLanguage?: string, hasAcceptedView = false): StagedHeadCleanup {
     const sequence = ++this.headSequence;
     const cleanup = applyHead(
       config,
@@ -504,6 +515,7 @@ export class RouteView {
         idSeed: `${this.options.id}:h${sequence}`,
         documentLanguage,
         baseScope: this.options.id,
+        hasAcceptedView,
         ...(this.nonce === undefined ? {} : { nonce: this.nonce }),
       },
     );

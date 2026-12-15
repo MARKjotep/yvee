@@ -104,11 +104,17 @@ test('samples a paired route body and head and restores the pair after a failed 
   releaseB();
   await settle(page, 'b');
   await page.evaluate(() => { (window as RoutePairWindow).routePairPhase = 'committed-b'; });
+  const waitForCommittedSample = (name: string) => page.waitForFunction(route =>
+    (window as RoutePairWindow).routePairSamples?.some(sample => sample.phase === `committed-${route}` && sample.body === route), name);
+  // Loading can settle before the next rAF now. Observe the intended body
+  // with its CSS before immediately replacing that phase with the next one.
+  await waitForCommittedSample('b');
 
   for (const route of ['c', 'a', 'b', 'a']) {
     await page.evaluate(route => { (window as RoutePairWindow).routePairPhase = `committed-${route}`; }, route);
     await page.evaluate(path => window.fixture.app.history.navigate(path), `/${route}`);
     await settle(page, route);
+    await waitForCommittedSample(route);
   }
 
   const aRequestsBeforeFailure = aRequestCount;
