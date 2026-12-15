@@ -138,8 +138,10 @@ acceptance passes.
 
 The default `stylesheetFailure: "continue"` preserves existing behavior: a
 navigation can still show the destination if a sheet fails or has not loaded
-within eight seconds. If an unstyled partial view is not useful, enable
-`app.head({ stylesheetFailure: "retain" })`.
+within eight seconds.
+
+**To keep the previous styled view**, opt in with
+`app.head({ stylesheetFailure: "retain" });`.
 
 With this opt-in, a client Router or Region transition keeps its previously
 displayed content and styles when a required sheet fails or passes the deadline.

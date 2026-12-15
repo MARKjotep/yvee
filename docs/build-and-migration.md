@@ -174,6 +174,23 @@ Use exact emitted asset URLs for immutable caching and revalidate mutable
 HTML, as shown in the recipe. These are host-side responsibilities. No hosting provider,
 CDN, or cache invalidation behavior is implied.
 
+### Optional direct mirrored output (0.2.7)
+
+For an existing HTTP host, mirrored builds default to a managed, atomic
+`client/` symlink. If you need a normal output directory instead, set
+`clientCleanup` in `yvee.config.json`: `keepExact` matches literal basenames
+and `keepSuffix` matches case-sensitive filename endings at any depth.
+Only enable it for a dedicated public output directory; unmatched files
+are cleared after a successful build. The swap has a brief gap, and
+`.yvee/mirrored/direct/client.json` is the default sidecar manifest for
+hosts serving direct output. The [CLI guide](../tools/yvee-cli/README.md)
+has the full option, path-guard, collision, and rollback details.
+
+For a Bun-linked Yvee package, use the application's installed CLI so
+the mirrored builder can recognize the runtime shipped alongside it.
+Switching from Oven to the CLI is not itself a size optimization; compare
+the same app and Yvee version before attributing a size difference.
+
 ## Compatibility and migration
 
 Starting with `0.2.0`, the package `exports` map and the Yvee exports retained

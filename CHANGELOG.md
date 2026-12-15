@@ -20,12 +20,12 @@ available.
 - Allow Router and Region transitions to retain the previous styled view when a required linked stylesheet fails or times out. Enable with `app.head({ stylesheetFailure: "retain" })`; the existing fallback remains the default.
 - Add three-browser regression coverage for route scroll, late content, stylesheet retry, and superseded transitions.
 
-## 0.2.7 — prepared 2026-12-12
+## 0.2.7 — released 2026-12-12
 
 - Reduce the JavaScript retained by state-only imports. Full route builds get a smaller improvement from shared navigation and head-rendering code.
 - Recognize the installed CLI’s own locally linked Yvee runtime in mirrored builds.
 - Support optional real-directory output in mirrored builds with explicit exact-name and suffix retention rules. The default remains a managed symlink.
-- Document the new configuration in the editor schema and CLI help.
+- Document the new configuration in the editor schema and CLI help. Reject cleanup paths that alias or overlap sources, including common case-insensitive filesystem cases; failed builds leave the previous client intact.
 
 ## 0.2.6 — prepared 2026-12-11
 

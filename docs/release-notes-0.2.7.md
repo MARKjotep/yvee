@@ -1,6 +1,6 @@
 # Yvee 0.2.7
 
-**Status: candidate for owner review, not yet published.**
+**Published December 12, 2026.** [npm: yvee@0.2.7](https://www.npmjs.com/package/yvee/v/0.2.7).
 
 This patch trims the code retained by state-only imports without changing
 public entry points. In the Bun 1.4.5 fixture, state-only JavaScript fell
@@ -28,12 +28,20 @@ For a real client directory instead of a symlink, add this configuration:
 After a successful build, all unmatched files are removed. Matching is
 case-sensitive by filename at any depth. An empty object keeps nothing.
 This directory swap has a brief gap; omit the option to keep the default
-atomic symlink behavior. See the [CLI guide](../tools/yvee-cli/README.md)
+atomic symlink behavior. The CLI rejects source overlap, reserved path
+segments regardless of case, incorrect directory spelling and unsafe
+retained files. A retained file that collides with generated output makes
+the build fail without replacing the working client. See the [CLI guide](../tools/yvee-cli/README.md)
 for the sidecar manifest path, collision handling and switching back.
 The default split build is unchanged.
 
-## Release
+## Release provenance
 
-Use the [manual release procedure](release-process-0.2.0.md#manual-publication).
-Run the candidate workflow for the reviewed commit and version 0.2.7.
-Only publish the owner-approved, verified archive.
+Source revision [9dbf47c](https://github.com/MARKjotep/yvee/commit/9dbf47c)
+passed [CI](https://github.com/MARKjotep/yvee/actions/runs/48939315718) and the
+[release candidate attestation](https://github.com/MARKjotep/yvee/actions/runs/48939331839).
+The published npm tarball matches the independently verified archive:
+
+```text
+f780a505a1f79992f2e90c9fdf72135721ffca2b037931b66746e50007200af8  yvee-0.2.7.tgz
+```
