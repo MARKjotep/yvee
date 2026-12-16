@@ -181,7 +181,7 @@ test('samples a paired route body and head and restores the pair after a failed 
   expect(styleRequests.get('/style/a.css')).toBe(aRequestsBeforeFailure);
 });
 
-test('late outgoing stylesheet changes remain parked through failed bind and supersession', async ({ page }) => {
+test('late outgoing stylesheet changes remain parked through failed bind and supersession', async ({ page, browserName }) => {
   type Gate = { started: Promise<void>; start(): void; wait: Promise<void>; release(): void };
   const makeGate = (): Gate => {
     let start!: () => void;
@@ -214,6 +214,18 @@ test('late outgoing stylesheet changes remain parked through failed bind and sup
 
   await page.goto('/a');
   await settle(page, 'a');
+  // Firefox can serialize a new stylesheet request behind the intentionally
+  // held outgoing CSS. Warm the replacement without applying it to the view
+  // so the candidate can bind before we release the old request.
+  if (browserName === 'firefox') await page.evaluate(() => new Promise<void>((resolve, reject) => {
+    const link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.media = 'not all';
+    link.href = '/style/slowready.css';
+    link.onload = () => { link.remove(); resolve(); };
+    link.onerror = () => { link.remove(); reject(new Error('Failed to warm the replacement stylesheet.')); };
+    document.head.append(link);
+  }));
   await page.evaluate(() => {
     const errors: unknown[] = [];
     window.fixture.app.onError = error => errors.push(error);

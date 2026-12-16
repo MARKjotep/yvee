@@ -205,6 +205,18 @@ API through at least one subsequent minor release. Security or correctness
 emergencies may require an earlier behavior change and must include impact and
 migration guidance in release notes.
 
+### Stylesheet recovery migration for 0.3.0
+
+A client Router or Region transition now keeps the previous styled view if a
+required linked stylesheet fails or times out. If your app depends on the
+0.2.x behavior of opening the destination anyway, add
+`app.head({ stylesheetFailure: "continue" })` or set that override on the
+affected page or Region. The explicit `"retain"` option still works. Direct
+document loads are unchanged. Optional stylesheets do not block navigation in
+retain mode. See the
+[CSS recovery guide](assets.md#keep-the-previous-view-if-essential-css-is-unavailable)
+for reporting and retry.
+
 ### Route matching migration for 0.2.0
 
 Yvee route matching follows Rossa 0.2.0. Route params are raw pathname

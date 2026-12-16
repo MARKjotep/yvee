@@ -27,7 +27,8 @@ import {
   waitForRegionPreparation,
   type RememberedRegion,
 } from "../regions";
-import { RouteHistory } from "./history";
+import { RouteHistory, type HistoryTraversal } from "./history";
+import { StylesheetLoadError } from "../../rendering/head/stylesheets";
 import { RouteScroll } from "./scroll";
 import { RouteAccessibility } from "./accessibility";
 import { RouteView } from "./view";
@@ -55,7 +56,9 @@ type BootNavigation =
 
 type RegionIntent =
   | { kind: "app"; state: Record<string, unknown> | undefined; replace: boolean }
-  | { kind: "pop"; previous: YveeURL; scroll: ScrollPosition | undefined };
+  | { kind: "pop"; previous: YveeURL; scroll: ScrollPosition | undefined; traversal: HistoryTraversal };
+
+type RegionSwapResult = "applied" | "failed" | "stale" | { stylesheetFailure: StylesheetLoadError };
 
 interface AppRequest {
   controller: AbortController;
@@ -84,6 +87,9 @@ export class YveeClient {
   /** Latest navigation requested during the boot window, applied when boot settles. */
   private bootQueue: BootNavigation | undefined;
   private ignoreURLHook = false;
+  // The state watcher can run after earlier asynchronous subscribers.
+  private mirroredURL: YveeURL | undefined;
+  private activeTraversal: HistoryTraversal | undefined;
   private revision = 0;
   private mountEpoch = 0;
   private mountController: AbortController | undefined;
@@ -272,6 +278,7 @@ export class YveeClient {
   navigate(path: string | YveeURL, state?: Record<string, unknown>, replace = false) {
     if (this.cancelingAppRequest) { this.cancellationIntents.push({ kind: "app", run: () => this.navigate(path, state, replace) }); return; }
     if (this.view.deferIntent(() => this.navigate(path, state, replace))) return;
+    if (this.history.deferDuringRestoration(() => this.navigate(path, state, replace))) return;
     const raw = typeof path === "string"
       ? toURL(path)
       : fromURLParts(path.path, path.search, path.hash);
@@ -362,7 +369,14 @@ export class YveeClient {
         this.redirectAppRequest(redirect, result.replace ?? true, request);
         return;
       }
-      await this.transition(target, false, undefined, request);
+      const proceed = () => {
+        if (!current()) return;
+        // A pending history move can commit while this departure guard waits.
+        // Recheck that the permission still belongs to the displayed view.
+        if (this.activePage !== page || this.currentURL !== from) return this.requestAppRoute(target, request);
+        return this.transition(target, false, undefined, request);
+      };
+      if (!this.history.deferDuringRestoration(() => { void proceed(); })) await proceed();
     } catch (error) {
       if (!current()) return;
       this.appRequest = undefined;
@@ -442,7 +456,9 @@ export class YveeClient {
       this.bootQueue = { kind: "pop", url, state };
       return;
     }
+    if (this.history.consumeRestoration(state)) return;
     if (this.cancelAppRequest(true)) return;
+    this.activeTraversal = undefined;
     // Classify before clearing pending state: an in-flight transition owns
     // the URL and must still complete as a full navigation. A fragment-only
     // move wins over the region path because the search did not change.
@@ -484,12 +500,14 @@ export class YveeClient {
     }
     this.view.invalidate();
     const previous = this.currentURL;
+    const traversal = this.history.traversal(state);
+    this.activeTraversal = hashOnly ? undefined : traversal;
     const scroll = this.history.pop(url, state);
     this.pendingNavigation = undefined;
     this.updateURL(url);
     if (hashOnly) this.applyHashPop(url);
-    else if (regionOnly && previous) void this.navigateRegion(url, { kind: "pop", previous, scroll });
-    else void this.transition(url, true, scroll);
+    else if (regionOnly && previous) void this.navigateRegion(url, { kind: "pop", previous, scroll, traversal });
+    else void this.transition(url, true, scroll, undefined, traversal);
   }
 
   /**
@@ -514,6 +532,7 @@ export class YveeClient {
   private applyHashPop(url: YveeURL) {
     const revision = this.revision;
     this.currentURL = url;
+    this.history.trackDisplayedEntry();
     void this.scroll.scrollToRoute(url, revision).then(() => {
       if (this.mounted && revision === this.revision) {
         this.accessibility.focusFragment(url, () => this.mounted && revision === this.revision);
@@ -582,10 +601,12 @@ export class YveeClient {
   }
 
   back() {
+    if (this.history.deferDuringRestoration(() => this.back())) return;
     if (typeof history !== "undefined") history.back();
   }
 
   forward() {
+    if (this.history.deferDuringRestoration(() => this.forward())) return;
     if (typeof history !== "undefined") history.forward();
   }
 
@@ -607,10 +628,12 @@ export class YveeClient {
   }
 
   private navigateHash(target: YveeURL, state?: Record<string, unknown>, replace = false) {
+    this.activeTraversal = undefined;
     const revision = this.revision;
     this.history.saveCurrentScroll();
     this.history.write(target, state, replace);
     this.currentURL = target;
+    this.history.trackDisplayedEntry();
     this.updateURL(target);
     void this.scroll.scrollToRoute(target, revision).then(() => {
       if (this.mounted && revision === this.revision) {
@@ -676,22 +699,24 @@ export class YveeClient {
     const resolution = resolveRegionId(page, url);
     const region = resolution?.id;
     if (!resolution || region === undefined) return;
-    if (pop) this.currentURL = url;
     const revision = this.revision;
     const current = () => this.mounted && revision === this.revision && this.activePage === page &&
-      (!pop || urlKey(this.options.url.value) === urlKey(url)) && epoch === this.regionEpoch;
+      (!pop || (this.activeTraversal === intent.traversal && urlKey(this.options.url.value) === urlKey(url))) &&
+      epoch === this.regionEpoch;
     const report = (error: unknown) => {
       if (this.mounted && revision === this.revision) this.options.onError?.(error, url);
     };
     const deny = (error?: unknown) => {
-      if (!this.mounted || revision !== this.revision) return;
+      if (!current()) return;
       if (pop) {
+        this.activeTraversal = undefined;
         this.currentURL = previous;
         this.restoreURL(previous);
       }
       if (error !== undefined || !pop) this.options.onError?.(error, url);
     };
     const settlePop = (scroll: ScrollPosition | undefined) => {
+      this.history.trackDisplayedEntry();
       if (url.hash) void this.scroll.scrollToRoute(url, revision).catch(report);
       else void this.scroll.restoreScroll(scroll, revision, url).catch(report);
     };
@@ -723,6 +748,7 @@ export class YveeClient {
         if (!current()) return;
       }
     } else if (pop) {
+      this.activeTraversal = undefined;
       this.currentURL = url;
       settlePop(intent.scroll);
       return;
@@ -735,15 +761,20 @@ export class YveeClient {
     }
 
     if (!pop) {
+      this.activeTraversal = undefined;
       this.history.saveCurrentScroll();
       this.history.write(url, intent.state, intent.replace);
       this.updateURL(url);
-      this.history.trackDisplayedEntry();
     }
     const token = { epoch, revision, urlKey: urlKey(url) };
-    void this.swapRegion(page, url, region, token).then(result => {
+    void this.swapRegion(page, url, region, token, pop).then(result => {
       if (pop) {
-        if (!this.mounted || revision !== this.revision) return;
+        if (!current()) return;
+        if (typeof result === "object") {
+          this.retainAfterTraversal(previous, intent.traversal, result.stylesheetFailure, url);
+          return;
+        }
+        this.activeTraversal = undefined;
         if (result === "applied") { this.redirects = 0; settlePop(intent.scroll); }
         else if (result === "failed") this.restoreURL(previous);
         return;
@@ -755,6 +786,7 @@ export class YveeClient {
       if (result !== "applied" || !this.isRegionCurrent(page, token)) return;
       this.redirects = 0;
       const address = this.canonicalizeRegion(page, url);
+      this.history.trackDisplayedEntry();
       // A no-hash app request keeps the existing save/restore semantics.
       if (!address.hash) return;
       void this.scroll.scrollToRoute(address, revision).catch(error => {
@@ -854,7 +886,8 @@ export class YveeClient {
     url: YveeURL,
     region: string,
     token: { epoch: number; revision: number },
-  ): Promise<"applied" | "failed" | "stale"> {
+    fromHistory = false,
+  ): Promise<RegionSwapResult> {
     if (region === page.region.value) return "applied";
 
     captureRegionScroll(page, page.region.value, this.scrollRoot());
@@ -898,7 +931,6 @@ export class YveeClient {
     }
 
     const previousScope = page.regionResources;
-    const previousRegion = page.region.value;
     const previousHead = this.view.regionHead;
 
     const scope = nextScope ?? new DisposalScope();
@@ -971,6 +1003,7 @@ export class YveeClient {
       this.view.releasePending(staged);
       this.disposeScope(scope, url);
       if (!this.isRegionCurrent(page, token)) return "stale";
+      if (fromHistory && error instanceof StylesheetLoadError) return { stylesheetFailure: error };
       this.options.onError?.(error, url);
       return "failed";
     }
@@ -1075,20 +1108,25 @@ export class YveeClient {
     }
   }
 
-  private async transition(url: YveeURL, fromHistory = false, restoredScroll?: ScrollPosition, request?: AppRequest) {
+  private async transition(url: YveeURL, fromHistory = false, restoredScroll?: ScrollPosition, request?: AppRequest, traversal?: HistoryTraversal) {
     if (!request && urlKey(url) !== urlKey(this.options.url.value)) return;
     const revision = this.revision + 1;
     const receipt = this.redirectReceipt ?? { source: fromHistory ? "history" as const : "navigation" as const, startedAt: monotonicNow() };
     this.redirectReceipt = undefined;
     try {
-      await this.runTransition(url, fromHistory, restoredScroll, receipt, request);
+      await this.runTransition(url, fromHistory, restoredScroll, receipt, request, traversal);
     } catch (error) {
-      if (!this.mounted || revision !== this.revision) return;
+      if (!this.mounted || revision !== this.revision || (traversal && this.activeTraversal !== traversal)) return;
       const errors = [error];
       try { this.view.discardPending(); } catch (cleanup) { errors.push(cleanup); }
       try { this.discardPendingPages(); } catch (cleanup) { errors.push(cleanup); }
+      const reported = errors.length === 1 ? error : new AggregateError(errors, "Transition cleanup failed.");
+      if (traversal && error instanceof StylesheetLoadError && this.currentURL) {
+        this.retainAfterTraversal(this.currentURL, traversal, reported, url);
+        return;
+      }
       this.options.onLoading(false);
-      this.options.onError?.(errors.length === 1 ? error : new AggregateError(errors, "Transition cleanup failed."), url);
+      this.options.onError?.(reported, url);
       if (request) {
         if (this.appRequest === request) this.appRequest = undefined;
         if (this.options.useHistory && location.protocol !== "file:" && request.address !== undefined && (location.href !== request.address || history.state !== request.entry)) {
@@ -1105,7 +1143,10 @@ export class YveeClient {
     restoredScroll?: ScrollPosition,
     receipt: { source: "navigation" | "history"; startedAt: number } = { source: fromHistory ? "history" : "navigation", startedAt: monotonicNow() },
     request?: AppRequest,
+    traversal?: HistoryTraversal,
   ) {
+    if (request) this.activeTraversal = undefined;
+    const ownsTraversal = () => !traversal || this.activeTraversal === traversal;
     this.view.invalidate();
     const revision = ++this.revision;
     this.regionEpoch++;
@@ -1125,6 +1166,7 @@ export class YveeClient {
     } catch (error) {
       if (this.activeLoad !== controller || !this.mounted) return;
       this.activeLoad = undefined;
+      if (!ownsTraversal()) return;
       this.options.onLoading(false);
       this.options.onError?.(error, url);
       if (request) { if (this.appRequest === request) this.appRequest = undefined; }
@@ -1132,7 +1174,8 @@ export class YveeClient {
       return;
     }
 
-    if (!this.mounted || revision !== this.revision || controller.signal.aborted) {
+    if (!this.mounted || revision !== this.revision || controller.signal.aborted || !ownsTraversal()) {
+      if (this.activeLoad === controller) this.activeLoad = undefined;
       if (result.kind === "ready") result.dispose?.();
       return;
     }
@@ -1167,7 +1210,7 @@ export class YveeClient {
       this.currentURL !== undefined,
     );
     await nextHead.ready;
-    if (!this.mounted || revision !== this.revision || controller.signal.aborted) {
+    if (!this.mounted || revision !== this.revision || controller.signal.aborted || !ownsTraversal()) {
       nextHead();
       return;
     }
@@ -1198,12 +1241,12 @@ export class YveeClient {
         }
       };
     };
-    const isCurrent = () => this.mounted && revision === this.revision && (request
+    const isCurrent = () => this.mounted && revision === this.revision && ownsTraversal() && (request
       ? this.appRequest === request && !request.controller.signal.aborted
       : urlKey(this.options.url.value) === urlKey(url));
     const scrollEpoch = this.regionEpoch;
     const isDisplayed = () => this.mounted && revision === this.revision && scrollEpoch === this.regionEpoch &&
-      this.appRequest === undefined && this.currentURL !== undefined && urlKey(this.currentURL) === urlKey(result.url);
+      (traversal !== undefined || this.appRequest === undefined) && this.currentURL !== undefined && urlKey(this.currentURL) === urlKey(result.url);
     const scroll = this.options.useHistory ? this.scroll.prepareCutover({
       url: result.url,
       position: fromHistory ? restoredScroll : navigationScroll,
@@ -1235,6 +1278,7 @@ export class YveeClient {
     } else {
       await this.view.commit(result.body, nextHead, revision, publication, isCurrent, undefined, undefined, scroll);
     }
+    if (traversal && this.activeTraversal === traversal) this.activeTraversal = undefined;
     try { previousPage?.(); } catch (error) { try { this.options.onError?.(error, result.url); } catch { /* post-commit errors cannot undo the visible pair */ } }
     try { this.view.retireOutgoing(); } catch (error) { try { this.options.onError?.(error, result.url); } catch { /* keep later post-commit work running */ } }
     this.notifyFinalization(result.url, result.page, result.status, false);
@@ -1287,7 +1331,9 @@ export class YveeClient {
         this.cancellationIntents.push({ kind: "app", run: () => { void this.handleURLRequest(target); } });
         return;
       }
-      if (!this.mounted || this.ignoreURLHook) return;
+      if (!this.mounted || this.ignoreURLHook || this.mirroredURL === url) return;
+      this.mirroredURL = undefined;
+      if (this.history.deferDuringRestoration(() => { void this.handleURLRequest(url); })) return;
       if (this.currentURL && urlKey(url) === urlKey(this.currentURL)) {
         if (this.appRequest?.target && urlKey(this.appRequest.target) !== urlKey(this.currentURL)) this.cancelAppRequest();
         return;
@@ -1366,6 +1412,17 @@ export class YveeClient {
     }
   }
 
+  private retainAfterTraversal(displayed: YveeURL, traversal: HistoryTraversal, error: unknown, failed: YveeURL) {
+    if (this.activeTraversal !== traversal) return;
+    this.activeTraversal = undefined;
+    this.currentURL = displayed;
+    this.history.restoreTraversal(traversal, displayed);
+    this.updateURL(displayed);
+    this.options.onLoading(false);
+    try { this.options.onError?.(error, failed); }
+    catch { /* Reporting cannot undo browser history recovery. */ }
+  }
+
   private restoreURL(url: YveeURL) {
     this.history.restoreAddress(url);
     this.updateURL(url);
@@ -1374,6 +1431,7 @@ export class YveeClient {
 
   private updateURL(url: YveeURL) {
     this.ignoreURLHook = true;
+    this.mirroredURL = url;
     try {
       this.options.url.value = url;
     } finally {
@@ -1437,6 +1495,8 @@ export class YveeClient {
     this.redirectReceipt = undefined;
     this.view.reset();
     this.pendingNavigation = undefined;
+    this.mirroredURL = undefined;
+    this.activeTraversal = undefined;
     this.history.reset();
     if (errors.length) throw new AggregateError(errors, "App disposal failed.");
   }

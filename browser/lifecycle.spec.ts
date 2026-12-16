@@ -94,9 +94,10 @@ test('Back and Forward restore repeated URL entries and scroll', async ({ page }
   await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(1000);
 });
 
-test('failed and stalled stylesheets settle without retaining cancelled styles', async ({ page }) => {
+test('explicit continue settles failed and stalled stylesheets without retaining cancelled styles', async ({ page }) => {
   await page.route('**/style/b.css', route => route.abort());
   await ready(page);
+  await page.evaluate(() => window.fixture.app.head({ stylesheetFailure: 'continue' }));
   await page.getByText('Go B', { exact: true }).click(); await settled(page, 'b');
   await page.route('**/style/c.css', () => {});
   await page.evaluate(() => window.fixture.app.history.navigate('/c'));
@@ -252,24 +253,41 @@ test('nested apps own their links and secondary apps leave history to the primar
   await expect(page).toHaveURL(/\/c$/);
 });
 
-test('cancels a staged stylesheet and reports invalid head input without stale nodes', async ({ page }) => {
+test('cancels a staged stylesheet and reports invalid head input without stale nodes', async ({ page, browserName }) => {
   await ready(page);
-  await page.route('**/style/slowcss.css', () => {});
-  await page.evaluate(() => window.fixture.app.history.navigate('/slowcss'));
-  await expect(page.locator('link[href="/style/slowcss.css"]')).toHaveCount(1);
-  await page.evaluate(() => window.fixture.app.history.navigate('/c'));
-  await settled(page, 'c');
-  await expect(page.locator('link[rel=stylesheet]')).toHaveCount(1);
-  await page.evaluate(() => {
-    const errors: string[] = [];
-    window.fixture.app.onError = error => errors.push(String(error));
-    Object.assign(window, { transitionErrors: errors });
-    window.fixture.app.history.navigate('/badhead');
+  let release!: () => void, started!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const requested = new Promise<void>(resolve => { started = resolve; });
+  await page.route('**/style/slowcss.css', async route => {
+    started();
+    await held;
+    await route.abort().catch(() => { /* The obsolete link may already have canceled the request. */ });
   });
-  await expect.poll(() => page.evaluate(() => (window as unknown as { transitionErrors: string[] }).transitionErrors.length)).toBe(1);
-  await expect.poll(() => page.evaluate(() => window.fixture.app.loading.value)).toBe(false);
-  await expect(page.locator('h1')).toHaveText('c');
-  await expect(page.locator('link[rel=stylesheet]')).toHaveAttribute('href', '/style/c.css');
+  const obsolete = page.locator('link[href="/style/slowcss.css"]');
+  try {
+    await page.evaluate(() => window.fixture.app.history.navigate('/slowcss'));
+    await requested;
+    await expect(obsolete).toHaveCount(1);
+    await page.evaluate(() => window.fixture.app.history.navigate('/c'));
+    await expect(obsolete).toHaveCount(0);
+    await expect(page.locator('link[href="/style/c.css"]')).toHaveCount(1);
+    // Firefox can queue C's network request behind the canceled link's held transport.
+    if (browserName === 'firefox') release();
+    await settled(page, 'c');
+    await expect(page.locator('h1')).toHaveCSS('color', 'rgb(0, 0, 161)');
+    await expect(page.locator('link[rel=stylesheet]')).toHaveCount(1);
+    release();
+    await page.evaluate(() => {
+      const errors: string[] = [];
+      window.fixture.app.onError = error => errors.push(String(error));
+      Object.assign(window, { transitionErrors: errors });
+      window.fixture.app.history.navigate('/badhead');
+    });
+    await expect.poll(() => page.evaluate(() => (window as unknown as { transitionErrors: string[] }).transitionErrors.length)).toBe(1);
+    await expect.poll(() => page.evaluate(() => window.fixture.app.loading.value)).toBe(false);
+    await expect(page.locator('h1')).toHaveText('c');
+    await expect(page.locator('link[rel=stylesheet]')).toHaveAttribute('href', '/style/c.css');
+  } finally { release(); }
 });
 
 test('a stale mount disposer cannot unmount a replacement mount', async ({ page }) => {

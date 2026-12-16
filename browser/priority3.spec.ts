@@ -14,13 +14,16 @@ test('route commits move focus and announce the new title; reduced motion disabl
     document.documentElement.style.scrollBehavior = 'smooth';
     const original = Element.prototype.scrollIntoView;
     Element.prototype.scrollIntoView = function (options?: ScrollIntoViewOptions) {
-      Object.assign(window, { routeScrollBehavior: document.documentElement.style.scrollBehavior });
+      Object.assign(window, { routeScrollBehavior: options?.behavior });
       return original.call(this, options);
     };
     window.fixture.app.history.navigate('/c#fixture-anchor');
   });
   await expect(page.locator('#fixture-anchor')).toBeFocused();
-  expect(await page.evaluate(() => (window as Window & { routeScrollBehavior?: string }).routeScrollBehavior)).toBe('auto');
+  expect(await page.evaluate(() => ({
+    behavior: (window as Window & { routeScrollBehavior?: string }).routeScrollBehavior,
+    authoredStyle: document.documentElement.style.scrollBehavior,
+  }))).toEqual({ behavior: 'instant', authoredStyle: 'smooth' });
   await expect(routeStatus).toHaveText('Route c');
 });
 

@@ -83,7 +83,7 @@ test('A to B to C leaves the newest valid route as the sole body, head and URL o
   await expect(page.locator('h1').first()).toHaveText('c');
 });
 
-test('a stale stylesheet completion cannot replace the latest route metadata', async ({ page }) => {
+test('a stale stylesheet completion cannot replace the latest route metadata', async ({ page, browserName }) => {
   let release!: () => void;
   let started!: () => void;
   const blocked = new Promise<void>(resolve => { release = resolve; });
@@ -134,8 +134,12 @@ test('a stale stylesheet completion cannot replace the latest route metadata', a
     });
   });
   await page.evaluate(() => (window as unknown as FixtureWindow).fixture.app.history.navigate('/c'));
-  await settled(page, 'c');
   await page.evaluate(() => (window as unknown as FixtureWindow).__staleBHeadCleanup);
+  await expect(page.locator('link[href="/style/c.css"]')).toHaveCount(1);
+  // Firefox can queue C's network request behind the canceled link's held transport.
+  if (browserName === 'firefox') release();
+  await settled(page, 'c');
+  await expect(page.locator('h1').first()).toHaveCSS('color', 'rgb(0, 0, 161)');
   release();
   // The B head cleanup has canceled its stylesheet wait and removed the staged
   // link. Then wait for the delayed network request to finish or be canceled

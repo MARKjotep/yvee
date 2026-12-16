@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "reference": {
-    "version": "0.2.8",
-    "digest": "dd7546ebfbe9ef546fed3657f56b25d6f4e4ca194b8ac3cdd47cee1353b0a1fb"
+    "version": "0.3.0",
+    "digest": "698d3c84165fc4f51c919ca8f968e3ec8d5597e49eb697a771963ad1b57e9512"
   },
   "bundler": "Bun 1.4.5",
   "browser": "159.0.8154.6",
@@ -14,14 +14,14 @@
       "base": "/",
       "fixture": "e701d2a8c36454a4b497a6ac41736dd4405ac807e617d3419e7a233f9e0d5c48",
       "first": {
-        "raw": 155469,
-        "gzip9": 47763,
-        "brotli9": 45050
+        "raw": 159777,
+        "gzip9": 48914,
+        "brotli9": 46129
       },
       "next": {
         "raw": 134,
         "gzip9": 137,
-        "brotli9": 95
+        "brotli9": 94
       },
       "firstRequests": 5,
       "nextRequests": 1
@@ -31,14 +31,14 @@
       "base": "/portal",
       "fixture": "e701d2a8c36454a4b497a6ac41736dd4405ac807e617d3419e7a233f9e0d5c48",
       "first": {
-        "raw": 155489,
-        "gzip9": 47772,
-        "brotli9": 45056
+        "raw": 159797,
+        "gzip9": 48922,
+        "brotli9": 46135
       },
       "next": {
         "raw": 134,
         "gzip9": 137,
-        "brotli9": 95
+        "brotli9": 94
       },
       "firstRequests": 5,
       "nextRequests": 1
@@ -48,13 +48,13 @@
       "base": "/",
       "fixture": "7dafc20e762f03b44e169c349283433cc2ddbb0c6df89518a0b5e0f4d262498d",
       "first": {
-        "raw": 167077,
-        "gzip9": 51902,
-        "brotli9": 49033
+        "raw": 171385,
+        "gzip9": 53052,
+        "brotli9": 50135
       },
       "next": {
         "raw": 138,
-        "gzip9": 139,
+        "gzip9": 140,
         "brotli9": 97
       },
       "firstRequests": 4,
@@ -65,14 +65,14 @@
       "base": "/portal",
       "fixture": "7dafc20e762f03b44e169c349283433cc2ddbb0c6df89518a0b5e0f4d262498d",
       "first": {
-        "raw": 167097,
-        "gzip9": 51919,
-        "brotli9": 49052
+        "raw": 171405,
+        "gzip9": 53061,
+        "brotli9": 50142
       },
       "next": {
         "raw": 138,
         "gzip9": 140,
-        "brotli9": 97
+        "brotli9": 99
       },
       "firstRequests": 4,
       "nextRequests": 1

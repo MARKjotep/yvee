@@ -1182,7 +1182,7 @@ type HeadConfig = {
         body?: string;
     })[];
     css?: string | string[];
-    /** With an outgoing view, retain it if an applicable required stylesheet fails. Default: continue. */
+    /** With an outgoing view, retain it if an applicable required stylesheet fails. Default: "retain". */
     stylesheetFailure?: "continue" | "retain";
     js?: string | string[];
     /** DOM-rendered head elements, useful for reactive text and attributes. */

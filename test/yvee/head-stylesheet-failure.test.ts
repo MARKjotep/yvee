@@ -97,11 +97,11 @@ test("stylesheet wait reports load, error, deadline and cancellation distinctly 
   expect(deadlines.size).toBe(0);
 }));
 
-test("an opted-in required link error rejects immediately with no asset detail or incoming title", () => withHead(async ({ links, deadlines, titles, currentTitle }) => {
+test("a required link error rejects by default with no asset detail or incoming title", () => withHead(async ({ links, deadlines, titles, currentTitle }) => {
   const previous = new TestLink();
   links.push(previous);
   const head = applyHead({
-    stylesheetFailure: "retain", title: "Incoming title", css: ["/requires-retry.css?private=marked", "/still-pending.css"],
+    title: "Incoming title", css: ["/requires-retry.css?private=marked", "/still-pending.css"],
   }, "incoming", staged);
   await settleSetup();
   expect(links).toHaveLength(3);
@@ -119,7 +119,7 @@ test("an opted-in required link error rejects immediately with no asset detail o
   expect(deadlines.size).toBe(0);
 }));
 
-test("strict required deadline removes all incoming nodes; a late load cannot restore them", () => withHead(async ({ links, deadlines }) => {
+test("explicit retain removes all incoming nodes on a required deadline; a late load cannot restore them", () => withHead(async ({ links, deadlines }) => {
   const head = applyHead({
     stylesheetFailure: "retain", link: [
       { rel: "stylesheet", media: "screen", href: "/too-late.css" },
@@ -138,7 +138,7 @@ test("strict required deadline removes all incoming nodes; a late load cannot re
 
 test("optional, disabled and nonmatching authored media do not block a required successful link", () => withHead(async ({ links, deadlines }) => {
   const head = applyHead({
-    stylesheetFailure: "retain", link: [
+    link: [
       { rel: "stylesheet", href: "/optional.css", "data-yvee-optional": true },
       { rel: "stylesheet", href: "/disabled.css", disabled: true },
       { rel: "stylesheet", href: "/print.css", media: "print" },
@@ -157,10 +157,10 @@ test("optional, disabled and nonmatching authored media do not block a required 
   expect(links).toHaveLength(0);
 }));
 
-test("legacy default and initial opted-in staging both continue after missing CSS", () => withHead(async ({ links, deadlines }) => {
+test("explicit continue and initial staging can proceed after missing CSS", () => withHead(async ({ links, deadlines }) => {
   for (const [policy, options] of [
-    [undefined, staged],
     ["continue", staged],
+    [undefined, { ...staged, hasAcceptedView: false }],
     ["retain", { ...staged, hasAcceptedView: false }],
   ] as const) {
     const head = applyHead({
@@ -178,13 +178,13 @@ test("legacy default and initial opted-in staging both continue after missing CS
 }));
 
 test("superseding a staged strict head before or after link creation does not emit a stylesheet failure", () => withHead(async ({ links, deadlines }) => {
-  const untouched = applyHead({ stylesheetFailure: "retain", css: "/never-attached.css" }, "first", staged);
+  const untouched = applyHead({ css: "/never-attached.css" }, "first", staged);
   untouched();
   await expect(untouched.ready).resolves.toBeUndefined();
   expect(links).toHaveLength(0);
   expect(deadlines.size).toBe(0);
 
-  const superseded = applyHead({ stylesheetFailure: "retain", css: "/discard.css" }, "second", staged);
+  const superseded = applyHead({ css: "/discard.css" }, "second", staged);
   await settleSetup();
   expect(links).toHaveLength(1);
   const stale = links[0]!;

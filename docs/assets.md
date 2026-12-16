@@ -136,22 +136,24 @@ acceptance passes.
 
 ### Keep the previous view if essential CSS is unavailable
 
-The default `stylesheetFailure: "continue"` preserves existing behavior: a
-navigation can still show the destination if a sheet fails or has not loaded
-within eight seconds.
+Since Yvee 0.3.0, a client Router or Region transition keeps its previously
+displayed content and styles by default when a required linked stylesheet
+fails or does not load within eight seconds. An explicit `"retain"` still
+works and is equivalent to leaving the option unset. To keep the 0.2.x
+fallback and allow the destination to render without its stylesheet, set
+`app.head({ stylesheetFailure: "continue" });`.
 
-**To keep the previous styled view**, opt in with
-`app.head({ stylesheetFailure: "retain" });`.
+The failed attempt removes staged assets. If Back or Forward caused it,
+Yvee returns to the displayed history entry when it can identify that entry
+without overwriting the attempted destination. Trying again after recovery
+can reach the original destination. A late response from an abandoned
+attempt cannot activate that view.
 
-With this opt-in, a client Router or Region transition keeps its previously
-displayed content and styles when a required sheet fails or passes the deadline.
-The failed attempt settles and removes staged assets; navigating to the target
-again makes another attempt. A late load from an abandoned attempt cannot
-activate that view. The existing `app.onError` receives an error with code
-`YVEE_STYLESHEET_UNAVAILABLE` and a `reason` of `"error"` or `"deadline"`.
-Applications can use that callback to show a retry notice. The framework does
-not retry repeatedly or change direct SSR/initial hydration. There is no prior
-view to retain on a fresh load.
+`app.onError(error, url)` receives `YVEE_STYLESHEET_UNAVAILABLE` with reason
+`"error"` or `"deadline"` and the attempted URL. Offer a visible retry if
+needed, for example by calling `app.history.navigate(url)` from a Retry
+button. Yvee does not automatically retry the destination or change direct
+SSR and initial hydration. There is no previous view to retain on a fresh load.
 
 App settings flow through page and Region head; a narrower head can override
 them. Active `rel="stylesheet"` links (including those from `head.css`) are

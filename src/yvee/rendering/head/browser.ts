@@ -143,7 +143,7 @@ export function applyHead(
   let renderedHead: RenderedDOM | undefined;
   let managedBinding: RendererBindingGeneration | undefined;
   const stylesheetWaits: ReturnType<typeof waitForStylesheets>[] = [];
-  const retainStyles = options.deferTitle === true && options.hasAcceptedView === true && config.stylesheetFailure === "retain";
+  const retainStyles = options.deferTitle === true && options.hasAcceptedView === true && config.stylesheetFailure !== "continue";
   let rejectStylesheet: ((error: StylesheetLoadError) => void) | undefined;
   const requiredStylesFailed = retainStyles
     ? new Promise<never>((_resolve, reject) => { rejectStylesheet = reject; })
