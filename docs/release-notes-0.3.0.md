@@ -1,6 +1,6 @@
 # Yvee 0.3.0
 
-**Status: prepared locally. Not published.**
+**Status: published on 2026-12-16.**
 
 ## Keep the previous styled view
 

@@ -6,6 +6,32 @@ import { pathToFileURL } from "node:url";
 import { buildBrowserGraph } from "./browser-build";
 
 function child(root:string, path:string) { return path.startsWith(root + sep); }
+
+// Bun may have discarded the symlink spelling by onLoad. Match package
+// directories only after rejection, without taking over Bun's resolution.
+async function outsideImport(file: string, imports: Map<string, Set<string>>) {
+  const checked = new Set<string>();
+  for (const [name, directories] of imports) {
+    for (const start of directories) {
+      for (let dir = start; ; dir = dirname(dir)) {
+        const candidate = join(dir, "node_modules", name);
+        if (checked.has(candidate)) break;
+        checked.add(candidate);
+        const target = await realpath(candidate).catch(() => undefined);
+        if (target && (file === target || child(target, file))) {
+          return Error(`Universal import outside sourceRoot: package "${name}" resolves to ${file}. ` +
+            "This linked or hoisted dependency resolves outside both sourceRoot and the app's node_modules. " +
+            "Install a physical copy in the app's node_modules. " +
+            "Only the linked Yvee runtime shipped with the app's installed Yvee CLI is exempt.");
+        }
+        if (dir === dirname(dir)) break;
+      }
+    }
+  }
+  return Error("Universal import outside sourceRoot: " + file +
+    ". Check that links resolve inside sourceRoot or the app's node_modules.");
+}
+
 // Compare paths conservatively across case-insensitive and Unicode-normalizing filesystems.
 function pathKey(path: string) { return path.normalize("NFC").toLowerCase(); }
 function folder(value:unknown) {
@@ -100,16 +126,22 @@ export async function mirrored(root:string, config:Record<string,unknown>, entry
   const id=randomUUID(), generation=join(store,"generation-"+id), out=join(generation,"public"), link=dest+".yvee-"+id;
   await mkdir(generation); await mkdir(out);
   const prefix=base==="/"?"":base, css=new Map<string,Buffer>(), names=new Set<string>();
+  const imports = new Map<string, Set<string>>();
   const plugin:Bun.BunPlugin={name:"yvee-universal-sources",setup(builder){
-    builder.onResolve({filter:/.*/},({path})=>{
+    builder.onResolve({filter:/.*/},({path,importer})=>{
       if(path==="yvee/server" || path==="bun" || path.startsWith("bun:") || path.startsWith("node:") || builtinModules.includes(path))throw Error("Server-only import in universal graph: "+path);
+      const name = path.match(/^(?:@[\w.-]+\/)?[\w-][\w.-]*(?=\/|$)/)?.[0];
+      if (name && importer) {
+        if (!imports.has(name)) imports.set(name, new Set());
+        imports.get(name)!.add(dirname(importer));
+      }
       return undefined;
     });
     builder.onLoad({filter:/.*/,namespace:"file"},async ({path})=>{
       const file=await realpath(path);
       const dependency=child(join(root,"node_modules"),file);
       const runtime=linkedRuntime && child(linkedDist,file) && /\.[cm]?js$/.test(file);
-      if(!child(source,file)&&!dependency&&!runtime)throw Error("Universal import outside sourceRoot: "+path);
+      if(!child(source,file)&&!dependency&&!runtime)throw await outsideImport(file, imports);
       if(/(?:^|\/)(?:\.[^/]+|server)(?:\/|$)|\.(?:map|pem|key|sqlite|db)$/i.test(relative(runtime?linkedDist:dependency?root:source,file)))throw Error("Private universal input: "+path);
       if(!file.endsWith(".css"))return;
       if(!child(source,file))throw Error("Mirrored CSS must be under sourceRoot: "+path);

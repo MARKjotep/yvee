@@ -2,7 +2,8 @@
 
 All notable changes to `yvee` are recorded here.
 
-See the [0.3.0 release notes](docs/release-notes-0.3.0.md), the
+See the [0.3.1 release notes](docs/release-notes-0.3.1.md), the
+[0.3.0 release notes](docs/release-notes-0.3.0.md), the
 [0.2.8 release notes](docs/release-notes-0.2.8.md), the
 [0.2.7 release notes](docs/release-notes-0.2.7.md), the
 [0.2.6 release notes](docs/release-notes-0.2.6.md), the
@@ -15,7 +16,11 @@ See the [0.3.0 release notes](docs/release-notes-0.3.0.md), the
 [release record](docs/release-process-0.2.0.md#020-release-record) remain
 available.
 
-## 0.3.0 — prepared 2026-12-16
+## 0.3.1 — prepared 2026-12-21
+
+- Mirrored builds now identify linked or hoisted dependencies that resolve outside the allowed directories and suggest a local install. The import rules and output publication behavior are unchanged.
+
+## 0.3.0 — released 2026-12-16
 
 - Client-side Router and Region transitions keep the previous styled view by default if a required linked stylesheet fails or does not load within eight seconds. Set `app.head({ stylesheetFailure: "continue" })` to preserve the 0.2.x fallback.
 - When a failed Back or Forward traversal retains the previous view, return to its browser history entry when it can be identified, without replacing the attempted destination. A native retry can reach the preserved destination after the stylesheet recovers.

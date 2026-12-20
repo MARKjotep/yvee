@@ -188,6 +188,10 @@ has the full option, path-guard, collision, and rollback details.
 
 For a Bun-linked Yvee package, use the application's installed CLI so
 the mirrored builder can recognize the runtime shipped alongside it.
+If a dependency resolves outside both `sourceRoot` and the app’s
+`node_modules`, check the resolved path reported by the CLI and follow
+the [linked dependency guide](../tools/yvee-cli/README.md#linked-dependencies-in-mirrored-builds).
+
 Switching from Oven to the CLI is not itself a size optimization; compare
 the same app and Yvee version before attributing a size difference.
 
